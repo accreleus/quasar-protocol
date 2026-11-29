@@ -1010,7 +1010,8 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
 - Base path **`/v1`**. JSON request and response bodies; `Content-Type: application/json`.
 - TLS in deployment (architecture: control plane is the public ingress). The web client derives
   the API origin from `location.origin`, mirroring the `signaling.md` rule for the WS URL.
-- **Auth:** all endpoints except `/v1/auth/register` and `/v1/auth/login` require
+- **Auth:** all endpoints except `/v1/auth/register`, `/v1/auth/login` and *(amendment 102)*
+  `/v1/auth/device/start` and `/v1/auth/device/token` require
   `Authorization: Bearer <access_token>` (the opaque token from `auth_tokens`, see `schema.md`).
   Missing/invalid/expired/revoked ⇒ `401`.
 - **Tokens, never passwords, on the wire** beyond the two auth endpoints (P1-2). The password is
@@ -1050,6 +1051,12 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
   `restart_required` (409, *host-runtime-settings* — a `PATCH` to
   `/v1/admin/hosts/{id}/settings` changed a restart-class knob while the host has live sessions
   but `restart_confirm` was not `true`; includes `{ "live_sessions": N }` in the error body),
+  `authorization_pending`, `slow_down`, `access_denied`, `expired_token` (400, *amendment 102* —
+  the four answers of the device sign-in poll that are not a token, named and statused as in
+  RFC 8628; `slow_down` carries `interval` as a top-level sibling of `error`, §Device sign-in),
+  `reauthentication_required` (403, *amendment 102* — device sign-in look-up, approve or deny
+  with a bearer token older than 15 minutes or minted by a device sign-in; the remedy is a
+  password sign-in, §Device sign-in),
   `rate_limited` (429), `client_too_old` (426, *P9-08 / #380* — the presented client version is
   below the operator-configured floor; the body carries `min_client_version` (+
   `latest_client_version` when configured) as top-level siblings of the `error` envelope),
@@ -1093,7 +1100,13 @@ client made the call. Hiding the admin UI is **never** the access control — th
 is this server check. Order of checks: missing/invalid token ⇒ `401`; valid token but
 insufficient role ⇒ `403`. The `403` precedes any resource lookup, so an admin
 endpoint never leaks existence (e.g. a non-admin `PATCH` of any app id is `403`, not
-`404`). *(#380)* The client-version gate sits **between** those two checks — `401`, then
+`404`). *(Amendment 102)* A token minted by a device sign-in (`auth_tokens.via_device_sign_in = true`)
+has **effective role `user` for every authorization decision**, whatever the account's role. It
+is set once, where `RequireAuth` builds the request identity, so every check that reads the role
+sees `user`: `RequireAdmin` answers `403 forbidden`, the owner-or-admin checks inside handlers
+(`GET`/`DELETE /v1/sessions/{id}`, swap, display, verdict, and every other `canAccess`) grant
+only the owner's access, and `GET /v1/apps` serves the user shape. Served shapes keep the real
+role: `user.role` in the token response and in `GET /v1/me` (§Device sign-in). *(#380)* The client-version gate sits **between** those two checks — `401`, then
 `426 client_too_old`, then `403` — for the same reason the `403` precedes the lookup: each
 refusal is decided by the cheapest fact that settles it, and neither tells an unauthenticated
 caller anything. See §Client version gate on bearer-authenticated endpoints.
@@ -1167,6 +1180,8 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `PUT /v1/me/favourites/{app_id}` | user (self) | *(UI-P1)* favourite an app; owner is the bearer identity — no endpoint takes a `user_id`. Idempotent `204`; `404` under the same visibility rule as `GET /v1/apps/{id}`. **(Phase 2: `403 forbidden` when the caller is not entitled — checked *after* the `404`, and applied to every role including admin, because `/v1/me/*` is the user surface by definition)** |
 | `DELETE /v1/me/favourites/{app_id}` | user (self) | *(UI-P1)* unfavourite; idempotent **and unconditional** `204` for a well-formed UUID — deliberately never `404` |
 | `POST /v1/me/password` | user (self) | *(CP-01)* change the caller's own password; subject is the bearer identity, never a body field. Revokes all active tokens on success — client must re-authenticate |
+| `POST /v1/auth/device/start`, `POST /v1/auth/device/token` | **none — public** | *(Amendment 102)* device sign-in start and poll, called by a device that has no token yet; the second deliberate unauthenticated pair after register/login. Start answers only codes; the poll answers a token only for a `device_code` a signed-in user approved. Rate-limited per source address and per `device_code`. §Device sign-in |
+| `POST /v1/auth/device/lookup`, `POST /v1/auth/device/approve`, `POST /v1/auth/device/deny` | user (self), **fresh** | *(Amendment 102)* read, approve or deny a pending device sign-in by its `user_code`. The approved device is signed into the caller's own account; no field names another user and there is no admin variant. Needs a bearer token minted in the last 15 minutes and not by a device sign-in, else `403 reauthentication_required`. A device-sign-in token has effective role `user` for every authorization decision, so it is `403 forbidden` on every **admin** route and gets only owner access on owner-or-admin routes (§Authorization). §Device sign-in |
 | `GET` / `PUT` / `DELETE /v1/admin/home` | **admin** | *(Amendment 101, accreleus/quasar#1701)* the instance's default Home layout, which every user without an override sees. §Home layout |
 | `GET /v1/admin/settings` | **admin** | *(LP-SEC-01)* read instance settings (`registration_mode`, `storage_provider`, **`library_discovery_enabled`** *(Phase 4)*, …) |
 | `PATCH /v1/admin/settings` | **admin** | *(LP-SEC-01)* update instance settings — how invites are enabled/disabled from the UI. *(Phase 4: also the discovery master switch. Every field is an **optional pointer**, so a `PATCH` that omits one leaves it alone — a plain bool would decode an absent `library_discovery_enabled` to `false` and silently switch discovery off every time an admin changed the registration mode)* |
@@ -1257,7 +1272,7 @@ seeded); a partial set is an operator error.
 
 > **Amendment 50 — sign-in, registration and password change are refused over plain HTTP (#604), signed off by the operator 2026-10-30. It changes behaviour; `POST /v1/auth/login` and `POST /v1/me/password` gain a documented `403 forbidden`, and the `403` of `POST /v1/auth/register` gains a second code.**
 
-**Transport.** `POST /v1/auth/login`, `POST /v1/auth/register` and `POST /v1/me/password` carry a password, so each is served only under the rule of `POST /v1/setup/claim` (§First-run setup, "Transport", steps 1 and 2): the direct peer is named in `QUASAR_TRUSTED_PROXIES` and every `X-Forwarded-Proto` value it sent is `https`, or, with no such header from a named peer, the request arrived on the control plane's HTTPS listener. There is no loopback exception.
+**Transport.** `POST /v1/auth/login`, `POST /v1/auth/register` and `POST /v1/me/password` carry a password, and *(amendment 102)* `POST /v1/auth/device/start` and `POST /v1/auth/device/token` hand out a device secret and a bearer token, so each is served only under the rule of `POST /v1/setup/claim` (§First-run setup, "Transport", steps 1 and 2): the direct peer is named in `QUASAR_TRUSTED_PROXIES` and every `X-Forwarded-Proto` value it sent is `https`, or, with no such header from a named peer, the request arrived on the control plane's HTTPS listener. There is no loopback exception.
 
 Any other request gets `403 forbidden` before its body is read: no password is compared, no invite is consumed, and nothing is charged to the login rate limit. On `POST /v1/me/password` the bearer middleware runs first, as on every authenticated route (`401`, then `426 client_too_old`, §Client version gate), so a request with no valid token gets `401`, not this `403`. The `message` is written for the person at the form: that the server accepts these only over HTTPS, how to reach it, and that a password or invite code sent this way may have crossed the network in clear and should be changed once the user can sign in over HTTPS. A client shows the `message`. The status is `403`, not `401`, because the session is valid and only the transport is refused: a client that ends its session on a `401` to a bearer request must not end it here. A refusal is logged at `WARN` (`credential-route-plaintext`) with the route and source address, bounded per source as the claim's refusals are; neither the email nor the body is logged.
 
@@ -1446,6 +1461,352 @@ the new password (the bearer used for this call is invalid immediately after the
 fails the password-strength rule (the same length bounds as `/v1/auth/register`). No new field on
 any existing shape; reuses the login password-verify path, the registration strength rule, and the
 existing token-revocation path. Gated by `RequireAuth` like the other `/v1/me` routes.
+*(Amendment 102)* The same success also moves every `approved` device sign-in of the caller to
+`expired`, so an approval given before the change cannot be collected after it (§Device sign-in).
+
+---
+
+## Device sign-in *(Amendment 102, accreleus/quasar-protocol#78, accreleus/quasar#1720; signed off 2026-11-29)*
+
+> **Amendment 102 — device sign-in by QR code, additive, signed off 2026-11-29.** Adds five routes
+> under `/v1/auth/device/`, five error codes (`authorization_pending`, `slow_down`,
+> `access_denied`, `expired_token`, all `400`, and `reauthentication_required`, `403`), the
+> `device_sign_ins` table and the `auth_tokens.via_device_sign_in` column (`schema.md`,
+> migration 0120 or the next free number at landing), three audit actions, and one rule in
+> §Authorization: a token minted by a device sign-in has effective role `user`. No existing
+> request, response or status code changes. `agent-api.md`, `signaling.md` and `input.md` are
+> unchanged.
+
+A client with no usable keyboard (a TV) signs in without typing a password. It asks the control
+plane for a pair of codes, shows the short one and a QR code, and polls. The user opens the QR
+link on a phone where they are signed in (or signs in there first), checks which device is
+asking, and approves it. The next poll returns a bearer token for the approving user. The flow is
+the OAuth 2.0 Device Authorization Grant (RFC 8628) in this API's conventions: the house error
+envelope instead of RFC 8628's flat `{"error": …}`, JSON bodies instead of form encoding, and no
+`client_id` or `grant_type`.
+
+Any signed-in user may approve a device, whatever their role, and the device is always signed
+into the approver's own account. No request names another account, so no one, an admin included,
+can approve a device onto someone else's account.
+
+### The two codes
+
+- **`device_code`** — the device's secret. 32 random bytes from a CSPRNG, base64url without
+  padding (43 characters). Returned once, by start, to the device. The control plane stores only
+  its SHA-256 (hex), `device_sign_ins.device_code_hash`, the custody model of
+  `auth_tokens.token_hash`. It is **never shown to a user, never put in a URL, and never written
+  to a log line, an audit record or an error message**. It travels only in the bodies of start's
+  response and poll's request.
+- **`user_code`** — what the user checks against the screen. **8 characters from the 20-letter
+  alphabet `BCDFGHJKLMNPQRSTVWXZ`** (RFC 8628 §6.1: consonants only, so no digit/letter
+  confusion such as `0`/`O` or `1`/`I`, and no vowels to spell words), about 34.5 bits. Served
+  as two groups of four joined by a hyphen, `BCDF-GHJK`. On input (at most 32 characters) the
+  server upper-cases the value and drops hyphens and whitespace; what remains must be exactly 8
+  characters from the alphabet, or the request is `400 validation_failed`. Unique over every
+  retained row (`schema.md`). Start inserts with `INSERT … ON CONFLICT (user_code) DO NOTHING`
+  and draws a new code when no row was inserted, because a unique violation would abort the
+  transaction.
+
+### Lifetimes and defaults
+
+| value | default | rule |
+|---|---|---|
+| `expires_in` | **600 s** (10 minutes) | from start. Both codes die at `expires_at`; an approved sign-in that the device has not collected by then dies too. |
+| `interval` | **5 s** | the least time between two polls of one `device_code`, less 1 s of tolerance. Each `slow_down` adds 5 s for that `device_code`, for the rest of its life, up to 60 s. |
+| fresh session | **15 minutes** | look-up, approve and deny need a bearer token minted no more than 15 minutes ago, and not by a device sign-in (§Approval needs a fresh normal session). |
+| issued token | the login token's lifetime | the token the poll mints expires when a password login's token minted at the same moment would. |
+| retention | **1 hour** after `expires_at` | a janitor deletes the row. The audit record outlives it. |
+
+None of these is configurable in this amendment.
+
+### Rate limits
+
+The in-memory limits below are per control-plane instance, as the login limiter is. The source
+address is the one the login limiter keys on (`QUASAR_TRUSTED_PROXIES`, `X-Forwarded-For`).
+
+| route | limit | answer when exceeded |
+|---|---|---|
+| start | **5 per source, then 1 per minute** (token bucket, burst 5, refill 60 s), in memory. The source is the IPv4 address, or **the /64** of an IPv6 address. And **at most 1000 live pending sign-ins** across the instance: rows with `state = 'pending' AND expires_at > now()`. That cap is a soft count (counted, then inserted, not serialised), so concurrent starts may pass it by a few. | `429 rate_limited` with `Retry-After` (delta-seconds). No row is written. |
+| poll, by `device_code` | at most one poll per `interval`, less 1 s, counted on the row (`last_polled_at`) against the database's `now()`, so it holds across instances. | `400 slow_down`. |
+| poll, unknown `device_code` | **10 per source address, then 1 per 6 s**, in memory. Charged only by a `device_code` that matches no row. | `429 rate_limited` with `Retry-After`. |
+| look-up, approve, deny | **5 failed attempts per user per 10 minutes**, in memory. A failure is a well-formed `user_code` that matches no `pending` row. | `429 rate_limited` with `Retry-After`. |
+
+### States
+
+`device_sign_ins.state` is one of `pending`, `approved`, `denied`, `expired`, `issued`:
+
+```
+pending ──approve──▶ approved ──poll──▶ issued
+   │                    │
+   ├──deny────▶ denied  ├──poll, account disabled──▶ denied
+   │                    └──expires_at, or the user's password changed──▶ expired
+   └──expires_at──▶ (expired, derived)
+```
+
+- **The `user_code` makes exactly one transition**: out of `pending`, to `approved`, `denied` or
+  `expired`, once. Each written transition is one conditional write (`UPDATE … WHERE user_code =
+  $1 AND state = 'pending' AND expires_at > now() RETURNING …`); zero rows means the code is not
+  pending, and the request is answered as for an unknown code. Two approvers, or an approve
+  racing a deny, cannot both win.
+- **The `device_code` yields at most one token**: the poll mints only after its conditional
+  write `approved` → `issued` (`WHERE state = 'approved' AND expires_at > now()`) took one row.
+  Two concurrent polls cannot both mint.
+- **`expired` is derived, not written**, for a row that reaches it from `pending` or by time: a
+  `pending` or `approved` row past `expires_at` **is** `expired` for every read and write. The
+  only writer of `state = 'expired'` is the password-change sweep (§What it does not do).
+- No state leads back to `pending`. A device whose sign-in ended starts again.
+
+### `POST /v1/auth/device/start` — start (unauthenticated, called by the device)
+Served over TLS only; see §Auth, "Transport". No bearer token.
+
+```json
+// request
+{ "device_key": "<client-generated UUID, as login's>",   // REQUIRED
+  "device_name": "Living-room TV",                       // REQUIRED, as the device states it
+  "platform": "tvos",                                    // REQUIRED, as the device states it
+  // optional, as at login (P9-01):
+  "client_version": "1.4.0", "contract_version": "p9-01" }
+// 200 — Cache-Control: no-store
+{ "device_code": "<43-char opaque secret>",
+  "user_code": "BCDF-GHJK",
+  "verification_uri": "https://quasar.example.com/app/device",
+  "verification_uri_complete": "https://quasar.example.com/app/device#code=BCDF-GHJK",
+  "expires_in": 600,
+  "interval": 5 }
+```
+
+- **Validation** (`400 validation_failed`):
+  - `device_key`: 1–128 characters.
+  - `device_name`: 1–64 characters after trimming, with no character of Unicode category `Cc`,
+    `Cf`, `Zl`, `Zp`, `Co` or `Cn` (control, format including bidi overrides, line and
+    paragraph separators, private use, unassigned).
+  - `platform`: 1–32 characters from `[a-z0-9._-]`.
+  - `client_version`, when present: strict `MAJOR.MINOR.PATCH`, each part 1–9 digits
+    (`^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$`). Login gates a malformed value; here it is refused,
+    because it is stored and shown to the approver.
+
+  The control plane does not check that the name or the platform is true; it cannot.
+- **Client version gate**: the same as login. `client_version` below the operator floor is
+  `426 client_too_old` with login's body, and no row is written. Absent means no gate.
+- **`verification_uri`** is `<base>/app/device`, and **`verification_uri_complete`** is
+  `<base>/app/device#code=<user_code>` with the hyphenated `user_code`. The code rides in the
+  **fragment**, which a browser never sends, so it reaches no server or proxy log. `<base>` is
+  `PUBLIC_BASE_URL` as configured, when it is set (the base `invite_url` uses); otherwise
+  `https://` followed by the first `X-Forwarded-Host` value when the direct peer is named in
+  `QUASAR_TRUSTED_PROXIES`, else by the request's `Host`. This order differs from the signaling URL's on purpose: the signaling URL
+  keeps `Host` on a direct request so LAN access works and believes `X-Forwarded-Host` from any
+  peer, because it answers only its own caller. This link is opened on another device, maybe
+  outside the LAN, so the configured public base wins even on a direct request, and a forwarded
+  host counts only from a named proxy. The device draws the QR code from
+  `verification_uri_complete` and shows `verification_uri` and `user_code` as text beside it.
+- The row records `requested_ip` (the full source address), `requested_at`, the stated name,
+  platform and `client_version`, and `device_key`.
+- `429 rate_limited` per §Rate limits. `403 forbidden` per the transport rule.
+
+### `POST /v1/auth/device/token` — poll (unauthenticated, by `device_code`)
+Served over TLS only; see §Auth, "Transport". No bearer token.
+
+```json
+// request
+{ "device_code": "<the opaque secret from start>" }
+// 200 — the sign-in was approved; Cache-Control: no-store; the shape POST /v1/auth/login returns
+{ "access_token": "<opaque bearer>", "token_type": "Bearer",
+  "expires_at": "2026-12-01T12:00:00Z",
+  "user": { "id": "<uuid>", "email": "ada@example.com", "username": "ada", "role": "user" },
+  "min_client_version": "1.0.0", "latest_client_version": "1.3.0" }
+// 400 — not yet, or never
+{ "error": { "code": "authorization_pending", "message": "waiting for the user to approve this device" } }
+{ "error": { "code": "slow_down", "message": "polling too fast" }, "interval": 10 }
+```
+
+| `error.code` | status | when | the device |
+|---|---|---|---|
+| `authorization_pending` | 400 | the row is `pending` | polls again after `interval` |
+| `slow_down` | 400 | the last poll of this `device_code` was less than `interval` − 1 s ago, whatever the state. The body carries the `interval` now in force (seconds) as a top-level sibling of `error`. | waits that `interval`, and uses it from then on |
+| `access_denied` | 400 | the row is `denied`, or it was `approved` and the approving account is disabled (the poll then writes `denied`) | stops; tells the user the request was refused |
+| `expired_token` | 400 | the row is `expired` or `issued`, or no row has this `device_code` | stops; offers to start again |
+| `validation_failed` | 400 | the body has no `device_code` string | — |
+| `rate_limited` | 429 | §Rate limits, unknown `device_code` | waits `Retry-After` |
+| `forbidden` | 403 | the transport rule | shows the `message` |
+
+- The four RFC 8628 codes keep RFC 8628's status, `400`, so a device branches on `error.code`
+  alone. A device treats any other `4xx` or `5xx` as a failure of this poll, not of the sign-in,
+  and polls again after `interval`, except `403`, which ends it.
+- An unknown `device_code` is `expired_token`, the same answer as an expired or used one; the
+  device's remedy is the same in every case.
+- **The throttle comes first, as one conditional write against the database clock, committed on
+  its own** (it is not part of the approval transaction below):
+  `UPDATE device_sign_ins SET last_polled_at = now() WHERE device_code_hash = $1 AND
+  (last_polled_at IS NULL OR last_polled_at <= now() - make_interval(secs => interval_secs - 1))
+  RETURNING …`. When it takes no row but a row with that hash exists, the poll is `slow_down`:
+  it raises `interval_secs` by 5, or writes nothing when `interval_secs` is already 60, and
+  reads nothing else, so a device that polls too fast learns nothing more from that poll,
+  approval included.
+- **On `approved`** (the throttle write returned the row and its `user_id`), in one transaction,
+  in this order:
+  1. `SELECT disabled_at FROM users WHERE id = $user_id FOR SHARE`. A disabled account: write
+     `approved` → `denied` conditionally, answer `access_denied`, mint nothing;
+  2. the conditional write `approved` → `issued`; no row taken ⇒ `expired_token`;
+  3. mint the token for the approving user exactly as `POST /v1/auth/login` mints one (opaque,
+     stored hashed, returned in plaintext once), with `auth_tokens.via_device_sign_in = true`
+     and `user_agent` the poll request's `User-Agent`; upsert the `(user_id, device_key)`
+     `user_devices` row and stamp it on `auth_tokens.device_id`, as login does with a declared
+     `device_key`.
+
+  **Lock order: the user row, then the sign-in row**, everywhere. The poll's approval
+  transaction, approve, and `POST /v1/me/password` all take the user row first. The password
+  change takes its user-row lock (`FOR UPDATE`, or the `UPDATE users` that rotates the hash)
+  before it revokes tokens and runs the sweep, all in one transaction. So no two of them wait on
+  each other in opposite order (no `40P01`). Either the password change commits first, and
+  step 2 finds the row `expired`; or the poll commits first, and the password change revokes the
+  token it minted.
+- **Device row.** A new `user_devices` row has `trusted = false` and takes the stated
+  `device_name` as its `name` (the user read it when approving and can rename it). An existing
+  row keeps its `name` and its `trusted`.
+- `user.role` in the response is the account's real role, as `GET /v1/me` serves it. For every
+  authorization decision the token has effective role `user` (§Authorization); the served role is
+  not falsified to say so.
+- The plaintext token exists only in this response. It is never stored, so an approved sign-in
+  whose poll response is lost cannot be collected again: the next poll is `expired_token`, and
+  the device starts over.
+
+### `POST /v1/auth/device/lookup` — look-up (authenticated, by `user_code`)
+`RequireAuth`, plus a fresh normal session (below).
+
+```json
+// request
+{ "user_code": "bcdf ghjk" }        // normalised as §The two codes says
+// 200
+{ "device_sign_in": {
+    "user_code": "BCDF-GHJK",
+    "account_username": "ada",            // the caller, who would be signing the device in
+    "stated_device_name": "Living-room TV",
+    "stated_platform": "tvos",
+    "stated_client_version": "1.4.0",     // null when the device sent none
+    "requested_ip": "203.0.113.7",
+    "requested_at": "2026-11-29T09:14:03Z",
+    "expires_at": "2026-11-29T09:24:03Z" } }
+```
+
+- Answers only for a row that is `pending`. Any other `user_code` (unknown, approved, denied,
+  expired, issued) is the same `404 not_found`, and is charged to the caller's failure budget.
+- Reading it changes nothing.
+- **Order of refusals** on look-up, approve and deny: `401`, then `426` (bearer middleware);
+  `403 reauthentication_required`; `429 rate_limited` when the caller's budget is spent; `400
+  validation_failed` for a malformed `user_code` (not charged); then the code is looked up and a
+  miss is `404`, charged.
+- **What a client must show** before it offers Approve: the account it is signed in as
+  (`account_username`), for a shared phone; the stated device name and platform, each
+  **labelled as stated by the device** (it is not verified) and rendered as isolated plain text
+  (`<bdi>`, never as markup); the requesting IP address; the time of the request; and the
+  `user_code` with an instruction to check that it matches the code on the device's screen. The
+  page says that approving signs that device into this account, and that a user who did not
+  start a sign-in on a device in front of them should deny it.
+- The look-up does not say whether the device's `device_key` matches one of the caller's
+  existing devices. The key is stated by the device, and naming an existing device would lend
+  that claim the user's trust.
+
+### `POST /v1/auth/device/approve` · `POST /v1/auth/device/deny` (authenticated, by `user_code`)
+`RequireAuth`, plus a fresh normal session (below).
+
+```json
+// request (both)
+{ "user_code": "BCDF-GHJK" }
+// 204 — no body
+```
+
+- `approve` moves a `pending` row to `approved` and records the caller as `user_id`; `deny`
+  moves it to `denied` and records the caller too. Either is the code's one transition.
+- `approve` runs in one transaction: `SELECT … FROM users WHERE id = $caller FOR SHARE`, then a
+  re-check that the presented token is still unrevoked (else `401`), then the conditional write.
+  A password change that commits first has revoked the token; one that commits after finds the
+  row `approved` and expires it.
+- A `user_code` that is not `pending` (including one this caller has just approved or denied)
+  is `404 not_found`, charged to the failure budget, exactly as look-up. Order of refusals as
+  look-up.
+- Approving signs the device into **the caller's own account**; no request field names another
+  user, and an admin has no variant that signs a device into someone else's account.
+
+### Approval needs a fresh normal session
+
+Look-up, approve and deny each require that the presented bearer token:
+
+1. was **not** minted by a device sign-in (`auth_tokens.via_device_sign_in = false`), so a
+   device that was signed in this way cannot sign in further devices; and
+2. was minted **no more than 15 minutes ago** (`auth_tokens.created_at`).
+
+Otherwise the answer is **`403 reauthentication_required`**, decided after the `401` and `426`
+of the bearer middleware and before the `user_code` is read (so it charges nothing). The web
+page then sends the user through the normal sign-in, keeping the code, and comes back to it.
+
+Any token minted on the strength of a device-sign-in token, by a refresh or an exchange should
+one ever exist, carries `via_device_sign_in = true` too.
+
+### What it does not do, and how it meets account security
+
+- **It never creates an account.** A device sign-in signs a device into an account that exists,
+  the approving user's. It is unaffected by `registration_mode`: it works on a `closed`
+  instance, it consumes no invite, and no request field can choose a role or a user.
+- **No admin power.** A token with `via_device_sign_in = true` has effective role `user` for
+  every authorization decision, set once where the request identity is built (§Authorization):
+  admin routes answer `403 forbidden`, and owner-or-admin routes grant only owner access. An admin who approves a TV gets
+  a TV that streams, not one that can mint invites, enrollment tokens or secrets, or open
+  registration: credentials that would outlive revoking the TV.
+- **Device binding** (LP-SEC-01) is exactly as for a password login that declares a
+  `device_key`; that is why `device_key` is required here. The device appears in
+  `GET /v1/me/devices` like any other.
+- **Revocation.** The token is an ordinary `auth_tokens` row. `DELETE /v1/me/devices/{id}`
+  revokes it, `POST /v1/auth/logout` from the device revokes it, and `POST /v1/me/password`
+  revokes it with every other token. **`POST /v1/me/password` also moves every `approved` row
+  of the caller to `expired`**, in the transaction that first locks the user row and then
+  revokes the tokens, so an approval given before a password change cannot be collected after it (lock
+  order: §poll, "On `approved`").
+- **A disabled account** cannot look up or approve (its tokens are refused). An approval whose
+  account is disabled before the poll moves to `denied`, and the poll answers `access_denied`
+  with no token.
+- **Deleting the user** deletes their rows (`ON DELETE CASCADE`); the device's next poll is
+  `expired_token`.
+
+### Audit
+
+Three `admin_activity` actions, all severity `info`, `target_type = "device_sign_in"`,
+`target_id` the row's `id`:
+
+| action | written when | `actor_user_id` |
+|---|---|---|
+| `device_sign_in.approved` | approve succeeds | the approving user |
+| `device_sign_in.denied` | deny succeeds | the denying user |
+| `device_sign_in.issued` | the poll mints the token | the approving user |
+
+`details` is `{ "stated_device_name", "stated_platform", "requested_ip" }`, and on `issued` also
+`"device_id"` (the `user_devices` row). **Neither code and no token is ever recorded.** Expiry,
+unknown codes, refused polls and a denial by a disabled account write no audit row.
+
+### The web page `/app/device`
+
+The user area serves the approval page at `/app/device`. It reads `code` from the fragment
+(`#code=…`), or lets the user type it, and then removes it from the address bar
+(`history.replaceState`). It signs the user in first when they are not, and again on
+`403 reauthentication_required`, keeping the code across the sign-in. It calls look-up, shows
+what §look-up requires, and offers Approve and Deny. It calls nothing else.
+
+### Security notes
+
+- **Remote phishing** (RFC 8628 §5.4). Anyone can start a sign-in and send someone the link.
+  The defences are the ones above: the user must check the code against a screen in front of
+  them, the page shows the account, the requesting IP and the stated device, approval needs a
+  fresh session, a phished token has no admin power, and every approval is audited and
+  revocable from device management.
+- **Guessing a `user_code`** gains an attacker, who must hold a fresh session of their own,
+  the chance to sign a stranger's device into the attacker's account. With at most 1000 pending
+  codes in a space of 20⁸ ≈ 2.6 × 10¹⁰ and 5 failures per account per 10 minutes, the chance per
+  account per day is about 3 × 10⁻⁵. The budget is in memory, **per instance and per account**:
+  N control-plane instances multiply it by N, and on an instance with open registration an
+  attacker who makes many accounts multiplies it by their number.
+- **The `user_code` in the QR link** rides in the fragment, so no server or proxy log sees it,
+  and the page clears it from the address bar. It is short-lived, single-use and useless without
+  a fresh session; it is never a credential for the device. The `device_code` never appears in a
+  URL.
 
 ---
 
@@ -3399,7 +3760,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `host.settings.update` · `console.config.update` · `storage.home.tombstone` · `storage.gc.confirm` ·
 `session.{stop,capture,launched,failed}` · `job.{run,update}` · `instance.secret.{set,cleared}` ·
 `instance.settings.updated` · `home_layout.{set,cleared}` *(amendment 101)* · `user.{role_changed,disabled,enabled,quota_changed,deleted}` ·
-`invite.{minted,revoked}` · `image.{installed,uninstalled,pinned,unpinned,updated,synced}`.
+`invite.{minted,revoked}` · `device_sign_in.{approved,denied,issued}` *(amendment 102)* · `image.{installed,uninstalled,pinned,unpinned,updated,synced}`.
 That list is **documentation, not an enum** — `action` is a free string in both `schema.md`
 and this contract, and a consumer must render an unrecognized value rather than reject it.
 Filter semantics, the severity derivation table, and the `details` shape of each newly-recorded
