@@ -1817,9 +1817,9 @@ what §look-up requires, and offers Approve and Deny. It calls nothing else.
   a fresh session; it is never a credential for the device. The `device_code` never appears in a
   URL.
 
-## Reverse QR sign-in *(Amendment 103, accreleus/quasar-protocol#80, accreleus/quasar#1727; awaiting sign-off)*
+## Reverse QR sign-in *(Amendment 103, accreleus/quasar-protocol#80, accreleus/quasar#1727; signed off 2026-11-29)*
 
-> **Amendment 103 — reverse QR sign-in for phones and tablets, additive, requires sign-off.**
+> **Amendment 103 — reverse QR sign-in for phones and tablets, additive, signed off 2026-11-29.**
 > Adds six routes: five under `/v1/auth/device/pairings` for the signed-in screen and
 > `POST /v1/auth/device/redeem` for the phone. The phone polls on amendment 102's
 > `POST /v1/auth/device/token`, which now also accepts the `device_code` a redeem returns. Also
