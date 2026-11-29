@@ -28,9 +28,11 @@ info:
     `/v1/auth/device/start` and `/v1/auth/device/token` require
     `Authorization: Bearer <access_token>`. Admin endpoints (tagged
     `x-required-role: admin`) reject a valid non-admin token with 403 — the gate
-    is server-enforced (`RequireAuth → RequireAdmin`), never UI-gated. They also
-    reject, with the same 403 forbidden, a token minted by a device sign-in,
-    whatever the account's role (amendment 102).
+    is server-enforced (`RequireAuth → RequireAdmin`), never UI-gated. A token minted
+    by a device sign-in has effective role user for every authorization
+    decision, whatever the account's role (amendment 102): admin endpoints
+    answer 403, owner-or-admin checks grant only owner access. user.role in the
+    token response and /v1/me stays the real role.
 
     CLIENT VERSION GATE (#380, additive). Every bearer-authenticated endpoint
     accepts the OPTIONAL request header `X-Quasar-Client-Version` (strict
@@ -183,7 +185,7 @@ paths:
       tags: [auth]
       summary: Poll a device sign-in by device_code (amendment 102). Unauthenticated; on approval returns the login token shape.
       description: |
-        200 is the POST /v1/auth/login response shape, with user.role the account's real role; the token is minted at this poll with via_device_sign_in = true (so every admin route refuses it with 403 forbidden), bound to the device's device_key (LP-SEC-01) and listed in GET /v1/me/devices. Otherwise 400 with error.code authorization_pending (keep polling), slow_down (polled within interval less 1 s; the body carries the interval in force), access_denied (stop; also when the approving account is disabled, which writes denied) or expired_token (stop; also for an unknown or already-used device_code). Lock order on approval: the row, then users FOR SHARE, then the conditional approved → issued write, then the mint. Served only over TLS (amendment 50). An unknown device_code is charged to a per-address limiter (10, then 1 per 6 s) → 429. See control-api.md §Device sign-in.
+        200 is the POST /v1/auth/login response shape, with user.role the account's real role; the token is minted at this poll with via_device_sign_in = true (effective role user for every authorization decision: 403 on admin routes, owner access only elsewhere), bound to the device's device_key (LP-SEC-01) and listed in GET /v1/me/devices. Otherwise 400 with error.code authorization_pending (keep polling), slow_down (polled within interval less 1 s; the body carries the interval in force), access_denied (stop; also when the approving account is disabled, which writes denied) or expired_token (stop; also for an unknown or already-used device_code). The throttle write commits on its own; the approval transaction then takes users FOR SHARE, then makes the conditional approved → issued write, then mints (user row before sign-in row, the order approve and the password change use). Served only over TLS (amendment 50). An unknown device_code is charged to a per-address limiter (10, then 1 per 6 s) → 429. See control-api.md §Device sign-in.
       security: []
       requestBody:
         required: true

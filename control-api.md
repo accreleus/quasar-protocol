@@ -1100,9 +1100,13 @@ client made the call. Hiding the admin UI is **never** the access control — th
 is this server check. Order of checks: missing/invalid token ⇒ `401`; valid token but
 insufficient role ⇒ `403`. The `403` precedes any resource lookup, so an admin
 endpoint never leaks existence (e.g. a non-admin `PATCH` of any app id is `403`, not
-`404`). *(Amendment 102)* An admin endpoint also refuses, with the same `403 forbidden`, a
-token minted by a device sign-in (`auth_tokens.via_device_sign_in = true`), whatever the account's
-role; the check is in `RequireAdmin`, so no admin route is exempt (§Device sign-in). *(#380)* The client-version gate sits **between** those two checks — `401`, then
+`404`). *(Amendment 102)* A token minted by a device sign-in (`auth_tokens.via_device_sign_in = true`)
+has **effective role `user` for every authorization decision**, whatever the account's role. It
+is set once, where `RequireAuth` builds the request identity, so every check that reads the role
+sees `user`: `RequireAdmin` answers `403 forbidden`, the owner-or-admin checks inside handlers
+(`GET`/`DELETE /v1/sessions/{id}`, swap, display, verdict, and every other `canAccess`) grant
+only the owner's access, and `GET /v1/apps` serves the user shape. Served shapes keep the real
+role: `user.role` in the token response and in `GET /v1/me` (§Device sign-in). *(#380)* The client-version gate sits **between** those two checks — `401`, then
 `426 client_too_old`, then `403` — for the same reason the `403` precedes the lookup: each
 refusal is decided by the cheapest fact that settles it, and neither tells an unauthenticated
 caller anything. See §Client version gate on bearer-authenticated endpoints.
@@ -1177,7 +1181,7 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `DELETE /v1/me/favourites/{app_id}` | user (self) | *(UI-P1)* unfavourite; idempotent **and unconditional** `204` for a well-formed UUID — deliberately never `404` |
 | `POST /v1/me/password` | user (self) | *(CP-01)* change the caller's own password; subject is the bearer identity, never a body field. Revokes all active tokens on success — client must re-authenticate |
 | `POST /v1/auth/device/start`, `POST /v1/auth/device/token` | **none — public** | *(Amendment 102)* device sign-in start and poll, called by a device that has no token yet; the second deliberate unauthenticated pair after register/login. Start answers only codes; the poll answers a token only for a `device_code` a signed-in user approved. Rate-limited per source address and per `device_code`. §Device sign-in |
-| `POST /v1/auth/device/lookup`, `POST /v1/auth/device/approve`, `POST /v1/auth/device/deny` | user (self), **fresh** | *(Amendment 102)* read, approve or deny a pending device sign-in by its `user_code`. The approved device is signed into the caller's own account; no field names another user and there is no admin variant. Needs a bearer token minted in the last 15 minutes and not by a device sign-in, else `403 reauthentication_required`. A device-sign-in token is also refused on every **admin** route (`403 forbidden`, in `RequireAdmin`). §Device sign-in |
+| `POST /v1/auth/device/lookup`, `POST /v1/auth/device/approve`, `POST /v1/auth/device/deny` | user (self), **fresh** | *(Amendment 102)* read, approve or deny a pending device sign-in by its `user_code`. The approved device is signed into the caller's own account; no field names another user and there is no admin variant. Needs a bearer token minted in the last 15 minutes and not by a device sign-in, else `403 reauthentication_required`. A device-sign-in token has effective role `user` for every authorization decision, so it is `403 forbidden` on every **admin** route and gets only owner access on owner-or-admin routes (§Authorization). §Device sign-in |
 | `GET` / `PUT` / `DELETE /v1/admin/home` | **admin** | *(Amendment 101, accreleus/quasar#1701)* the instance's default Home layout, which every user without an override sees. §Home layout |
 | `GET /v1/admin/settings` | **admin** | *(LP-SEC-01)* read instance settings (`registration_mode`, `storage_provider`, **`library_discovery_enabled`** *(Phase 4)*, …) |
 | `PATCH /v1/admin/settings` | **admin** | *(LP-SEC-01)* update instance settings — how invites are enabled/disabled from the UI. *(Phase 4: also the discovery master switch. Every field is an **optional pointer**, so a `PATCH` that omits one leaves it alone — a plain bool would decode an absent `library_discovery_enabled` to `false` and silently switch discovery off every time an admin changed the registration mode)* |
@@ -1469,7 +1473,7 @@ existing token-revocation path. Gated by `RequireAuth` like the other `/v1/me` r
 > `access_denied`, `expired_token`, all `400`, and `reauthentication_required`, `403`), the
 > `device_sign_ins` table and the `auth_tokens.via_device_sign_in` column (`schema.md`,
 > migration 0120 or the next free number at landing), three audit actions, and one rule in
-> §Authorization: an admin route refuses a token minted by a device sign-in. No existing
+> §Authorization: a token minted by a device sign-in has effective role `user`. No existing
 > request, response or status code changes. `agent-api.md`, `signaling.md` and `input.md` are
 > unchanged.
 
@@ -1583,9 +1587,9 @@ Served over TLS only; see §Auth, "Transport". No bearer token.
 - **`verification_uri`** is `<base>/app/device`, and **`verification_uri_complete`** is
   `<base>/app/device#code=<user_code>` with the hyphenated `user_code`. The code rides in the
   **fragment**, which a browser never sends, so it reaches no server or proxy log. `<base>` is
-  `https://` and the first of: `PUBLIC_BASE_URL` when it is set (the base `invite_url` uses);
-  the first `X-Forwarded-Host` value when the direct peer is named in `QUASAR_TRUSTED_PROXIES`;
-  the request's `Host`. This order differs from the signaling URL's on purpose: the signaling URL
+  `PUBLIC_BASE_URL` as configured, when it is set (the base `invite_url` uses); otherwise
+  `https://` followed by the first `X-Forwarded-Host` value when the direct peer is named in
+  `QUASAR_TRUSTED_PROXIES`, else by the request's `Host`. This order differs from the signaling URL's on purpose: the signaling URL
   keeps `Host` on a direct request so LAN access works and believes `X-Forwarded-Host` from any
   peer, because it answers only its own caller. This link is opened on another device, maybe
   outside the LAN, so the configured public base wins even on a direct request, and a forwarded
@@ -1626,33 +1630,38 @@ Served over TLS only; see §Auth, "Transport". No bearer token.
   and polls again after `interval`, except `403`, which ends it.
 - An unknown `device_code` is `expired_token`, the same answer as an expired or used one; the
   device's remedy is the same in every case.
-- **The throttle comes first, as one conditional write against the database clock**:
+- **The throttle comes first, as one conditional write against the database clock, committed on
+  its own** (it is not part of the approval transaction below):
   `UPDATE device_sign_ins SET last_polled_at = now() WHERE device_code_hash = $1 AND
   (last_polled_at IS NULL OR last_polled_at <= now() - make_interval(secs => interval_secs - 1))
   RETURNING …`. When it takes no row but a row with that hash exists, the poll is `slow_down`:
   it raises `interval_secs` by 5, or writes nothing when `interval_secs` is already 60, and
   reads nothing else, so a device that polls too fast learns nothing more from that poll,
   approval included.
-- **On `approved`**, in one transaction, in this order:
-  1. read the row (the throttle write above returned it);
-  2. `SELECT disabled_at FROM users WHERE id = $user_id FOR SHARE`. A disabled account: write
+- **On `approved`** (the throttle write returned the row and its `user_id`), in one transaction,
+  in this order:
+  1. `SELECT disabled_at FROM users WHERE id = $user_id FOR SHARE`. A disabled account: write
      `approved` → `denied` conditionally, answer `access_denied`, mint nothing;
-  3. the conditional write `approved` → `issued`; no row taken ⇒ `expired_token`;
-  4. mint the token for the approving user exactly as `POST /v1/auth/login` mints one (opaque,
+  2. the conditional write `approved` → `issued`; no row taken ⇒ `expired_token`;
+  3. mint the token for the approving user exactly as `POST /v1/auth/login` mints one (opaque,
      stored hashed, returned in plaintext once), with `auth_tokens.via_device_sign_in = true`
      and `user_agent` the poll request's `User-Agent`; upsert the `(user_id, device_key)`
      `user_devices` row and stamp it on `auth_tokens.device_id`, as login does with a declared
      `device_key`.
 
-  The `FOR SHARE` lock in step 2 orders the poll against `POST /v1/me/password`, which locks the
-  same user row for update and, in the same transaction, revokes the user's tokens and expires
-  their approved sign-ins. Either the password change commits first, and step 3 finds the row
-  `expired`; or the poll commits first, and the password change revokes the token it minted.
+  **Lock order: the user row, then the sign-in row**, everywhere. The poll's approval
+  transaction, approve, and `POST /v1/me/password` all take the user row first. The password
+  change takes its user-row lock (`FOR UPDATE`, or the `UPDATE users` that rotates the hash)
+  before it revokes tokens and runs the sweep, all in one transaction. So no two of them wait on
+  each other in opposite order (no `40P01`). Either the password change commits first, and
+  step 2 finds the row `expired`; or the poll commits first, and the password change revokes the
+  token it minted.
 - **Device row.** A new `user_devices` row has `trusted = false` and takes the stated
   `device_name` as its `name` (the user read it when approving and can rename it). An existing
   row keeps its `name` and its `trusted`.
-- `user.role` in the response is the account's real role. A device-sign-in token of an admin
-  still cannot use an admin route (§Authorization); the role is not falsified to say so.
+- `user.role` in the response is the account's real role, as `GET /v1/me` serves it. For every
+  authorization decision the token has effective role `user` (§Authorization); the served role is
+  not falsified to say so.
 - The plaintext token exists only in this response. It is never stored, so an approved sign-in
   whose poll response is lost cannot be collected again: the next poll is `expired_token`, and
   the device starts over.
@@ -1734,8 +1743,9 @@ one ever exist, carries `via_device_sign_in = true` too.
 - **It never creates an account.** A device sign-in signs a device into an account that exists,
   the approving user's. It is unaffected by `registration_mode`: it works on a `closed`
   instance, it consumes no invite, and no request field can choose a role or a user.
-- **No admin routes.** `RequireAdmin` refuses a token with `via_device_sign_in = true` with
-  `403 forbidden`, whatever the account's role (§Authorization). An admin who approves a TV gets
+- **No admin power.** A token with `via_device_sign_in = true` has effective role `user` for
+  every authorization decision, set once where the request identity is built (§Authorization):
+  admin routes answer `403 forbidden`, and owner-or-admin routes grant only owner access. An admin who approves a TV gets
   a TV that streams, not one that can mint invites, enrollment tokens or secrets, or open
   registration: credentials that would outlive revoking the TV.
 - **Device binding** (LP-SEC-01) is exactly as for a password login that declares a
@@ -1744,8 +1754,8 @@ one ever exist, carries `via_device_sign_in = true` too.
 - **Revocation.** The token is an ordinary `auth_tokens` row. `DELETE /v1/me/devices/{id}`
   revokes it, `POST /v1/auth/logout` from the device revokes it, and `POST /v1/me/password`
   revokes it with every other token. **`POST /v1/me/password` also moves every `approved` row
-  of the caller to `expired`**, in the transaction that locks the user row and revokes the
-  tokens, so an approval given before a password change cannot be collected after it (lock
+  of the caller to `expired`**, in the transaction that first locks the user row and then
+  revokes the tokens, so an approval given before a password change cannot be collected after it (lock
   order: §poll, "On `approved`").
 - **A disabled account** cannot look up or approve (its tokens are refused). An approval whose
   account is disabled before the poll moves to `denied`, and the poll answers `access_denied`
@@ -1781,7 +1791,7 @@ what §look-up requires, and offers Approve and Deny. It calls nothing else.
 - **Remote phishing** (RFC 8628 §5.4). Anyone can start a sign-in and send someone the link.
   The defences are the ones above: the user must check the code against a screen in front of
   them, the page shows the account, the requesting IP and the stated device, approval needs a
-  fresh session, a phished token cannot reach an admin route, and every approval is audited and
+  fresh session, a phished token has no admin power, and every approval is audited and
   revocable from device management.
 - **Guessing a `user_code`** gains an attacker, who must hold a fresh session of their own,
   the chance to sign a stranger's device into the attacker's account. With at most 1000 pending
