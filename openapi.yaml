@@ -278,12 +278,7 @@ paths:
       tags: [auth]
       summary: Start a pairing for the caller's own account and get its first QR secret (amendment 103, accreleus/quasar-protocol#80).
       description: |
-        Reverse QR sign-in: the signed-in screen shows qr.url as a QR code; a phone redeems it and the owner approves on this screen. Needs a fresh normal session (a bearer token minted in the last 15 minutes and not by a device sign-in), else 403 reauthentication_required. The pairing is bound to the caller and to the starting bearer token. Limits: 5 starts per user then 1 per minute, at most 3 live pairings per user (a soft count) → 429. See control-api.md §Reverse QR sign-in.
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema: { type: object, maxProperties: 0 }
+        Reverse QR sign-in: the signed-in screen shows qr.url as a QR code; a phone redeems it and the owner approves on this screen. Needs a fresh normal session (a bearer token minted in the last 15 minutes and not by a device sign-in), else 403 reauthentication_required. The pairing is bound to the caller and to the starting bearer token; the client keeps a copy of that token in memory for the pairing's life, because the web client shares one token across tabs. No request body; any body is ignored. 409 conflict when PUBLIC_BASE_URL is set and not https. Limits: 5 starts per user then 1 per minute, at most 3 live pairings per user (a soft count) → 429. See control-api.md §Reverse QR sign-in.
       responses:
         "201":
           description: Pairing started.
@@ -299,13 +294,14 @@ paths:
                   qr: { $ref: "#/components/schemas/DevicePairingQR" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/ReauthenticationRequired" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/RateLimited" }
   /v1/auth/device/pairings/{id}:
     get:
       tags: [auth]
       summary: Poll a pairing from the screen that started it (amendment 103).
       description: |
-        Only the bearer token that started the pairing may call this; any other token, the same user's included, gets 404. state is the effective state (a live row past expires_at reads expired). device appears after the redeem, with the match_code the screen must show next to Approve; contest appears after a second redeem. Limit 120 per user per minute → 429. Never returns the QR secret. See control-api.md §Reverse QR sign-in.
+        Only the bearer token that started the pairing may call this; any other token, the same user's included, gets 404. state is the effective state (a live row past expires_at, or whose starting token is no longer valid, reads expired). device appears after the redeem and never carries the match code, which the owner reads from the phone and types into approve; contest appears after a second redeem; issued_device_id lets the screen offer Revoke when a contest follows an issue. Limit 120 per user per minute → 429. Never returns the QR secret. See control-api.md §Reverse QR sign-in.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -326,7 +322,7 @@ paths:
       tags: [auth]
       summary: Replace a pending pairing's QR secret (amendment 103).
       description: |
-        Only the bearer token that started the pairing may call this; any other token, the same user's included, gets 404. Only while the pairing is pending and not expired, else 409 conflict. The previous secret stops redeeming at once. One per 10 s per pairing → 429 with Retry-After. The new secret lives 60 s, capped at the pairing's expires_at.
+        Only the bearer token that started the pairing may call this; any other token, the same user's included, gets 404. Only while the pairing is pending and not expired, else 409 conflict; then, if the last secret is under 10 s old, 429 with Retry-After. The previous secret stops redeeming at once. The new secret lives 60 s, capped at the pairing's expires_at.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -348,22 +344,30 @@ paths:
   /v1/auth/device/pairings/{id}/approve:
     post:
       tags: [auth]
-      summary: Approve the redeemed device of a pairing (amendment 103).
+      summary: Approve the redeemed device of a pairing, with the match code the phone shows (amendment 103).
       description: |
-        Only the bearer token that started the pairing may call this; any other token, the same user's included, gets 404. redeemed → approved; any other state, or expired, is 409 conflict. Lock order as amendment 102: users FOR SHARE, re-check that the presented token is unrevoked (else 401), then the conditional write. The phone's next poll mints the token. Audited as device_pairing.approved.
+        Only the bearer token that started the pairing may call this; any other token, the same user's included, gets 404. The server compares match_code in constant time. A match moves redeemed → approved. A mismatch is 409 match_code_mismatch with attempts_left; the pairing stays redeemed until the third wrong code, which denies it (match_failed). A malformed code is 400 and not counted. Any other state, or expired, is 409 conflict. Lock order as amendment 102: users FOR SHARE, re-check that the presented token is unrevoked (else 401), then the conditional write. The phone's next poll mints the token. Audited as device_pairing.approved.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DevicePairingApproveRequest" }
       responses:
         "204": { description: Approved. }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
+        "409":
+          description: match_code_mismatch (with attempts_left), or conflict (the pairing is not redeemed, or has expired).
+          content: { application/json: { schema: { $ref: "#/components/schemas/DevicePairingMatchError" } } }
   /v1/auth/device/pairings/{id}/deny:
     post:
       tags: [auth]
       summary: Deny or cancel a pairing (amendment 103).
       description: |
-        Only the bearer token that started the pairing may call this; any other token, the same user's included, gets 404. pending, redeemed or approved → denied (denied_reason owner); on pending it is the screen's cancel, on approved it withdraws an approval the phone has not collected. Any other state, or expired, is 409 conflict. Audited as device_pairing.denied unless the pairing was pending.
+        Only the bearer token that started the pairing may call this; any other token, the same user's included, gets 404. pending, redeemed or approved → denied (denied_reason owner); on pending it is the screen's cancel, on approved it withdraws an approval the phone has not collected. No request body; any body is ignored. Any other state, or expired, is 409 conflict. Audited as device_pairing.denied unless the pairing was pending.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -376,7 +380,7 @@ paths:
       tags: [auth]
       summary: Redeem a pairing's QR secret from the phone (amendment 103). Unauthenticated; never yields a token by itself.
       description: |
-        Binds the phone to the pending pairing (pending → redeemed) and returns the phone's device_code and a 4-digit match_code the phone shows. The token comes only from POST /v1/auth/device/token after the owner approves on the screen that started the pairing. A secret that was never issued, was replaced by a refresh, has expired or was already used → 400 expired_token (the same answer for all). A second redeem of a used secret also contests the pairing: a redeemed or approved one moves to denied (contested) and neither device gets a token. Validation, client version gate and Cache-Control as amendment 102's start. Served only over TLS (amendment 50). An unknown or expired secret, or one whose pairing has ended, is charged to a per-source limiter (IPv4, or IPv6 /64: 10, then 1 per 6 s) → 429. See control-api.md §Reverse QR sign-in.
+        Binds the phone to the pending pairing (pending → redeemed) and returns the phone's device_code and a 4-digit match_code the phone shows and the owner types into approve on the screen. The token comes only from POST /v1/auth/device/token after the owner approves on the screen that started the pairing. A secret that was never issued, was replaced by a refresh, has expired or was already used → 400 expired_token (the same answer for all). A second redeem of a secret whose row was redeemed (redeemed_at set) also contests it: a redeemed or approved one moves to denied (contested) and neither device gets a token; on an ended one it is only recorded. Validation, client version gate and Cache-Control as amendment 102's start. Served only over TLS (amendment 50). The secret is looked up first: a redeem that binds or contests a live pairing is never refused by the limiter. Every other redeem is charged to a per-source limiter (IPv4, or IPv6 /64: 10, then 1 per 6 s) → 429. See control-api.md §Reverse QR sign-in.
       security: []
       requestBody:
         required: true
@@ -5351,7 +5355,7 @@ components:
       type: object
       required: [code, message]
       properties:
-        code: { type: string, description: "e.g. validation_failed, unauthorized, forbidden, not_found, conflict, session_quota_exceeded, home_in_use, home_not_provisioned, parent_app_disabled, profile_ineligible, profile_not_launchable_for_app, no_host_available, capacity_exhausted, host_not_ready, restart_required, stale_revision, unsupported_source, approval_superseded, approval_expired, attempt_conflict, cancel_too_late, retry_exhausted, home_conflict, placement_ineligible, inherited_placement, recovery_uncertain, rate_limited, authorization_pending, slow_down, access_denied, expired_token, reauthentication_required (amendment 102), internal. Open string, not an enum: new codes are additive and an unknown one falls through to a client's generic per-status branch." }
+        code: { type: string, description: "e.g. validation_failed, unauthorized, forbidden, not_found, conflict, session_quota_exceeded, home_in_use, home_not_provisioned, parent_app_disabled, profile_ineligible, profile_not_launchable_for_app, no_host_available, capacity_exhausted, host_not_ready, restart_required, stale_revision, unsupported_source, approval_superseded, approval_expired, attempt_conflict, cancel_too_late, retry_exhausted, home_conflict, placement_ineligible, inherited_placement, recovery_uncertain, rate_limited, authorization_pending, slow_down, access_denied, expired_token, reauthentication_required (amendment 102), match_code_mismatch (amendment 103), internal. Open string, not an enum: new codes are additive and an unknown one falls through to a client's generic per-status branch." }
         message: { type: string }
         live_sessions: { type: integer, description: "Present on restart_required." }
         session_id:
@@ -5520,12 +5524,12 @@ components:
       type: object
       required: [url, expires_at]
       properties:
-        url: { type: string, format: uri, pattern: "^https://[^#]+/app/device-pair#pair=[A-Za-z0-9_-]{43}$", description: "The QR payload. <base> as amendment 102's verification_uri; the 256-bit pairing secret rides in the fragment, which no request carries. Example: https://quasar.example.com/app/device-pair#pair=<43 chars>" }
+        url: { type: string, format: uri, pattern: "^https://[^/?#]+/app/device-pair#pair=[A-Za-z0-9_-]{43}$", description: "The QR payload. <base> is an https origin with no path (PUBLIC_BASE_URL's scheme, host and port, else https:// + forwarded host or Host); the 256-bit pairing secret rides in the fragment, which no request carries. Example: https://quasar.example.com/app/device-pair#pair=<43 chars>" }
         expires_at: { type: string, format: date-time, description: "When this secret stops redeeming: 60 s after issue, capped at the pairing's expires_at." }
     DevicePairing:
       type: object
       description: A pairing as its starting screen sees it. The device and contest fields are as the phones state them, unverified, and a client labels them so.
-      required: [id, state, account_username, expires_at, interval, device, contest, denied_reason]
+      required: [id, state, account_username, expires_at, interval, device, match_attempts_left, contest, issued_device_id, denied_reason]
       properties:
         id: { type: string, format: uuid }
         state: { type: string, enum: [pending, redeemed, approved, denied, expired, issued], description: "Effective state; a live row past expires_at reads expired." }
@@ -5534,15 +5538,15 @@ components:
         interval: { type: integer, description: "Seconds between screen polls. 2." }
         device:
           type: [object, "null"]
-          description: Null until a redeem.
-          required: [stated_device_name, stated_platform, stated_client_version, requested_ip, redeemed_at, match_code]
+          description: Null until a redeem. Never carries the match code.
+          required: [stated_device_name, stated_platform, stated_client_version, requested_ip, redeemed_at]
           properties:
             stated_device_name: { type: string }
             stated_platform: { type: string }
             stated_client_version: { type: [string, "null"] }
             requested_ip: { type: string, description: "e.g. 198.51.100.23" }
             redeemed_at: { type: string, format: date-time }
-            match_code: { type: string, pattern: "^[0-9]{4}$", description: "Shown on the phone too; the screen says to approve only if they match." }
+        match_attempts_left: { type: integer, minimum: 0, maximum: 3, description: "Wrong match codes approve still accepts before it denies the pairing." }
         contest:
           type: [object, "null"]
           description: Null unless a second redeem of the same secret happened.
@@ -5552,7 +5556,20 @@ components:
             stated_platform: { type: string }
             requested_ip: { type: string }
             contested_at: { type: string, format: date-time }
-        denied_reason: { type: [string, "null"], enum: [owner, contested, account_disabled, null] }
+        issued_device_id: { type: [string, "null"], format: uuid, description: "The user_devices row the token was bound to, once issued; for a Revoke via DELETE /v1/me/devices/{id}." }
+        denied_reason: { type: [string, "null"], enum: [owner, contested, match_failed, account_disabled, null] }
+    DevicePairingApproveRequest:
+      type: object
+      required: [match_code]
+      properties:
+        match_code: { type: string, pattern: "^[0-9]{4}$", description: "The 4 digits the redeemed phone shows, typed by the owner." }
+    DevicePairingMatchError:
+      type: object
+      description: The standard error envelope; on match_code_mismatch, attempts_left is a top-level sibling of error.
+      required: [error]
+      properties:
+        error: { $ref: "#/components/schemas/Error" }
+        attempts_left: { type: integer, minimum: 0, maximum: 2, description: "Present on match_code_mismatch only; 0 means the pairing is now denied (match_failed)." }
     DevicePairingRedeemRequest:
       type: object
       required: [pairing_secret, device_key, device_name, platform]
@@ -5568,7 +5585,7 @@ components:
       required: [device_code, match_code, expires_in, interval]
       properties:
         device_code: { type: string, description: "The phone's secret for POST /v1/auth/device/token; amendment 102's custody rules." }
-        match_code: { type: string, pattern: "^[0-9]{4}$", description: "The phone shows it; the owner approves only if the screen shows the same." }
+        match_code: { type: string, pattern: "^[0-9]{4}$", description: "The phone shows it; the owner types it into approve on the screen that showed the QR code." }
         expires_in: { type: integer, description: "Seconds until the pairing's expires_at." }
         interval: { type: integer, description: "Least seconds between polls. 5." }
 

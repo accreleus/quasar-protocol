@@ -837,7 +837,7 @@ rules.
 | `id` | `UUID` PK | `gen_random_uuid()`. Served as the pairing `id`, and the `target_id` of its audit records. |
 | `user_id` | `UUID` NOT NULL → `users(id)` ON DELETE CASCADE | the owner, the user who started it. The device is signed into this account only. |
 | `started_by_token_id` | `UUID` NOT NULL → `auth_tokens(id)` ON DELETE CASCADE | the bearer token that started it, "the screen that showed the code". Only this token can read, refresh, approve or deny the pairing. |
-| `state` | `TEXT` NOT NULL DEFAULT `'pending'` | `CHECK (state IN ('pending','redeemed','approved','denied','expired','issued'))`. Every written transition is one conditional `UPDATE`; `control-api.md` §Reverse QR sign-in, "States". A live row (`pending`, `redeemed`, `approved`) past `expires_at` is read as `expired`; that `expired` is derived and never written. The only writer of `'expired'` is the password-change sweep. |
+| `state` | `TEXT` NOT NULL DEFAULT `'pending'` | `CHECK (state IN ('pending','redeemed','approved','denied','expired','issued'))`. Every written transition is one conditional `UPDATE`; `control-api.md` §Reverse QR sign-in, "States". A live row (`pending`, `redeemed`, `approved`) is read as `expired` when it is past `expires_at` or its `started_by_token_id` token is no longer valid (revoked or past its own expiry); that `expired` is derived and never written. The only writer of `'expired'` is the password-change sweep. |
 | `qr_secret_hash` | `TEXT` NOT NULL UNIQUE | SHA-256 (hex) of the current `pairing_secret` (32 random bytes, base64url). Lookup key for the redeem. Replaced by a refresh. **Kept after the redeem**, so a second redeem of the same secret is recognised and contests the pairing. The plaintext is returned only to the screen and never stored or logged. |
 | `qr_issued_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | start or the last refresh. A refresh needs `now() >= qr_issued_at + 10 s`. |
 | `qr_expires_at` | `TIMESTAMPTZ` NOT NULL | `least(qr_issued_at + 60 s, expires_at)`. A redeem needs `qr_expires_at > now()`. |
@@ -847,14 +847,16 @@ rules.
 | `stated_platform` | `TEXT` NULL | as the phone states it, unverified. `CHECK (stated_platform IS NULL OR stated_platform ~ '^[a-z0-9._-]{1,32}$')`. |
 | `stated_client_version` | `TEXT` NULL | the redeem's `client_version`, when sent. `CHECK (stated_client_version IS NULL OR stated_client_version ~ '^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$')`. |
 | `requested_ip` | `INET` NULL | the redeem request's full source address. Shown to the owner. |
-| `match_code` | `TEXT` NULL | 4 digits from a CSPRNG, set at the redeem, shown on both the phone and the screen. `CHECK (match_code IS NULL OR match_code ~ '^[0-9]{4}$')`. Not a secret: it proves only that the phone in the owner's hand is the one that redeemed. |
+| `match_code` | `TEXT` NULL | 4 digits from a CSPRNG, set at the redeem and returned only to the phone. The owner types it on the starting screen and approve compares it in constant time; it is **never served to the screen**. `CHECK (match_code IS NULL OR match_code ~ '^[0-9]{4}$')`. Short-lived and bounded by `match_attempts`, so stored in plaintext. |
+| `match_attempts` | `INT` NOT NULL DEFAULT `0` | wrong match codes sent to approve. `CHECK (match_attempts BETWEEN 0 AND 3)`. The write that makes it 3 also moves the row to `denied` with `match_failed`. |
 | `redeemed_at` | `TIMESTAMPTZ` NULL | |
 | `decided_at` | `TIMESTAMPTZ` NULL | when it was approved or denied. |
 | `issued_at` | `TIMESTAMPTZ` NULL | when the poll minted the token. The token is an ordinary `auth_tokens` row; this table keeps no link to it. |
+| `issued_device_id` | `UUID` NULL → `user_devices(id)` ON DELETE SET NULL | the device row the token was bound to, set with `issued_at`. Served so the screen can offer Revoke when a contest arrives after the issue. |
 | `interval_secs` | `INT` NOT NULL DEFAULT `5` | the phone's poll interval now in force, as `device_sign_ins.interval_secs`. `CHECK (interval_secs BETWEEN 5 AND 60)`. |
 | `last_polled_at` | `TIMESTAMPTZ` NULL | the phone's last poll that was not `slow_down`, as `device_sign_ins.last_polled_at`. |
-| `denied_reason` | `TEXT` NULL | `CHECK (denied_reason IN ('owner','contested','account_disabled'))`, and `CHECK ((state = 'denied') = (denied_reason IS NOT NULL))`. |
-| `contested_at` | `TIMESTAMPTZ` NULL | the first redeem of this secret after it was used. |
+| `denied_reason` | `TEXT` NULL | `CHECK (denied_reason IN ('owner','contested','match_failed','account_disabled'))`, and `CHECK ((state = 'denied') = (denied_reason IS NOT NULL))`. |
+| `contested_at` | `TIMESTAMPTZ` NULL | the first redeem of this secret after the row was redeemed. Only a row with `redeemed_at IS NOT NULL` is ever contested: `CHECK (contested_at IS NULL OR redeemed_at IS NOT NULL)`. |
 | `contest` | `JSONB` NULL | that redeem's `{ "stated_device_name", "stated_platform", "requested_ip" }`, validated as a redeem's fields are. `CHECK ((contested_at IS NULL) = (contest IS NULL))`, and `CHECK (octet_length(contest::text) <= 1024)`. Written once. |
 | `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
 | `expires_at` | `TIMESTAMPTZ` NOT NULL | `created_at` + 600 s. Never moved. |
