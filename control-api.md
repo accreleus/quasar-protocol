@@ -1011,7 +1011,7 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
 - TLS in deployment (architecture: control plane is the public ingress). The web client derives
   the API origin from `location.origin`, mirroring the `signaling.md` rule for the WS URL.
 - **Auth:** all endpoints except `/v1/auth/register`, `/v1/auth/login` and *(amendment 102)*
-  `/v1/auth/device/start` and `/v1/auth/device/token` require
+  `/v1/auth/device/start` and `/v1/auth/device/token`, and *(amendment 103)* `/v1/auth/device/redeem`, require
   `Authorization: Bearer <access_token>` (the opaque token from `auth_tokens`, see `schema.md`).
   Missing/invalid/expired/revoked ⇒ `401`.
 - **Tokens, never passwords, on the wire** beyond the two auth endpoints (P1-2). The password is
@@ -1057,6 +1057,9 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
   `reauthentication_required` (403, *amendment 102* — device sign-in look-up, approve or deny
   with a bearer token older than 15 minutes or minted by a device sign-in; the remedy is a
   password sign-in, §Device sign-in),
+  `match_code_mismatch` (409, *amendment 103* — a pairing approve carried a match code that is
+  not the one the redeemed phone shows; the body carries `attempts_left` as a top-level sibling
+  of `error`, and the third wrong code denies the pairing, §Reverse QR sign-in),
   `rate_limited` (429), `client_too_old` (426, *P9-08 / #380* — the presented client version is
   below the operator-configured floor; the body carries `min_client_version` (+
   `latest_client_version` when configured) as top-level siblings of the `error` envelope),
@@ -1182,6 +1185,8 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `POST /v1/me/password` | user (self) | *(CP-01)* change the caller's own password; subject is the bearer identity, never a body field. Revokes all active tokens on success — client must re-authenticate |
 | `POST /v1/auth/device/start`, `POST /v1/auth/device/token` | **none — public** | *(Amendment 102)* device sign-in start and poll, called by a device that has no token yet; the second deliberate unauthenticated pair after register/login. Start answers only codes; the poll answers a token only for a `device_code` a signed-in user approved. Rate-limited per source address and per `device_code`. §Device sign-in |
 | `POST /v1/auth/device/lookup`, `POST /v1/auth/device/approve`, `POST /v1/auth/device/deny` | user (self), **fresh** | *(Amendment 102)* read, approve or deny a pending device sign-in by its `user_code`. The approved device is signed into the caller's own account; no field names another user and there is no admin variant. Needs a bearer token minted in the last 15 minutes and not by a device sign-in, else `403 reauthentication_required`. A device-sign-in token has effective role `user` for every authorization decision, so it is `403 forbidden` on every **admin** route and gets only owner access on owner-or-admin routes (§Authorization). §Device sign-in |
+| `POST /v1/auth/device/redeem` | **none — public** | *(Amendment 103)* the phone redeems a pairing's QR secret. It binds the device to the pending pairing and never yields a token by itself; the owner must approve on the screen that started it. The phone then polls `POST /v1/auth/device/token`. §Reverse QR sign-in |
+| `POST /v1/auth/device/pairings`, `GET /v1/auth/device/pairings/{id}`, `POST /v1/auth/device/pairings/{id}/refresh`, `POST /v1/auth/device/pairings/{id}/approve`, `POST /v1/auth/device/pairings/{id}/deny` | user (self), **fresh** to start | *(Amendment 103)* start a pairing for the caller's own account, then read, refresh, approve or deny it. Start needs a bearer token minted in the last 15 minutes and not by a device sign-in (else `403 reauthentication_required`). The other four accept only the token that started the pairing; any other token, the same user's included, gets `404`. No field names another user, and there is no admin variant. §Reverse QR sign-in |
 | `GET` / `PUT` / `DELETE /v1/admin/home` | **admin** | *(Amendment 101, accreleus/quasar#1701)* the instance's default Home layout, which every user without an override sees. §Home layout |
 | `GET /v1/admin/settings` | **admin** | *(LP-SEC-01)* read instance settings (`registration_mode`, `storage_provider`, **`library_discovery_enabled`** *(Phase 4)*, …) |
 | `PATCH /v1/admin/settings` | **admin** | *(LP-SEC-01)* update instance settings — how invites are enabled/disabled from the UI. *(Phase 4: also the discovery master switch. Every field is an **optional pointer**, so a `PATCH` that omits one leaves it alone — a plain bool would decode an absent `library_discovery_enabled` to `false` and silently switch discovery off every time an admin changed the registration mode)* |
@@ -1272,7 +1277,7 @@ seeded); a partial set is an operator error.
 
 > **Amendment 50 — sign-in, registration and password change are refused over plain HTTP (#604), signed off by the operator 2026-10-30. It changes behaviour; `POST /v1/auth/login` and `POST /v1/me/password` gain a documented `403 forbidden`, and the `403` of `POST /v1/auth/register` gains a second code.**
 
-**Transport.** `POST /v1/auth/login`, `POST /v1/auth/register` and `POST /v1/me/password` carry a password, and *(amendment 102)* `POST /v1/auth/device/start` and `POST /v1/auth/device/token` hand out a device secret and a bearer token, so each is served only under the rule of `POST /v1/setup/claim` (§First-run setup, "Transport", steps 1 and 2): the direct peer is named in `QUASAR_TRUSTED_PROXIES` and every `X-Forwarded-Proto` value it sent is `https`, or, with no such header from a named peer, the request arrived on the control plane's HTTPS listener. There is no loopback exception.
+**Transport.** `POST /v1/auth/login`, `POST /v1/auth/register` and `POST /v1/me/password` carry a password, and *(amendment 102)* `POST /v1/auth/device/start` and `POST /v1/auth/device/token` hand out a device secret and a bearer token, and *(amendment 103)* `POST /v1/auth/device/redeem` hands out a device secret, so each is served only under the rule of `POST /v1/setup/claim` (§First-run setup, "Transport", steps 1 and 2): the direct peer is named in `QUASAR_TRUSTED_PROXIES` and every `X-Forwarded-Proto` value it sent is `https`, or, with no such header from a named peer, the request arrived on the control plane's HTTPS listener. There is no loopback exception.
 
 Any other request gets `403 forbidden` before its body is read: no password is compared, no invite is consumed, and nothing is charged to the login rate limit. On `POST /v1/me/password` the bearer middleware runs first, as on every authenticated route (`401`, then `426 client_too_old`, §Client version gate), so a request with no valid token gets `401`, not this `403`. The `message` is written for the person at the form: that the server accepts these only over HTTPS, how to reach it, and that a password or invite code sent this way may have crossed the network in clear and should be changed once the user can sign in over HTTPS. A client shows the `message`. The status is `403`, not `401`, because the session is valid and only the transport is refused: a client that ends its session on a `401` to a bearer request must not end it here. A refusal is logged at `WARN` (`credential-route-plaintext`) with the route and source address, bounded per source as the claim's refusals are; neither the email nor the body is logged.
 
@@ -1463,6 +1468,8 @@ any existing shape; reuses the login password-verify path, the registration stre
 existing token-revocation path. Gated by `RequireAuth` like the other `/v1/me` routes.
 *(Amendment 102)* The same success also moves every `approved` device sign-in of the caller to
 `expired`, so an approval given before the change cannot be collected after it (§Device sign-in).
+*(Amendment 103)* It also moves every live pairing of the caller (`pending`, `redeemed`, `approved`)
+to `expired` (§Reverse QR sign-in).
 
 ---
 
@@ -1604,7 +1611,9 @@ Served over TLS only; see §Auth, "Transport". No bearer token.
 - `429 rate_limited` per §Rate limits. `403 forbidden` per the transport rule.
 
 ### `POST /v1/auth/device/token` — poll (unauthenticated, by `device_code`)
-Served over TLS only; see §Auth, "Transport". No bearer token.
+Served over TLS only; see §Auth, "Transport". No bearer token. *(Amendment 103)* It also accepts
+the `device_code` a pairing redeem returns; how a pairing's states map to these answers is in
+§Reverse QR sign-in, "The phone's poll".
 
 ```json
 // request
@@ -1807,6 +1816,419 @@ what §look-up requires, and offers Approve and Deny. It calls nothing else.
   and the page clears it from the address bar. It is short-lived, single-use and useless without
   a fresh session; it is never a credential for the device. The `device_code` never appears in a
   URL.
+
+## Reverse QR sign-in *(Amendment 103, accreleus/quasar-protocol#80, accreleus/quasar#1727; signed off 2026-11-29)*
+
+> **Amendment 103 — reverse QR sign-in for phones and tablets, additive, signed off 2026-11-29.**
+> Adds six routes: five under `/v1/auth/device/pairings` for the signed-in screen and
+> `POST /v1/auth/device/redeem` for the phone. The phone polls on amendment 102's
+> `POST /v1/auth/device/token`, which now also accepts the `device_code` a redeem returns. Also
+> adds the `device_pairings` table (`schema.md`, migration 0121 or the next free number at
+> landing), four audit actions, the web page `/app/device-pair`, and one error code,
+> `match_code_mismatch` (409). No existing request, response or status code changes. `agent-api.md`, `signaling.md` and
+> `input.md` are unchanged.
+
+Amendment 102 runs one way: the device with no keyboard shows the code, and a signed-in device
+approves it. A phone or tablet has a camera, so it runs the other way. A signed-in web client or
+desktop app starts a **pairing** for its own account and shows a QR code. The phone scans it in
+Photon and **redeems** it, sending its `device_key`, name, platform and `client_version`. The
+phone shows a 4-digit match code. The screen that showed the QR code shows the phone and asks
+the user to type that match code, then approve or deny. The phone polls, and on approval it gets
+the same token as amendment 102.
+
+Everything this section does not restate is amendment 102's (§Device sign-in): the token mint,
+`auth_tokens.via_device_sign_in`, effective role `user` for every authorization decision, device
+binding, revocation, the input validation, `Cache-Control: no-store`, the fragment-carried code,
+the lock order (the user row, then the sign-in row), and the poll's throttle and answers. Any
+signed-in user may pair a device, whatever their role. The device is always signed into the
+account that started the pairing. No request names another account, so no one, an admin
+included, can pair a device onto someone else's account.
+
+### Confirmation is mandatory
+
+**A redeem never yields a token.** It only binds one device to the pending pairing. The token
+needs the owner's Approve, sent from the screen that showed the code (the bearer token that
+started the pairing), **carrying the match code that the redeemed phone shows**. The server
+compares it; the screen is never told the code. So a screenshot, a photo or a shoulder-surfed QR
+code yields at most a bound pairing: the copier's phone shows the match code, and the owner,
+holding a different phone, has no code to type.
+
+### The two secrets
+
+- **`pairing_secret`**, the QR secret: 32 random bytes from a CSPRNG, base64url without padding
+  (43 characters, 256 bits). It is scanned, not typed, so it is long. It is returned only to the
+  screen, in the start and refresh responses, and travels only inside the QR URL's fragment and
+  the redeem request's body. The control plane stores only its SHA-256 (hex),
+  `device_pairings.qr_secret_hash`. It is **never written to a log line, an audit record or an
+  error message**.
+  - **It lives 60 s** (`qr_expires_at`), and never past the pairing's `expires_at`. While the
+    pairing is `pending`, the screen refreshes it (`…/refresh`). A refresh replaces the hash, so
+    the previous secret is dead at once.
+  - **It is redeemed once.** The hash stays on the row after the redeem, so a later redeem with
+    the same secret is recognised: it fails, and the screen is told (§One redeem).
+- **`device_code`**, the phone's secret: exactly amendment 102's `device_code` (32 bytes, stored
+  as `device_code_hash`, never shown or logged). The redeem response returns it once, to the
+  phone, which polls with it.
+
+### The QR payload
+
+The QR code holds one `https` URL:
+
+```
+https://quasar.example.com/app/device-pair#pair=<pairing_secret>
+```
+
+`<base>` is an `https` origin with no path: scheme, host and optional port. When
+`PUBLIC_BASE_URL` is set, it is that URL's scheme, host and port, and any path is dropped; if its
+scheme is not `https`, start refuses with `409 conflict` and a message for the admin saying that
+phone pairing needs `PUBLIC_BASE_URL` to be an `https` URL (a phone could not redeem against
+plain HTTP, §Auth "Transport"). Otherwise `<base>` is `https://` followed by the first
+`X-Forwarded-Host` from a peer named in `QUASAR_TRUSTED_PROXIES`, else by the start request's
+`Host`. The secret rides in the **fragment**, which a browser never sends, so it reaches no
+server or proxy log.
+
+- **Photon recognises** a URL whose scheme is `https`, whose path is exactly `/app/device-pair`,
+  and whose fragment is exactly `pair=` followed by 43 base64url characters. The URL's origin is
+  the instance it redeems against, at `<origin>/v1/auth/device/redeem`. Before the first redeem
+  against an origin it has not used before, Photon shows the host and asks the user to confirm
+  it, because a QR code can name any server. Photon treats any other URL as not a pairing code.
+- **A camera app that is not Photon** opens the URL in the browser. The browser requests
+  `/app/device-pair`, without the fragment. That page is static: it says to open Photon on this
+  phone, choose "Scan a code" and scan the code on the screen again, and it links to where to get
+  Photon. It clears the fragment from the address bar (`history.replaceState`) and never reads,
+  stores or sends the secret. A browser on the phone never redeems.
+
+### Lifetimes and defaults
+
+| value | default | rule |
+|---|---|---|
+| pairing `expires_at` | **600 s** after start | never moved. At it, a pairing in any live state dies; an approved pairing the phone has not collected dies too. |
+| `pairing_secret` | **60 s** | from start or the last refresh, capped at `expires_at`. |
+| screen poll interval | **2 s** | the `interval` in the pairing. The screen shows a redeem within about 2 s. |
+| phone poll interval | **5 s** | amendment 102's `interval` and `slow_down` rules, on the pairing row. |
+| fresh session | **15 minutes** | start needs a bearer token minted no more than 15 minutes ago, and not by a device sign-in (amendment 102's rule). |
+| issued token | the login token's lifetime | as amendment 102. |
+| retention | **1 hour** after `expires_at` | a janitor deletes the row. It writes no state. The audit record outlives the row. |
+
+None of these is configurable in this amendment.
+
+### Rate limits
+
+The in-memory limits are per control-plane instance, as amendment 102's are. A source is an IPv4
+address or the /64 of an IPv6 address.
+
+| route | limit | answer when exceeded |
+|---|---|---|
+| start | **5 per user, then 1 per minute** (token bucket, in memory), and **at most 3 live pairings per user** (the *live* predicate, §States). That cap is a soft count. | `429 rate_limited` with `Retry-After`. |
+| refresh | **one per 10 s per pairing**, counted on the row (`qr_issued_at`) against the database's `now()`. Checked after the state: a pairing that is not `pending` is `409` first. | `429 rate_limited` with `Retry-After`. |
+| screen poll | **120 per user per minute**, in memory. | `429 rate_limited` with `Retry-After`. |
+| redeem, failures | **10 per source, then 1 per 6 s**, in memory. **The redeem looks the secret up first**: one that binds a live `pending` pairing, or contests a `redeemed` or `approved` one, is never refused by this limit and is not charged, so many phones behind one carrier-grade NAT can still pair. Every other redeem (no row, an expired secret, an ended pairing) is charged, and once the source's budget is spent it is answered `429` instead of `400 expired_token`. | `429 rate_limited` with `Retry-After`. |
+| approve, wrong match code | **3 per pairing**, counted on the row (`match_attempts`). The third wrong code denies the pairing. | `409 match_code_mismatch`, then `denied`. |
+| phone poll | amendment 102's: `slow_down` per `device_code` on the row, and its limit on unknown codes. | as amendment 102. |
+
+### States
+
+`device_pairings.state` is one of `pending`, `redeemed`, `approved`, `denied`, `expired`,
+`issued`:
+
+```
+pending ──redeem──▶ redeemed ──approve──▶ approved ──poll──▶ issued
+   │                   │                     │
+   ├──deny (cancel)─▶ denied ◀──deny────────┤
+   │                   ├──second redeem────▶ denied (contested)
+   │                   ├──3rd wrong match code──▶ denied (match_failed)
+   │                   │                     ├──second redeem──▶ denied (contested)
+   │                   │                     └──poll, account disabled──▶ denied
+   └── expires_at, the starting token ending, or the owner's password changed,
+       from any live state ──▶ expired
+```
+
+- **Live.** A pairing is *live* when all of these hold, and only then:
+  ```sql
+  p.state IN ('pending','redeemed','approved')
+  AND p.expires_at > now()
+  AND EXISTS (SELECT 1 FROM auth_tokens t
+              WHERE t.id = p.started_by_token_id
+                AND t.revoked_at IS NULL AND t.expires_at > now())
+  ```
+  Every read, every conditional write and the per-user cap use this one predicate.
+- Every transition out of a live state is one conditional write: `UPDATE device_pairings p SET …
+  WHERE p.id = $1 AND p.state = <from> AND <live> RETURNING …` (for a redeem, `WHERE
+  p.qr_secret_hash = $1 AND p.state = 'pending' AND p.qr_expires_at > now() AND <live>`). Zero
+  rows means the move lost.
+- **The `pairing_secret` makes exactly one successful redeem**: `pending` → `redeemed`, once.
+- **The `device_code` yields at most one token**: `approved` → `issued`, once, as amendment 102.
+- A row in `pending`, `redeemed` or `approved` that is not live **is** `expired` for every read
+  and write: past `expires_at`, or its starting token revoked (logout, device revocation, a
+  password change) or past its own `expires_at`. That `expired` is derived and never written, so
+  no revocation path needs a hook here. The only writer of `'expired'` is the password-change
+  sweep. A disabled account is not in this list: its tokens are refused, so it cannot approve,
+  and the phone's poll denies its pairing (`account_disabled`).
+- `denied` records why, in `denied_reason`: `owner` (Deny on the screen, also a cancel of a
+  pending pairing), `contested` (a second redeem), `match_failed` (the third wrong match code),
+  or `account_disabled` (at the phone's poll).
+- No state leads back to `pending`. A screen whose pairing ended starts a new one.
+
+### One redeem
+
+A redeem whose secret matches a row (`qr_secret_hash`), but whose row is not a `pending` row
+with a live secret, fails with `400 expired_token`. **Only a row that was redeemed
+(`redeemed_at IS NOT NULL`) can be contested**:
+
+- **`redeemed` or `approved`** (live): the redeem also **contests** it, in one conditional
+  write. The row moves to `denied` with `denied_reason = 'contested'`, and the contest
+  (`contested_at`, plus the second device's stated name, platform and source address) is
+  recorded. Neither device gets a token. Not charged to the redeem limit.
+- **`denied`, `expired` or `issued`, and redeemed before**: no state changes. The contest is
+  recorded and audited only if the row has none yet. Charged to the redeem limit. On an `issued`
+  row this is the case where a token already went to the first phone: the screen warns and
+  offers to revoke that device (§poll from the screen).
+- **Never redeemed** (`redeemed_at IS NULL`: a pending row whose secret expired, a cancelled or
+  password-swept pending row): a plain `expired_token`, charged, recording nothing.
+
+A secret that matches no row (never issued, or replaced by a refresh) is `expired_token` too,
+charged, and contests nothing.
+
+The rule fails closed. When two devices hold the same code, the control plane cannot tell which
+one is the owner's, so neither is signed in.
+
+### `POST /v1/auth/device/pairings` — start (signed-in screen)
+`RequireAuth`, plus a fresh normal session (amendment 102's rule, else
+`403 reauthentication_required`).
+
+```json
+// request: no body; any body is ignored
+// 201 — Cache-Control: no-store
+{ "pairing": { "id": "<uuid>", "state": "pending", "account_username": "ada",
+               "expires_at": "2026-11-29T09:24:03Z", "interval": 2,
+               "device": null, "match_attempts_left": 3, "contest": null,
+               "issued_device_id": null, "denied_reason": null },
+  "qr": { "url": "https://quasar.example.com/app/device-pair#pair=<43-char secret>",
+          "expires_at": "2026-11-29T09:15:03Z" } }
+```
+
+- The pairing belongs to the caller (`user_id`) and to **the bearer token that started it**
+  (`started_by_token_id`). Only that token can read, refresh, approve or deny it. Any other
+  token, the same user's included, gets `404 not_found`, the answer for a pairing id that does
+  not exist. That makes "the screen that showed the code" exact.
+- **Client rule.** The web client keeps one token for all its tabs, and a sign-in in another tab
+  replaces it. So the pairing screen copies its bearer token into memory at start and uses that
+  copy for every call on the pairing, for the pairing's whole life. On `404` it says the pairing
+  was started in another session and offers to start a new one.
+- `409 conflict` when `PUBLIC_BASE_URL` is set and not `https` (§The QR payload).
+- `qr` is the only place the secret appears. The screen draws the QR code from `qr.url` and
+  keeps it client-side. No later read returns it.
+- `429 rate_limited` per §Rate limits.
+
+### `GET /v1/auth/device/pairings/{id}` — poll from the screen
+`RequireAuth`; the starting token only.
+
+```json
+// 200 — after a redeem
+{ "pairing": {
+    "id": "<uuid>", "state": "redeemed", "account_username": "ada",
+    "expires_at": "2026-11-29T09:24:03Z", "interval": 2,
+    "device": {
+      "stated_device_name": "Ada's iPhone",
+      "stated_platform": "ios",
+      "stated_client_version": "1.4.0",     // null when the phone sent none
+      "requested_ip": "198.51.100.23",
+      "redeemed_at": "2026-11-29T09:14:41Z" },
+    "match_attempts_left": 3,
+    "contest": null,                        // or { stated_device_name, stated_platform, requested_ip, contested_at }
+    "issued_device_id": null,               // the user_devices id once issued
+    "denied_reason": null } }
+```
+
+- `state` is the effective state: a live row past `expires_at` reads `expired`.
+- `device` is `null` until the redeem. **It never carries the match code**: the owner reads that
+  from the phone. `contest` is `null` unless a second redeem happened. `issued_device_id` is the
+  `user_devices` row the token was bound to, once `issued`.
+- **What the screen must show** while `redeemed`: "<stated name> wants to sign in to
+  <account_username>"; the stated name and platform, **labelled as stated by the device** and
+  rendered as isolated plain text (`<bdi>`); the source address; the redeem time; a field for
+  the 4-digit code shown on the phone, with the instruction that a user who has no such code on
+  the phone in their hand should deny; Approve and Deny.
+- On `denied`: for `contested`, it says a second device scanned the code, shows the contest's
+  stated name and address, and offers to start again; for `match_failed`, it says the code was
+  wrong three times.
+- On `issued` with a `contest`, it says: "Another device scanned the code after you signed in
+  the phone whose code you typed; that device got nothing. Revoke only if you typed a code from a
+  device that isn't yours." It offers Revoke for `issued_device_id`
+  (`DELETE /v1/me/devices/{id}`), with a link to device management.
+- Reading it changes nothing.
+
+### `POST /v1/auth/device/pairings/{id}/refresh` — a new QR secret (screen)
+`RequireAuth`; the starting token only.
+
+```json
+// 200 — Cache-Control: no-store
+{ "qr": { "url": "https://quasar.example.com/app/device-pair#pair=<new secret>",
+          "expires_at": "2026-11-29T09:16:05Z" } }
+```
+
+Only while the pairing is `pending` and not expired, else `409 conflict`; then, if the last
+secret was issued less than 10 s ago, `429 rate_limited` with `Retry-After`. It replaces
+`qr_secret_hash`, `qr_issued_at` and `qr_expires_at` in one conditional write, so the previous
+secret no longer redeems. The screen refreshes about 10 s before `qr.expires_at`. A refresh that
+would end after `expires_at` is capped at it, and the screen offers a new pairing once it passes.
+
+### `POST /v1/auth/device/pairings/{id}/approve` · `…/deny` (screen)
+`RequireAuth`; the starting token only.
+
+```json
+// approve request
+{ "match_code": "4721" }                 // REQUIRED, exactly 4 digits, as the phone shows it
+// deny request: no body; any body is ignored
+// 204 — no body (both)
+// 409 — approve with a wrong code; the pairing stays redeemed while attempts remain
+{ "error": { "code": "match_code_mismatch", "message": "that code does not match the phone" },
+  "attempts_left": 2 }
+```
+
+- `approve` runs in one transaction, in amendment 102's lock order:
+  1. `SELECT … FROM users WHERE id = $caller FOR SHARE`, then a re-check that the presented
+     token is still unrevoked (else `401`);
+  2. `SELECT … FROM device_pairings WHERE id = $1 AND started_by_token_id = $token FOR UPDATE`
+     (no row ⇒ `404`); a row that is not live and `redeemed` ⇒ `409 conflict`;
+  3. compare `match_code` with the row's in constant time, and write under that lock:
+     - **match**: the conditional write `redeemed` → `approved`, `204`;
+     - **mismatch**: the conditional write `match_attempts = match_attempts + 1`, and in the
+       same write `state = 'denied'`, `denied_reason = 'match_failed'` when that makes it 3.
+       It answers `409 match_code_mismatch` with `attempts_left = 3 − match_attempts`, taken
+       from the write's `RETURNING`, as a top-level sibling of `error` (`0` when the pairing is
+       now denied).
+
+     Either conditional write is `WHERE id = $1 AND state = 'redeemed' AND <live>`. If it takes
+     no row, the approve re-reads the row and answers `409 conflict`.
+
+  A malformed `match_code` (not 4 digits) is `400 validation_failed` and is not counted. Approve
+  needs no fresh session beyond start's: the pairing lives 10 minutes and only its starting
+  token can approve it.
+- `deny` moves `pending`, `redeemed` or `approved` → `denied` with `denied_reason = 'owner'`. On
+  `pending` it is the screen's cancel. On `approved` it withdraws an approval the phone has not
+  collected yet.
+- A pairing not in a state the move accepts, or expired, is `409 conflict`.
+
+### `POST /v1/auth/device/redeem` — redeem (unauthenticated, called by the phone)
+Served over TLS only; see §Auth, "Transport". No bearer token.
+
+```json
+// request
+{ "pairing_secret": "<43 chars from the QR fragment>",
+  "device_key": "<client-generated UUID, as login's>",   // REQUIRED
+  "device_name": "Ada's iPhone",                         // REQUIRED, as the device states it
+  "platform": "ios",                                     // REQUIRED, as the device states it
+  "client_version": "1.4.0",                             // optional, as amendment 102's start
+  "contract_version": "p9-01" }                          // optional
+// 200 — Cache-Control: no-store
+{ "device_code": "<43-char opaque secret>",
+  "match_code": "4721",
+  "expires_in": 540,
+  "interval": 5 }
+```
+
+- **Order**: validation, the client version gate, then the secret is looked up; the redeem
+  limit applies only to a redeem that did not bind or contest (§Rate limits).
+- **Validation** (`400 validation_failed`): `pairing_secret` exactly 43 base64url characters;
+  `device_key`, `device_name`, `platform` and `client_version` exactly as amendment 102's start.
+- **Client version gate**: as amendment 102's start (`426 client_too_old`, nothing written).
+- **On a live `pending` pairing with a live secret**: the conditional write moves it to
+  `redeemed` and records the device (`device_key`, stated name, platform and `client_version`,
+  `requested_ip`, `redeemed_at`), a new `device_code_hash`, and a `match_code` of 4 digits from a
+  CSPRNG. `expires_in` is the seconds left until the pairing's `expires_at`.
+- **The phone shows `match_code`** and tells the user to type it on the screen that showed the QR
+  code. It then polls.
+- **Otherwise** `400 expired_token`, with the contest rule of §One redeem when the secret matches
+  a row. The answer is the same whether the secret was never issued, replaced, expired or already
+  used.
+- `429 rate_limited` per §Rate limits. `403 forbidden` per the transport rule.
+
+### The phone's poll: `POST /v1/auth/device/token`
+
+Amendment 102's poll, unchanged in shape. It looks a `device_code` up among device sign-ins and
+then among pairings. For a pairing:
+
+| pairing state | answer |
+|---|---|
+| `redeemed` | `400 authorization_pending` |
+| `approved` | `200`, the token (below) |
+| `denied` (any reason) | `400 access_denied` |
+| `expired`, `issued`, or no row | `400 expired_token` |
+
+The throttle (`slow_down`), its conditional write committed on its own, the lock order (user row
+`FOR SHARE`, then the conditional `approved` → `issued` write, then the mint) and the mint are
+amendment 102's, on the pairing row. The throttle and the approval transaction are two steps, so
+a deny, a contest or the starting token ending can land between them. When the conditional
+`approved` → `issued` write takes no row, the poll re-reads the row in the same transaction and
+answers for the state it finds (`denied` → `access_denied`, otherwise `expired_token`). A disabled
+owner at this point moves the row to `denied` with `account_disabled`. The mint records
+`issued_device_id`, the `user_devices` row the token was bound to. The minted token has `via_device_sign_in = true` and effective role
+`user` for every authorization decision, is bound to the phone's `device_key` (a new device row
+has `trusted = false` and the stated name; an existing row keeps its name and trust), and
+appears in `GET /v1/me/devices`. `user.role` in the response is the account's real role.
+
+### Account security
+
+- **It never creates an account**, consumes no invite, and is unaffected by
+  `registration_mode`.
+- **No chaining.** Start needs a token not minted by a device sign-in, so a phone signed in this
+  way cannot pair another device.
+- **Password change.** `POST /v1/me/password`, in the transaction that first locks the user row
+  and then revokes the tokens, also moves every live pairing of the user (`pending`, `redeemed`,
+  `approved`) to `expired`. The starting token is revoked by the same change, so nothing could
+  approve those pairings anyway.
+- **The starting token ends.** If it is revoked or expires (logout, device revocation), every
+  live pairing it started is `expired` from then on (§States, derived): a redeem answers
+  `expired_token`, and a redeemed phone's next poll is `expired_token`.
+- **A disabled account** cannot start or approve (its tokens are refused). An approved pairing
+  whose owner is disabled before the poll moves to `denied`, and no token is minted.
+- **Deleting the user** deletes their pairings (`ON DELETE CASCADE`).
+
+### Audit
+
+Four `admin_activity` actions, severity `info` (none matches a `warn` rule),
+`target_type = "device_pairing"`, `target_id` the row's `id`, `actor_user_id` the pairing's
+owner:
+
+| action | written when |
+|---|---|
+| `device_pairing.approved` | approve succeeds |
+| `device_pairing.denied` | the owner denies a redeemed or approved pairing, or the third wrong match code denies it (a cancel of a `pending` one writes nothing) |
+| `device_pairing.contested` | the first redeem of a used secret, whatever the row's state |
+| `device_pairing.issued` | the poll mints the token |
+
+`details` is `{ "stated_device_name", "stated_platform", "requested_ip" }` of the redeemed
+device, plus `"denied_reason"` on `denied`, `"contest"` (the second device's stated name,
+platform and address) on `contested`, and `"device_id"` on `issued`. **No secret and no token is ever recorded.**
+
+### The web pages
+
+- **The pairing screen.** The account area's "Sign in a phone or tablet" (web client and desktop
+  app) calls start, draws the QR code from `qr.url`, refreshes the secret, polls every
+  `interval`, and shows what §poll from the screen requires, including the field for the phone's
+  match code. It holds its starting token in memory (§start, "Client rule"). It calls start,
+  read, refresh, approve and deny, and `DELETE /v1/me/devices/{id}` for the Revoke on an `issued`
+  pairing with a contest.
+- **`/app/device-pair`**, the fallback page a non-Photon camera opens (§The QR payload). It needs
+  no sign-in and makes no API call.
+
+### Security notes
+
+- **A copied code** (screenshot, photo, a shared or streamed screen) is useless alone. Approve
+  needs the match code, which only the redeeming phone shows; a copier who redeems first, even
+  under a spoofed name such as "Ada's iPhone", leaves the owner with no code to type. The screen
+  is never told the code, so it cannot be read off the screen either. Three wrong codes deny the
+  pairing (a 3 in 10⁴ chance to guess). If the owner's phone redeems too, the pairing is
+  contested and denied. The remaining risk is an owner who is talked into reading the copier's
+  code off the copier's device.
+- **Guessing a `pairing_secret`** is hopeless at 256 bits. The redeem limit bounds failed
+  redeems per source, not look-ups: every redeem looks its secret up first (one hash lookup on a
+  unique index), and only a redeem that neither binds nor contests is charged or refused.
+- **A hostile QR code** can name any server. Photon shows the host before its first redeem
+  against a new origin. A pairing never moves a credential from the phone to the server.
+- **The secret in the URL** rides in the fragment, which no request carries, and the fallback page
+  clears it. It is short-lived and redeems once.
 
 ---
 
@@ -3760,7 +4182,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `host.settings.update` · `console.config.update` · `storage.home.tombstone` · `storage.gc.confirm` ·
 `session.{stop,capture,launched,failed}` · `job.{run,update}` · `instance.secret.{set,cleared}` ·
 `instance.settings.updated` · `home_layout.{set,cleared}` *(amendment 101)* · `user.{role_changed,disabled,enabled,quota_changed,deleted}` ·
-`invite.{minted,revoked}` · `device_sign_in.{approved,denied,issued}` *(amendment 102)* · `image.{installed,uninstalled,pinned,unpinned,updated,synced}`.
+`invite.{minted,revoked}` · `device_sign_in.{approved,denied,issued}` *(amendment 102)* · `device_pairing.{approved,denied,contested,issued}` *(amendment 103)* · `image.{installed,uninstalled,pinned,unpinned,updated,synced}`.
 That list is **documentation, not an enum** — `action` is a free string in both `schema.md`
 and this contract, and a consumer must render an unrecognized value rather than reject it.
 Filter semantics, the severity derivation table, and the `details` shape of each newly-recorded
