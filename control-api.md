@@ -1919,7 +1919,7 @@ address or the /64 of an IPv6 address.
 
 | route | limit | answer when exceeded |
 |---|---|---|
-| start | **5 per user, then 1 per minute** (token bucket, in memory), and **at most 3 live pairings per user**: rows with `state IN ('pending','redeemed','approved') AND expires_at > now()`. That cap is a soft count. | `429 rate_limited` with `Retry-After`. |
+| start | **5 per user, then 1 per minute** (token bucket, in memory), and **at most 3 live pairings per user** (the *live* predicate, §States). That cap is a soft count. | `429 rate_limited` with `Retry-After`. |
 | refresh | **one per 10 s per pairing**, counted on the row (`qr_issued_at`) against the database's `now()`. Checked after the state: a pairing that is not `pending` is `409` first. | `429 rate_limited` with `Retry-After`. |
 | screen poll | **120 per user per minute**, in memory. | `429 rate_limited` with `Retry-After`. |
 | redeem, failures | **10 per source, then 1 per 6 s**, in memory. **The redeem looks the secret up first**: one that binds a live `pending` pairing, or contests a `redeemed` or `approved` one, is never refused by this limit and is not charged, so many phones behind one carrier-grade NAT can still pair. Every other redeem (no row, an expired secret, an ended pairing) is charged, and once the source's budget is spent it is answered `429` instead of `400 expired_token`. | `429 rate_limited` with `Retry-After`. |
@@ -1943,16 +1943,27 @@ pending ──redeem──▶ redeemed ──approve──▶ approved ──pol
        from any live state ──▶ expired
 ```
 
-- Every transition is one conditional write: `UPDATE … WHERE id = $1 AND state = <from> AND
-  expires_at > now() RETURNING …` (for a redeem, `WHERE qr_secret_hash = $1 AND state =
-  'pending' AND qr_expires_at > now()`). Zero rows means the move lost.
+- **Live.** A pairing is *live* when all of these hold, and only then:
+  ```sql
+  p.state IN ('pending','redeemed','approved')
+  AND p.expires_at > now()
+  AND EXISTS (SELECT 1 FROM auth_tokens t
+              WHERE t.id = p.started_by_token_id
+                AND t.revoked_at IS NULL AND t.expires_at > now())
+  ```
+  Every read, every conditional write and the per-user cap use this one predicate.
+- Every transition out of a live state is one conditional write: `UPDATE device_pairings p SET …
+  WHERE p.id = $1 AND p.state = <from> AND <live> RETURNING …` (for a redeem, `WHERE
+  p.qr_secret_hash = $1 AND p.state = 'pending' AND p.qr_expires_at > now() AND <live>`). Zero
+  rows means the move lost.
 - **The `pairing_secret` makes exactly one successful redeem**: `pending` → `redeemed`, once.
 - **The `device_code` yields at most one token**: `approved` → `issued`, once, as amendment 102.
-- A live row (`pending`, `redeemed`, `approved`) **is** `expired` for every read and write when
-  it is past `expires_at`, or when its starting token is no longer valid (revoked, or past its
-  own `expires_at`: logout, device revocation, an admin disabling the account). That `expired` is
-  derived and never written, so no revocation path needs a hook here. The only writer of
-  `'expired'` is the password-change sweep.
+- A row in `pending`, `redeemed` or `approved` that is not live **is** `expired` for every read
+  and write: past `expires_at`, or its starting token revoked (logout, device revocation, a
+  password change) or past its own `expires_at`. That `expired` is derived and never written, so
+  no revocation path needs a hook here. The only writer of `'expired'` is the password-change
+  sweep. A disabled account is not in this list: its tokens are refused, so it cannot approve,
+  and the phone's poll denies its pairing (`account_disabled`).
 - `denied` records why, in `denied_reason`: `owner` (Deny on the screen, also a cancel of a
   pending pairing), `contested` (a second redeem), `match_failed` (the third wrong match code),
   or `account_disabled` (at the phone's poll).
@@ -2041,9 +2052,10 @@ one is the owner's, so neither is signed in.
 - On `denied`: for `contested`, it says a second device scanned the code, shows the contest's
   stated name and address, and offers to start again; for `match_failed`, it says the code was
   wrong three times.
-- On `issued` with a `contest`: it warns that another device scanned the code after this phone
-  was signed in, and links to device management with a Revoke for `issued_device_id`
-  (`DELETE /v1/me/devices/{id}`).
+- On `issued` with a `contest`, it says: "Another device scanned the code after you signed in
+  the phone whose code you typed; that device got nothing. Revoke only if you typed a code from a
+  device that isn't yours." It offers Revoke for `issued_device_id`
+  (`DELETE /v1/me/devices/{id}`), with a link to device management.
 - Reading it changes nothing.
 
 ### `POST /v1/auth/device/pairings/{id}/refresh` — a new QR secret (screen)
@@ -2074,14 +2086,21 @@ would end after `expires_at` is capped at it, and the screen offers a new pairin
   "attempts_left": 2 }
 ```
 
-- `approve` runs in one transaction, in amendment 102's lock order: `SELECT … FROM users WHERE
-  id = $caller FOR SHARE`, then a re-check that the presented token is still unrevoked (else
-  `401`), then the row. It compares `match_code` with the row's in constant time:
-  - **match**: the conditional write `redeemed` → `approved`, `204`;
-  - **mismatch**: the conditional write `match_attempts = match_attempts + 1` (on a `redeemed`
-    row with `match_attempts < 3`), answered `409 match_code_mismatch` with `attempts_left` as a
-    top-level sibling of `error`. The write that makes it 3 also moves the row to `denied` with
-    `denied_reason = 'match_failed'`, and the answer carries `attempts_left: 0`.
+- `approve` runs in one transaction, in amendment 102's lock order:
+  1. `SELECT … FROM users WHERE id = $caller FOR SHARE`, then a re-check that the presented
+     token is still unrevoked (else `401`);
+  2. `SELECT … FROM device_pairings WHERE id = $1 AND started_by_token_id = $token FOR UPDATE`
+     (no row ⇒ `404`); a row that is not live and `redeemed` ⇒ `409 conflict`;
+  3. compare `match_code` with the row's in constant time, and write under that lock:
+     - **match**: the conditional write `redeemed` → `approved`, `204`;
+     - **mismatch**: the conditional write `match_attempts = match_attempts + 1`, and in the
+       same write `state = 'denied'`, `denied_reason = 'match_failed'` when that makes it 3.
+       It answers `409 match_code_mismatch` with `attempts_left = 3 − match_attempts`, taken
+       from the write's `RETURNING`, as a top-level sibling of `error` (`0` when the pairing is
+       now denied).
+
+     Either conditional write is `WHERE id = $1 AND state = 'redeemed' AND <live>`. If it takes
+     no row, the approve re-reads the row and answers `409 conflict`.
 
   A malformed `match_code` (not 4 digits) is `400 validation_failed` and is not counted. Approve
   needs no fresh session beyond start's: the pairing lives 10 minutes and only its starting
@@ -2203,7 +2222,9 @@ platform and address) on `contested`, and `"device_id"` on `issued`. **No secret
   pairing (a 3 in 10⁴ chance to guess). If the owner's phone redeems too, the pairing is
   contested and denied. The remaining risk is an owner who is talked into reading the copier's
   code off the copier's device.
-- **Guessing a `pairing_secret`** is hopeless at 256 bits; the redeem limit is there for load.
+- **Guessing a `pairing_secret`** is hopeless at 256 bits. The redeem limit bounds failed
+  redeems per source, not look-ups: every redeem looks its secret up first (one hash lookup on a
+  unique index), and only a redeem that neither binds nor contests is charged or refused.
 - **A hostile QR code** can name any server. Photon shows the host before its first redeem
   against a new origin. A pairing never moves a credential from the phone to the server.
 - **The secret in the URL** rides in the fragment, which no request carries, and the fallback page

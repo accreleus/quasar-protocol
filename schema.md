@@ -837,7 +837,7 @@ rules.
 | `id` | `UUID` PK | `gen_random_uuid()`. Served as the pairing `id`, and the `target_id` of its audit records. |
 | `user_id` | `UUID` NOT NULL → `users(id)` ON DELETE CASCADE | the owner, the user who started it. The device is signed into this account only. |
 | `started_by_token_id` | `UUID` NOT NULL → `auth_tokens(id)` ON DELETE CASCADE | the bearer token that started it, "the screen that showed the code". Only this token can read, refresh, approve or deny the pairing. |
-| `state` | `TEXT` NOT NULL DEFAULT `'pending'` | `CHECK (state IN ('pending','redeemed','approved','denied','expired','issued'))`. Every written transition is one conditional `UPDATE`; `control-api.md` §Reverse QR sign-in, "States". A live row (`pending`, `redeemed`, `approved`) is read as `expired` when it is past `expires_at` or its `started_by_token_id` token is no longer valid (revoked or past its own expiry); that `expired` is derived and never written. The only writer of `'expired'` is the password-change sweep. |
+| `state` | `TEXT` NOT NULL DEFAULT `'pending'` | `CHECK (state IN ('pending','redeemed','approved','denied','expired','issued'))`. Every written transition is one conditional `UPDATE`; `control-api.md` §Reverse QR sign-in, "States". A row is **live** when `state IN ('pending','redeemed','approved') AND expires_at > now()` and its `started_by_token_id` token is unrevoked and unexpired (`control-api.md` §Reverse QR sign-in, "States", the one predicate every read, conditional write and the per-user cap use). A row in a live state that is not live is read as `expired`; that `expired` is derived and never written. A disabled account does not end liveness; the phone's poll denies its pairing (`account_disabled`). The only writer of `'expired'` is the password-change sweep. |
 | `qr_secret_hash` | `TEXT` NOT NULL UNIQUE | SHA-256 (hex) of the current `pairing_secret` (32 random bytes, base64url). Lookup key for the redeem. Replaced by a refresh. **Kept after the redeem**, so a second redeem of the same secret is recognised and contests the pairing. The plaintext is returned only to the screen and never stored or logged. |
 | `qr_issued_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | start or the last refresh. A refresh needs `now() >= qr_issued_at + 10 s`. |
 | `qr_expires_at` | `TIMESTAMPTZ` NOT NULL | `least(qr_issued_at + 60 s, expires_at)`. A redeem needs `qr_expires_at > now()`. |
@@ -866,7 +866,7 @@ device_key IS NOT NULL AND stated_device_name IS NOT NULL AND stated_platform IS
 requested_ip IS NOT NULL AND match_code IS NOT NULL AND redeemed_at IS NOT NULL))`: a redeemed
 pairing always names its device.
 
-Indexes: `(user_id) WHERE state IN ('pending','redeemed','approved')` for the per-user cap and the
+Indexes: `(user_id) WHERE state IN ('pending','redeemed','approved')` for the per-user cap (which then applies the full live predicate) and the
 password-change sweep; `(expires_at)` for the janitor. **Janitor**: deletes rows whose
 `expires_at` is more than 1 hour past. It writes no state. The audit record outlives the row.
 
