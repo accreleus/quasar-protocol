@@ -28,7 +28,9 @@ info:
     `/v1/auth/device/start` and `/v1/auth/device/token` require
     `Authorization: Bearer <access_token>`. Admin endpoints (tagged
     `x-required-role: admin`) reject a valid non-admin token with 403 — the gate
-    is server-enforced (`RequireAuth → RequireAdmin`), never UI-gated.
+    is server-enforced (`RequireAuth → RequireAdmin`), never UI-gated. They also
+    reject, with the same 403 forbidden, a token minted by a device sign-in,
+    whatever the account's role (amendment 102).
 
     CLIENT VERSION GATE (#380, additive). Every bearer-authenticated endpoint
     accepts the OPTIONAL request header `X-Quasar-Client-Version` (strict
@@ -153,7 +155,7 @@ paths:
       tags: [auth]
       summary: Start a device sign-in (amendment 102, accreleus/quasar-protocol#78). Unauthenticated; called by the device.
       description: |
-        RFC 8628 device authorization in this API's conventions. Returns the device's secret device_code (never shown to a user, never logged, stored only as a SHA-256 hash) and the user_code the user checks against the screen. Served only over TLS (amendment 50 transport rule); any other request → 403 forbidden. Rate limit: 5 per source address, then 1 per minute, and at most 1000 pending sign-ins per instance → 429 rate_limited with Retry-After. client_version below the floor → 426 client_too_old, as at login. See control-api.md §Device sign-in.
+        RFC 8628 device authorization in this API's conventions. Returns the device's secret device_code (never shown to a user, never logged, stored only as a SHA-256 hash) and the user_code the user checks against the screen. Served only over TLS (amendment 50 transport rule); any other request → 403 forbidden. Rate limit: 5 per source (IPv4 address, or the /64 of an IPv6 address), then 1 per minute, and a soft cap of 1000 live pending sign-ins per instance → 429 rate_limited with Retry-After. client_version, when present, must be strict MAJOR.MINOR.PATCH (else 400). client_version below the floor → 426 client_too_old, as at login. See control-api.md §Device sign-in.
       security: []
       requestBody:
         required: true
@@ -163,6 +165,8 @@ paths:
       responses:
         "200":
           description: Codes issued.
+          headers:
+            Cache-Control: { description: "no-store — the body carries a secret.", schema: { type: string, enum: [no-store] } }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/DeviceSignInStartResponse" }
@@ -170,7 +174,7 @@ paths:
         "403": { description: "forbidden — the request did not arrive over TLS (amendment 50); show the message to the user.", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
         "426": { $ref: "#/components/responses/ClientTooOld" }
         "429":
-          description: rate_limited — per source address, or the instance holds 1000 pending sign-ins.
+          description: rate_limited — per source (IPv6 keyed on its /64), or the instance holds 1000 live pending sign-ins (a soft count).
           headers:
             Retry-After: { description: "delta-seconds", schema: { type: integer, minimum: 0 } }
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
@@ -179,7 +183,7 @@ paths:
       tags: [auth]
       summary: Poll a device sign-in by device_code (amendment 102). Unauthenticated; on approval returns the login token shape.
       description: |
-        200 is byte-for-byte the POST /v1/auth/login response; the token is minted at this poll, bound to the device's device_key (LP-SEC-01) and listed in GET /v1/me/devices. Otherwise 400 with error.code authorization_pending (keep polling), slow_down (polled within interval; the body carries the new interval), access_denied (stop) or expired_token (stop; also for an unknown or already-used device_code, so the poll is no oracle). Served only over TLS (amendment 50). An unknown device_code is charged to a per-address limiter (10, then 1 per 6 s) → 429. See control-api.md §Device sign-in.
+        200 is the POST /v1/auth/login response shape, with user.role the account's real role; the token is minted at this poll with via_device_sign_in = true (so every admin route refuses it with 403 forbidden), bound to the device's device_key (LP-SEC-01) and listed in GET /v1/me/devices. Otherwise 400 with error.code authorization_pending (keep polling), slow_down (polled within interval less 1 s; the body carries the interval in force), access_denied (stop; also when the approving account is disabled, which writes denied) or expired_token (stop; also for an unknown or already-used device_code). Lock order on approval: the row, then users FOR SHARE, then the conditional approved → issued write, then the mint. Served only over TLS (amendment 50). An unknown device_code is charged to a per-address limiter (10, then 1 per 6 s) → 429. See control-api.md §Device sign-in.
       security: []
       requestBody:
         required: true
@@ -189,6 +193,8 @@ paths:
       responses:
         "200":
           description: Approved; the token is returned once.
+          headers:
+            Cache-Control: { description: "no-store — the body carries a secret.", schema: { type: string, enum: [no-store] } }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LoginResponse" }
@@ -206,7 +212,7 @@ paths:
       tags: [auth]
       summary: Read a pending device sign-in by user_code (amendment 102). Needs a fresh normal session.
       description: |
-        Answers only for a pending sign-in; any other user_code is 404 not_found and is charged to the caller's budget of 5 failures per 10 minutes (then 429). The bearer token must be minted in the last 15 minutes and not by a device sign-in, else 403 reauthentication_required (decided before the code is read). Name, platform and client version are as stated by the device and must be labelled so. See control-api.md §Device sign-in.
+        Answers only for a pending sign-in; any other user_code is 404 not_found and is charged to the caller's budget of 5 failures per 10 minutes (then 429). The bearer token must be minted in the last 15 minutes and not by a device sign-in, else 403 reauthentication_required (decided before the code is read). Order of refusals: 401, 426, 403, 429 (budget spent), 400 (malformed, not charged), 404 (charged). Name, platform and client version are as stated by the device, labelled so and rendered as isolated plain text (<bdi>); the page also shows account_username. See control-api.md §Device sign-in.
       requestBody:
         required: true
         content:
@@ -232,7 +238,7 @@ paths:
       tags: [auth]
       summary: Approve a pending device sign-in into the caller's own account (amendment 102). Needs a fresh normal session.
       description: |
-        The user_code's one transition, pending → approved. A code that is not pending is 404 not_found, charged to the failure budget. Audited as device_sign_in.approved. See control-api.md §Device sign-in.
+        The user_code's one transition, pending → approved. Runs users FOR SHARE, re-checks that the presented token is unrevoked (else 401), then the conditional write. A code that is not pending is 404 not_found, charged to the failure budget; refusal order as look-up. Audited as device_sign_in.approved. See control-api.md §Device sign-in.
       requestBody:
         required: true
         content:
@@ -250,7 +256,7 @@ paths:
       tags: [auth]
       summary: Deny a pending device sign-in (amendment 102). Needs a fresh normal session.
       description: |
-        The user_code's one transition, pending → denied; the device's next poll is access_denied. A code that is not pending is 404 not_found, charged to the failure budget. Audited as device_sign_in.denied. See control-api.md §Device sign-in.
+        The user_code's one transition, pending → denied; the device's next poll is access_denied. A code that is not pending is 404 not_found, charged to the failure budget; refusal order as look-up. Audited as device_sign_in.denied. See control-api.md §Device sign-in.
       requestBody:
         required: true
         content:
@@ -4839,6 +4845,10 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
     RateLimited:
       description: Too many requests.
+      headers:
+        Retry-After:
+          description: "delta-seconds; sent with every 429 of the device sign-in routes (amendment 102), MAY accompany others."
+          schema: { type: integer, minimum: 0 }
       content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
     ReauthenticationRequired:
       description: >-
@@ -5330,9 +5340,9 @@ components:
       required: [device_key, device_name, platform]
       properties:
         device_key: { type: string, minLength: 1, maxLength: 128, description: "The client-generated device id, as at login (LP-SEC-01). Required here, so the issued token is always device-revocable." }
-        device_name: { type: string, minLength: 1, maxLength: 64, description: "As the device states it; unverified. No control characters; trimmed." }
+        device_name: { type: string, minLength: 1, maxLength: 64, description: "As the device states it; unverified. Trimmed; no character of Unicode category Cc, Cf, Zl, Zp, Co or Cn." }
         platform: { type: string, pattern: "^[a-z0-9._-]{1,32}$", description: "As the device states it; unverified, e.g. tvos." }
-        client_version: { type: string, description: "Optional; gated against the floor as at login (P9-01)." }
+        client_version: { type: string, pattern: "^[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}$", description: "Optional; strict MAJOR.MINOR.PATCH, else 400 (login gates a malformed value instead); gated against the floor as at login (P9-01)." }
         contract_version: { type: string, description: "Optional, as at login (P9-01)." }
     DeviceSignInStartResponse:
       type: object
@@ -5340,8 +5350,8 @@ components:
       properties:
         device_code: { type: string, description: "The device's secret: 32 random bytes, base64url without padding. Never shown to a user, never put in a URL, never logged." }
         user_code: { type: string, pattern: "^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$", description: "What the user checks against the screen. Input is case-insensitive; hyphens and whitespace are ignored." }
-        verification_uri: { type: string, format: uri, description: "<base>/app/device; <base> is PUBLIC_BASE_URL when set, else the scheme and host the request arrived on. Example: https://quasar.example.com/app/device" }
-        verification_uri_complete: { type: string, format: uri, description: "<base>/app/device?code=<user_code>; the device draws its QR code from this." }
+        verification_uri: { type: string, format: uri, description: "https://<base>/app/device; <base> is PUBLIC_BASE_URL when set, else the first X-Forwarded-Host from a peer named in QUASAR_TRUSTED_PROXIES, else Host. Example: https://quasar.example.com/app/device" }
+        verification_uri_complete: { type: string, format: uri, description: "<verification_uri>#code=<user_code>; the code is in the fragment so no server or proxy log sees it. The device draws its QR code from this." }
         expires_in: { type: integer, description: "Seconds until both codes expire. 600." }
         interval: { type: integer, description: "Least seconds between polls. 5." }
     DeviceSignInTokenRequest:
@@ -5357,18 +5367,19 @@ components:
       required: [error]
       properties:
         error: { $ref: "#/components/schemas/Error" }
-        interval: { type: integer, minimum: 5, maximum: 60, description: "Present on slow_down only: the interval, in seconds, the device uses from now on." }
+        interval: { type: integer, minimum: 5, maximum: 60, description: "Present on slow_down only: the interval now in force, in seconds, which the device uses from now on." }
     DeviceSignInUserCodeRequest:
       type: object
       required: [user_code]
       properties:
-        user_code: { type: string, description: "Normalised server-side: upper-cased, hyphens and whitespace dropped, then exactly 8 characters of BCDFGHJKLMNPQRSTVWXZ or 400 validation_failed." }
+        user_code: { type: string, maxLength: 32, description: "Normalised server-side: upper-cased, hyphens and whitespace dropped, then exactly 8 characters of BCDFGHJKLMNPQRSTVWXZ or 400 validation_failed." }
     DeviceSignIn:
       type: object
       description: A pending device sign-in, as look-up shows it. stated_* fields are as the device states them, unverified, and a client labels them so.
-      required: [user_code, stated_device_name, stated_platform, stated_client_version, requested_ip, requested_at, expires_at]
+      required: [user_code, account_username, stated_device_name, stated_platform, stated_client_version, requested_ip, requested_at, expires_at]
       properties:
         user_code: { type: string, description: "Hyphenated, BCDF-GHJK." }
+        account_username: { type: string, description: "The caller, whose account approving signs the device into; shown for shared phones." }
         stated_device_name: { type: string }
         stated_platform: { type: string }
         stated_client_version: { type: [string, "null"] }
