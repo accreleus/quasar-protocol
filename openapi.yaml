@@ -24,7 +24,8 @@ info:
   version: "1.0.0"
   description: |
     The public/control API of the Quasar control plane (`/v1`). JSON in/out.
-    All endpoints except `/v1/auth/register` and `/v1/auth/login` require
+    All endpoints except `/v1/auth/register`, `/v1/auth/login` and (amendment 102)
+    `/v1/auth/device/start` and `/v1/auth/device/token` require
     `Authorization: Bearer <access_token>`. Admin endpoints (tagged
     `x-required-role: admin`) reject a valid non-admin token with 403 — the gate
     is server-enforced (`RequireAuth → RequireAdmin`), never UI-gated.
@@ -147,6 +148,121 @@ paths:
       responses:
         "204": { description: Token revoked. }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/auth/device/start:
+    post:
+      tags: [auth]
+      summary: Start a device sign-in (amendment 102, accreleus/quasar-protocol#78). Unauthenticated; called by the device.
+      description: |
+        RFC 8628 device authorization in this API's conventions. Returns the device's secret device_code (never shown to a user, never logged, stored only as a SHA-256 hash) and the user_code the user checks against the screen. Served only over TLS (amendment 50 transport rule); any other request → 403 forbidden. Rate limit: 5 per source address, then 1 per minute, and at most 1000 pending sign-ins per instance → 429 rate_limited with Retry-After. client_version below the floor → 426 client_too_old, as at login. See control-api.md §Device sign-in.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceSignInStartRequest" }
+      responses:
+        "200":
+          description: Codes issued.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceSignInStartResponse" }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "403": { description: "forbidden — the request did not arrive over TLS (amendment 50); show the message to the user.", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "426": { $ref: "#/components/responses/ClientTooOld" }
+        "429":
+          description: rate_limited — per source address, or the instance holds 1000 pending sign-ins.
+          headers:
+            Retry-After: { description: "delta-seconds", schema: { type: integer, minimum: 0 } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+  /v1/auth/device/token:
+    post:
+      tags: [auth]
+      summary: Poll a device sign-in by device_code (amendment 102). Unauthenticated; on approval returns the login token shape.
+      description: |
+        200 is byte-for-byte the POST /v1/auth/login response; the token is minted at this poll, bound to the device's device_key (LP-SEC-01) and listed in GET /v1/me/devices. Otherwise 400 with error.code authorization_pending (keep polling), slow_down (polled within interval; the body carries the new interval), access_denied (stop) or expired_token (stop; also for an unknown or already-used device_code, so the poll is no oracle). Served only over TLS (amendment 50). An unknown device_code is charged to a per-address limiter (10, then 1 per 6 s) → 429. See control-api.md §Device sign-in.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceSignInTokenRequest" }
+      responses:
+        "200":
+          description: Approved; the token is returned once.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResponse" }
+        "400":
+          description: authorization_pending, slow_down, access_denied, expired_token, or validation_failed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/DeviceSignInPollError" } } }
+        "403": { description: "forbidden — the request did not arrive over TLS (amendment 50); show the message to the user.", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "429":
+          description: rate_limited — too many polls with an unknown device_code from this address.
+          headers:
+            Retry-After: { description: "delta-seconds", schema: { type: integer, minimum: 0 } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+  /v1/auth/device/lookup:
+    post:
+      tags: [auth]
+      summary: Read a pending device sign-in by user_code (amendment 102). Needs a fresh normal session.
+      description: |
+        Answers only for a pending sign-in; any other user_code is 404 not_found and is charged to the caller's budget of 5 failures per 10 minutes (then 429). The bearer token must be minted in the last 15 minutes and not by a device sign-in, else 403 reauthentication_required (decided before the code is read). Name, platform and client version are as stated by the device and must be labelled so. See control-api.md §Device sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceSignInUserCodeRequest" }
+      responses:
+        "200":
+          description: The pending sign-in.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device_sign_in]
+                properties:
+                  device_sign_in: { $ref: "#/components/schemas/DeviceSignIn" }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ReauthenticationRequired" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /v1/auth/device/approve:
+    post:
+      tags: [auth]
+      summary: Approve a pending device sign-in into the caller's own account (amendment 102). Needs a fresh normal session.
+      description: |
+        The user_code's one transition, pending → approved. A code that is not pending is 404 not_found, charged to the failure budget. Audited as device_sign_in.approved. See control-api.md §Device sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceSignInUserCodeRequest" }
+      responses:
+        "204": { description: Approved. }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ReauthenticationRequired" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /v1/auth/device/deny:
+    post:
+      tags: [auth]
+      summary: Deny a pending device sign-in (amendment 102). Needs a fresh normal session.
+      description: |
+        The user_code's one transition, pending → denied; the device's next poll is access_denied. A code that is not pending is 404 not_found, charged to the failure budget. Audited as device_sign_in.denied. See control-api.md §Device sign-in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceSignInUserCodeRequest" }
+      responses:
+        "204": { description: Denied. }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/ReauthenticationRequired" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /v1/me:
     get:
       tags: [auth]
@@ -4724,6 +4840,12 @@ components:
     RateLimited:
       description: Too many requests.
       content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+    ReauthenticationRequired:
+      description: >-
+        reauthentication_required (amendment 102) - device sign-in look-up, approve and deny need a
+        bearer token minted in the last 15 minutes and not by a device sign-in. The client sends
+        the user through the normal sign-in, keeping the code, and retries.
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
     ClientTooOld:
       description: >-
         client_too_old (P9-08 / #380) - the presented client version is below the
@@ -5091,7 +5213,7 @@ components:
       type: object
       required: [code, message]
       properties:
-        code: { type: string, description: "e.g. validation_failed, unauthorized, forbidden, not_found, conflict, session_quota_exceeded, home_in_use, home_not_provisioned, parent_app_disabled, profile_ineligible, profile_not_launchable_for_app, no_host_available, capacity_exhausted, host_not_ready, restart_required, stale_revision, unsupported_source, approval_superseded, approval_expired, attempt_conflict, cancel_too_late, retry_exhausted, home_conflict, placement_ineligible, inherited_placement, recovery_uncertain, rate_limited, internal. Open string, not an enum: new codes are additive and an unknown one falls through to a client's generic per-status branch." }
+        code: { type: string, description: "e.g. validation_failed, unauthorized, forbidden, not_found, conflict, session_quota_exceeded, home_in_use, home_not_provisioned, parent_app_disabled, profile_ineligible, profile_not_launchable_for_app, no_host_available, capacity_exhausted, host_not_ready, restart_required, stale_revision, unsupported_source, approval_superseded, approval_expired, attempt_conflict, cancel_too_late, retry_exhausted, home_conflict, placement_ineligible, inherited_placement, recovery_uncertain, rate_limited, authorization_pending, slow_down, access_denied, expired_token, reauthentication_required (amendment 102), internal. Open string, not an enum: new codes are additive and an unknown one falls through to a client's generic per-status branch." }
         message: { type: string }
         live_sessions: { type: integer, description: "Present on restart_required." }
         session_id:
@@ -5201,6 +5323,58 @@ components:
         user: { $ref: "#/components/schemas/User" }
         min_client_version: { type: string }
         latest_client_version: { type: string }
+
+    # ─── Device sign-in (amendment 102, accreleus/quasar-protocol#78) ─────────
+    DeviceSignInStartRequest:
+      type: object
+      required: [device_key, device_name, platform]
+      properties:
+        device_key: { type: string, minLength: 1, maxLength: 128, description: "The client-generated device id, as at login (LP-SEC-01). Required here, so the issued token is always device-revocable." }
+        device_name: { type: string, minLength: 1, maxLength: 64, description: "As the device states it; unverified. No control characters; trimmed." }
+        platform: { type: string, pattern: "^[a-z0-9._-]{1,32}$", description: "As the device states it; unverified, e.g. tvos." }
+        client_version: { type: string, description: "Optional; gated against the floor as at login (P9-01)." }
+        contract_version: { type: string, description: "Optional, as at login (P9-01)." }
+    DeviceSignInStartResponse:
+      type: object
+      required: [device_code, user_code, verification_uri, verification_uri_complete, expires_in, interval]
+      properties:
+        device_code: { type: string, description: "The device's secret: 32 random bytes, base64url without padding. Never shown to a user, never put in a URL, never logged." }
+        user_code: { type: string, pattern: "^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$", description: "What the user checks against the screen. Input is case-insensitive; hyphens and whitespace are ignored." }
+        verification_uri: { type: string, format: uri, description: "<base>/app/device; <base> is PUBLIC_BASE_URL when set, else the scheme and host the request arrived on. Example: https://quasar.example.com/app/device" }
+        verification_uri_complete: { type: string, format: uri, description: "<base>/app/device?code=<user_code>; the device draws its QR code from this." }
+        expires_in: { type: integer, description: "Seconds until both codes expire. 600." }
+        interval: { type: integer, description: "Least seconds between polls. 5." }
+    DeviceSignInTokenRequest:
+      type: object
+      required: [device_code]
+      properties:
+        device_code: { type: string }
+    DeviceSignInPollError:
+      type: object
+      description: >-
+        The standard error envelope; on slow_down the new poll interval is a top-level sibling of
+        error, as min_client_version is on a 426.
+      required: [error]
+      properties:
+        error: { $ref: "#/components/schemas/Error" }
+        interval: { type: integer, minimum: 5, maximum: 60, description: "Present on slow_down only: the interval, in seconds, the device uses from now on." }
+    DeviceSignInUserCodeRequest:
+      type: object
+      required: [user_code]
+      properties:
+        user_code: { type: string, description: "Normalised server-side: upper-cased, hyphens and whitespace dropped, then exactly 8 characters of BCDFGHJKLMNPQRSTVWXZ or 400 validation_failed." }
+    DeviceSignIn:
+      type: object
+      description: A pending device sign-in, as look-up shows it. stated_* fields are as the device states them, unverified, and a client labels them so.
+      required: [user_code, stated_device_name, stated_platform, stated_client_version, requested_ip, requested_at, expires_at]
+      properties:
+        user_code: { type: string, description: "Hyphenated, BCDF-GHJK." }
+        stated_device_name: { type: string }
+        stated_platform: { type: string }
+        stated_client_version: { type: [string, "null"] }
+        requested_ip: { type: string, description: "The start request's source address, IPv4 or IPv6, e.g. 203.0.113.7." }
+        requested_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
 
     DevAgentSessionRequest:
       type: object

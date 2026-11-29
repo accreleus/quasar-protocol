@@ -677,6 +677,7 @@ exactly once at mint time.
 | `last_used_at` | `TIMESTAMPTZ` NULL | touched on use (best-effort; not on the hot path's critical section). |
 | `user_agent` | `TEXT` NULL | for the user's "active sessions" view later. |
 | `device_id` | `UUID` NULL → `user_devices(id)` ON DELETE SET NULL | *(LP-SEC-01, migration 0020)* the device this token was minted for — the **token↔device binding** that makes device revocation real. **NULL** for tokens minted before 0020 and for logins that declare no `device_key` (legacy/native): those are not device-revocable until re-login (backfill caveat). Stamped at login from the caller's declared `device_key` (`control-api.md` `POST /v1/auth/login`). `ON DELETE SET NULL` so deleting a device row never orphans/cascades a token — revocation is an explicit token expire/revoke, not a row delete. |
+| `via_device_sign_in` | `BOOLEAN` NOT NULL DEFAULT `false` | *(Amendment 102, accreleus/quasar-protocol#78, migration 0120)* `true` when the token was minted by a device sign-in poll (`control-api.md` §Device sign-in), `false` for every other mint path and every existing row. Read by the device sign-in look-up, approve and deny, which refuse a token minted this way (`403 reauthentication_required`), so a device signed in by a code cannot approve another. Not served. |
 | `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
 
 Index: `(user_id)` for listing/revoking a user's tokens; `(device_id) WHERE device_id IS NOT NULL` for revoke-by-device *(LP-SEC-01)*.
@@ -788,6 +789,34 @@ RETURNING id, role` — zero rows ⇒ invalid/exhausted/expired/revoked, all ind
 the caller (`control-api.md` generic `400 invalid_invite`, no oracle). The `used_count` bump is
 rolled back if the subsequent account create hits a `409` duplicate (so a `409` never burns a
 single-use invite). Index: `(created_by)` for the admin list view.
+
+## `device_sign_ins` *(Amendment 102, accreleus/quasar-protocol#78, migration 0120)*
+> *Additive amendment. A new table; the only other change is `auth_tokens.via_device_sign_in`.
+> A row is a short-lived request by a device to be signed in (`control-api.md` §Device sign-in).
+> It never holds a token and never creates an account.*
+
+| column | type | notes |
+|---|---|---|
+| `id` | `UUID` PK | `gen_random_uuid()`. The `target_id` of the row's audit records. |
+| `device_code_hash` | `TEXT` NOT NULL UNIQUE | SHA-256 (hex) of the `device_code` (32 random bytes, base64url). Lookup key for the poll. **The plaintext is returned to the device once, by start, and never stored or logged** — the custody model of `auth_tokens.token_hash`. |
+| `user_code` | `TEXT` NOT NULL UNIQUE | the 8-character code from `BCDFGHJKLMNPQRSTVWXZ`, stored normalised (upper case, no hyphen). `CHECK (user_code ~ '^[BCDFGHJKLMNPQRSTVWXZ]{8}$')`. Stored in plaintext: at about 34.5 bits a hash would not stand up to an offline search, and the code is worthless without a fresh session and dies in 10 minutes. The generator draws again on a unique violation. |
+| `state` | `TEXT` NOT NULL DEFAULT `'pending'` | `CHECK (state IN ('pending','approved','denied','expired','issued'))`. Every transition is one conditional `UPDATE … WHERE state = <from> AND expires_at > now()`; `control-api.md` §Device sign-in, "States". A `pending` or `approved` row past `expires_at` is read as `expired` whether or not the janitor has written it. |
+| `device_key` | `TEXT` NOT NULL | as the device sent it to start; on issue, the key of the `(user_id, device_key)` `user_devices` upsert, as at login. |
+| `stated_device_name` | `TEXT` NOT NULL | as the device states it, unverified. `CHECK (char_length(stated_device_name) BETWEEN 1 AND 64)`. |
+| `stated_platform` | `TEXT` NOT NULL | as the device states it, unverified. `CHECK (stated_platform ~ '^[a-z0-9._-]{1,32}$')`. |
+| `stated_client_version` | `TEXT` NULL | the start request's `client_version`, when sent. |
+| `requested_ip` | `INET` NOT NULL | the start request's source address, as the login limiter keys it. Shown to the approver. |
+| `requested_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
+| `expires_at` | `TIMESTAMPTZ` NOT NULL | `requested_at` + 600 s. Never moved. |
+| `interval_secs` | `INT` NOT NULL DEFAULT `5` | the poll interval now in force for this row. `CHECK (interval_secs BETWEEN 5 AND 60)`. Each `slow_down` adds 5. |
+| `last_polled_at` | `TIMESTAMPTZ` NULL | the last poll that was not `slow_down`. NULL until the first. |
+| `user_id` | `UUID` NULL → `users(id)` ON DELETE CASCADE | the user who approved or denied. NULL while `pending` or when it expired from `pending`. CASCADE: a deleted user's sign-ins go with them, and the device's next poll is `expired_token`. `CHECK (state NOT IN ('approved','denied','issued') OR user_id IS NOT NULL)` — an approved, denied or issued row always names its user. |
+| `decided_at` | `TIMESTAMPTZ` NULL | when it was approved or denied. |
+| `issued_at` | `TIMESTAMPTZ` NULL | when the poll minted the token. The token itself is an `auth_tokens` row, found as any other is; this table keeps no link to it. |
+
+Indexes: `(state, expires_at)` for the janitor and the instance-wide pending count; `(user_id)
+WHERE state = 'approved'` for the password-change sweep. **Janitor**: deletes rows whose
+`expires_at` is more than 1 hour past. The audit record (`admin_activity`) outlives the row.
 
 ## `host_enrollments` (#12/#96)
 > *Additive amendment (migrations 0072 + 0073), signed off 2026-09-03. A new table; it changes
@@ -2763,6 +2792,14 @@ Adds `instance_settings.home_layout` and `user_ui_preferences.home_layout`, both
 with no default, so every existing install reads the built-in layout and nothing changes on
 upgrade. Validation is the write handler's (`control-api.md` §Home layout), not a CHECK: the
 kind set grows by amendment without a migration. The down drops both columns and never refuses.
+
+### 0120 — device sign-in *(Amendment 102, accreleus/quasar-protocol#78, accreleus/quasar#1720; number taken at landing.)*
+
+Creates `device_sign_ins` with its CHECKs and indexes, and adds `auth_tokens.via_device_sign_in
+BOOLEAN NOT NULL DEFAULT false`, so every existing token reads as a normal one and nothing
+changes on upgrade. The down drops the column and the table and never refuses; a sign-in in
+flight is lost and its device starts again, and a token already minted stays valid as an
+ordinary one.
 
 ## Steam preparation persistence (2026-09-06, Quasar #145)
 
