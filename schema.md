@@ -677,7 +677,7 @@ exactly once at mint time.
 | `last_used_at` | `TIMESTAMPTZ` NULL | touched on use (best-effort; not on the hot path's critical section). |
 | `user_agent` | `TEXT` NULL | for the user's "active sessions" view later. |
 | `device_id` | `UUID` NULL → `user_devices(id)` ON DELETE SET NULL | *(LP-SEC-01, migration 0020)* the device this token was minted for — the **token↔device binding** that makes device revocation real. **NULL** for tokens minted before 0020 and for logins that declare no `device_key` (legacy/native): those are not device-revocable until re-login (backfill caveat). Stamped at login from the caller's declared `device_key` (`control-api.md` `POST /v1/auth/login`). `ON DELETE SET NULL` so deleting a device row never orphans/cascades a token — revocation is an explicit token expire/revoke, not a row delete. |
-| `via_device_sign_in` | `BOOLEAN` NOT NULL DEFAULT `false` | *(Amendment 102, accreleus/quasar-protocol#78, migration 0120)* `true` when the token was minted by a device sign-in poll (`control-api.md` §Device sign-in), `false` for every other mint path and every existing row. Read where `RequireAuth` builds the request identity, which gives a token minted this way effective role `user` for every authorization decision (so `RequireAdmin` answers `403 forbidden` and owner-or-admin checks grant only owner access), and by the device sign-in look-up, approve and deny, which refuse it too (`403 reauthentication_required`), so a device signed in by a code has no admin power and cannot approve another device. Any token minted on the strength of a token with `true` inherits `true`. Not served. |
+| `via_device_sign_in` | `BOOLEAN` NOT NULL DEFAULT `false` | *(Amendment 102, accreleus/quasar-protocol#78, migration 0120)* `true` when the token was minted by a device sign-in poll (`control-api.md` §Device sign-in), `false` for every other mint path and every existing row. Read where `RequireAuth` builds the request identity, which gives a token minted this way effective role `user` for every authorization decision (so `RequireAdmin` answers `403 forbidden` and owner-or-admin checks grant only owner access), and by the device sign-in look-up, approve and deny, which refuse it too (`403 reauthentication_required`), so a device signed in by a code has no admin power and cannot approve another device. Any token minted on the strength of a token with `true` inherits `true`. *(Amendment 103, migration 0121)* Also `true` for a token minted by a pairing poll (`control-api.md` §Reverse QR sign-in); such a token cannot start a pairing either. Not served. |
 | `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
 
 Index: `(user_id)` for listing/revoking a user's tokens; `(device_id) WHERE device_id IS NOT NULL` for revoke-by-device *(LP-SEC-01)*.
@@ -817,6 +817,56 @@ single-use invite). Index: `(created_by)` for the admin list view.
 Indexes: `(state, expires_at)` for the janitor and the instance-wide count of live pending rows (`state = 'pending' AND expires_at > now()`); `(user_id)
 WHERE state = 'approved'` for the password-change sweep. **Janitor**: deletes rows whose
 `expires_at` is more than 1 hour past. It writes no state. The audit record (`admin_activity`) outlives the row.
+
+## `device_pairings` *(Amendment 103, accreleus/quasar-protocol#80, migration 0121)*
+> *Additive amendment. A new table; nothing else changes. A row is a short-lived pairing that a
+> signed-in screen starts for its own account and a phone redeems (`control-api.md` §Reverse QR
+> sign-in). It never holds a token and never creates an account.*
+
+**A sibling of `device_sign_ins`, not a `kind` column on it.** The two flows fill their rows in
+the opposite order. A device sign-in knows the device at insert and the user only at approval; a
+pairing knows the user and the starting token at insert and the device only at redeem. A pairing
+also has a second, rotating secret, an extra state (`redeemed`) and a contest record. One table
+would turn `device_sign_ins`' NOT NULL columns (`user_code`, the stated fields) into
+per-kind conditionals and weaken every CHECK on it. What the two share lives outside both
+tables: the token mint, `auth_tokens.via_device_sign_in`, the poll route and the validation
+rules.
+
+| column | type | notes |
+|---|---|---|
+| `id` | `UUID` PK | `gen_random_uuid()`. Served as the pairing `id`, and the `target_id` of its audit records. |
+| `user_id` | `UUID` NOT NULL → `users(id)` ON DELETE CASCADE | the owner, the user who started it. The device is signed into this account only. |
+| `started_by_token_id` | `UUID` NOT NULL → `auth_tokens(id)` ON DELETE CASCADE | the bearer token that started it, "the screen that showed the code". Only this token can read, refresh, approve or deny the pairing. |
+| `state` | `TEXT` NOT NULL DEFAULT `'pending'` | `CHECK (state IN ('pending','redeemed','approved','denied','expired','issued'))`. Every written transition is one conditional `UPDATE`; `control-api.md` §Reverse QR sign-in, "States". A live row (`pending`, `redeemed`, `approved`) past `expires_at` is read as `expired`; that `expired` is derived and never written. The only writer of `'expired'` is the password-change sweep. |
+| `qr_secret_hash` | `TEXT` NOT NULL UNIQUE | SHA-256 (hex) of the current `pairing_secret` (32 random bytes, base64url). Lookup key for the redeem. Replaced by a refresh. **Kept after the redeem**, so a second redeem of the same secret is recognised and contests the pairing. The plaintext is returned only to the screen and never stored or logged. |
+| `qr_issued_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | start or the last refresh. A refresh needs `now() >= qr_issued_at + 10 s`. |
+| `qr_expires_at` | `TIMESTAMPTZ` NOT NULL | `least(qr_issued_at + 60 s, expires_at)`. A redeem needs `qr_expires_at > now()`. |
+| `device_code_hash` | `TEXT` NULL UNIQUE | SHA-256 (hex) of the phone's `device_code`, set at the redeem. Lookup key for the phone's poll, which also searches `device_sign_ins.device_code_hash`; both are 256-bit random values, so the two never collide in practice. |
+| `device_key` | `TEXT` NULL | as the phone sent it to redeem; on issue, the key of the `(user_id, device_key)` `user_devices` upsert. |
+| `stated_device_name` | `TEXT` NULL | as the phone states it, unverified. `CHECK (stated_device_name IS NULL OR char_length(stated_device_name) BETWEEN 1 AND 64)`. The redeem handler also refuses Unicode categories `Cc`, `Cf`, `Zl`, `Zp`, `Co` and `Cn`. |
+| `stated_platform` | `TEXT` NULL | as the phone states it, unverified. `CHECK (stated_platform IS NULL OR stated_platform ~ '^[a-z0-9._-]{1,32}$')`. |
+| `stated_client_version` | `TEXT` NULL | the redeem's `client_version`, when sent. `CHECK (stated_client_version IS NULL OR stated_client_version ~ '^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$')`. |
+| `requested_ip` | `INET` NULL | the redeem request's full source address. Shown to the owner. |
+| `match_code` | `TEXT` NULL | 4 digits from a CSPRNG, set at the redeem, shown on both the phone and the screen. `CHECK (match_code IS NULL OR match_code ~ '^[0-9]{4}$')`. Not a secret: it proves only that the phone in the owner's hand is the one that redeemed. |
+| `redeemed_at` | `TIMESTAMPTZ` NULL | |
+| `decided_at` | `TIMESTAMPTZ` NULL | when it was approved or denied. |
+| `issued_at` | `TIMESTAMPTZ` NULL | when the poll minted the token. The token is an ordinary `auth_tokens` row; this table keeps no link to it. |
+| `interval_secs` | `INT` NOT NULL DEFAULT `5` | the phone's poll interval now in force, as `device_sign_ins.interval_secs`. `CHECK (interval_secs BETWEEN 5 AND 60)`. |
+| `last_polled_at` | `TIMESTAMPTZ` NULL | the phone's last poll that was not `slow_down`, as `device_sign_ins.last_polled_at`. |
+| `denied_reason` | `TEXT` NULL | `CHECK (denied_reason IN ('owner','contested','account_disabled'))`, and `CHECK ((state = 'denied') = (denied_reason IS NOT NULL))`. |
+| `contested_at` | `TIMESTAMPTZ` NULL | the first redeem of this secret after it was used. |
+| `contest` | `JSONB` NULL | that redeem's `{ "stated_device_name", "stated_platform", "requested_ip" }`, validated as a redeem's fields are. `CHECK ((contested_at IS NULL) = (contest IS NULL))`, and `CHECK (octet_length(contest::text) <= 1024)`. Written once. |
+| `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
+| `expires_at` | `TIMESTAMPTZ` NOT NULL | `created_at` + 600 s. Never moved. |
+
+`CHECK (state NOT IN ('redeemed','approved','issued') OR (device_code_hash IS NOT NULL AND
+device_key IS NOT NULL AND stated_device_name IS NOT NULL AND stated_platform IS NOT NULL AND
+requested_ip IS NOT NULL AND match_code IS NOT NULL AND redeemed_at IS NOT NULL))`: a redeemed
+pairing always names its device.
+
+Indexes: `(user_id) WHERE state IN ('pending','redeemed','approved')` for the per-user cap and the
+password-change sweep; `(expires_at)` for the janitor. **Janitor**: deletes rows whose
+`expires_at` is more than 1 hour past. It writes no state. The audit record outlives the row.
 
 ## `host_enrollments` (#12/#96)
 > *Additive amendment (migrations 0072 + 0073), signed off 2026-09-03. A new table; it changes
@@ -2802,6 +2852,13 @@ auth_tokens SET revoked_at = now() WHERE via_device_sign_in AND revoked_at IS NU
 once the column is gone nothing could keep such a token off the admin routes; then it drops the
 column and the table. It never refuses. A sign-in in flight is lost, and every signed-in device
 signs in again.
+
+### 0121 — reverse QR sign-in *(Amendment 103, accreleus/quasar-protocol#80, accreleus/quasar#1727; number taken at landing.)*
+
+Creates `device_pairings` with its CHECKs and indexes. Nothing existing changes, and nothing
+changes on upgrade. The down drops the table and never refuses. A pairing in flight is lost and
+its screen starts again. A token already minted by a pairing keeps `via_device_sign_in = true`,
+so it keeps effective role `user` while 0120 stands; 0120's own down revokes it.
 
 ## Steam preparation persistence (2026-09-06, Quasar #145)
 
