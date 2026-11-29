@@ -1466,9 +1466,9 @@ existing token-revocation path. Gated by `RequireAuth` like the other `/v1/me` r
 
 ---
 
-## Device sign-in *(Amendment 102, accreleus/quasar-protocol#78, accreleus/quasar#1720; awaiting sign-off)*
+## Device sign-in *(Amendment 102, accreleus/quasar-protocol#78, accreleus/quasar#1720; signed off 2026-11-29)*
 
-> **Amendment 102 — device sign-in by QR code, additive, requires sign-off.** Adds five routes
+> **Amendment 102 — device sign-in by QR code, additive, signed off 2026-11-29.** Adds five routes
 > under `/v1/auth/device/`, five error codes (`authorization_pending`, `slow_down`,
 > `access_denied`, `expired_token`, all `400`, and `reauthentication_required`, `403`), the
 > `device_sign_ins` table and the `auth_tokens.via_device_sign_in` column (`schema.md`,
@@ -1484,6 +1484,10 @@ asking, and approves it. The next poll returns a bearer token for the approving 
 the OAuth 2.0 Device Authorization Grant (RFC 8628) in this API's conventions: the house error
 envelope instead of RFC 8628's flat `{"error": …}`, JSON bodies instead of form encoding, and no
 `client_id` or `grant_type`.
+
+Any signed-in user may approve a device, whatever their role, and the device is always signed
+into the approver's own account. No request names another account, so no one, an admin included,
+can approve a device onto someone else's account.
 
 ### The two codes
 
