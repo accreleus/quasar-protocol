@@ -5201,7 +5201,10 @@ this check. The check runs last, so a session that fails an earlier one keeps th
 A probe is fresh under the same rule as the codec clamp (§Codec resolution). Placement does not
 look at transport: a host without an endpoint is never avoided, it yields `webrtc`. A console
 session (`local_only`) and a parked session are always `webrtc`. A claim of a parked session plans
-its transport like any launch. A swap keeps the session's transport.
+its transport like any launch. *(Amendment 106, accreleus/quasar#1214.)* On a host whose current
+agent connection advertised `adopt_restream_transport_v1`, that claim adopts the parked session
+whichever transport it plans, and the agent gives the warm runtime that transport's media tail
+(§Warm Steam, "Claim", check 4). A swap keeps the session's transport.
 
 **The `201`.** Unchanged, plus `transport_options` when the session is `webtransport` (omitted
 otherwise, never `null`):
@@ -6532,7 +6535,18 @@ It creates nothing when any of these holds:
 - the bearer token is not bound to a device, so there is no capability probe to resolve a codec
   from;
 - placement finds no room on an `online`, uncordoned host that advertised `parked_sessions_v1`;
-- a platform apply run is cordoning the fleet.
+- a platform apply run is cordoning the fleet;
+- *(Amendment 106, accreleus/quasar#1214; records the behaviour of accreleus/quasar#1163 and
+  #1224.)* the home's host did not advertise `adopt_restream_transport_v1` on its current
+  connection, and the caller's launch would plan `webtransport` on every GPU of that host (the
+  launch's own stream plan, run as a play on each GPU). A parked session is always `webrtc`
+  (§Transport), so no such launch could adopt it there. When the launch would plan `webtransport`
+  on some of that host's GPUs and `webrtc` on others, the parked session is placed only on the
+  lowest-index GPU that plans `webrtc`. On a host that advertised the capability the planned
+  transport withholds nothing, except that a launch that would want PyroWave
+  (`session_assign.pyrowave.wanted`) on every GPU is withheld the same way, and pinned the same
+  way on a mixed host: a parked session is never built for a PyroWave grant, so the agent would
+  not adopt it warm for one (`agent-api.md` §`session_assign`, step (d), "PyroWave").
 
 ### Claim: a Steam launch adopts the parked session
 
@@ -6557,6 +6571,14 @@ scheduling transaction locks the parked row and checks, after entitlement and be
    when it adopts (`agent-api.md` §`session_assign`, `adopt_session_id`). A launch whose codec that
    GPU cannot encode still fails this check. Without the capability, check 4 is the text above,
    unchanged;
+   *(Amendment 106, accreleus/quasar#1214.)* Check 4 also compares the transport the launch plans
+   (§Transport) with the parked session's, which is always `webrtc`, and fails on a difference,
+   unless that host's current agent connection also advertised `adopt_restream_transport_v1`
+   (`agent-api.md` §`register`): then the transport may differ, and the agent moves the warm
+   runtime to it when it adopts (`agent-api.md` §`session_assign`, `adopt_session_id`, step (d)).
+   The rest of check 4 is as above. *(The transport compare is the control plane's behaviour since
+   accreleus/quasar#1161; this amendment records it, and its place in the order: after the codec
+   gate, before the other stream fields.)*
 5. the launched app's reservation fits on that GPU once the parked reservation is released.
 6. *(Amendment 56, accreleus/quasar#1066)* when the launch names a game whose per-game
    compatibility-tool mapping names a GE tool, the parked session was started with that tool
@@ -6633,13 +6655,15 @@ session of the caller's holds: `409 home_in_use` naming that play session, or an
 The control plane logs each superseded claim at `INFO` (`warm steam: claim superseded`) with
 `cause`, the first check that failed in the order listed above: `not_running`, `expired` (check
 2), `host_unavailable` (check 3), `mic_differs`, `size_larger`, `fps_higher`, `codec_unsupported`
-(the GPU cannot encode the launch's codec), `stream_differs` (any other check-4 difference, on a
-host without `adopt_restream_v1`), `no_room` (check 5) and `compat_tool` (check 6). Check 1 is
+(the GPU cannot encode the launch's codec), *(amendment 106)* `transport_differs` (the launch plans
+`webtransport`, on a host without `adopt_restream_transport_v1`), `stream_differs` (any other
+check-4 difference, on a host without `adopt_restream_v1`), `no_room` (check 5) and `compat_tool`
+(check 6). Check 1 is
 never logged: a launch claims only a parked session of its own family, so check 1 cannot fail for
 it. A claim lost to a racing launch (above) is not a supersede and is not logged here. `cause` is
 logged, never served. A claim that adopts with a stream other than the parked session's logs
 `warm steam: claim adopted` with `restream`, the fields that differ (`size`, `fps`, `bitrate`,
-`codec`, `h264_profile`).
+`codec`, `h264_profile`, and *(amendment 106)* `transport`).
 
 The play row holds the stream the launch resolved (`codec`, `bitrate_kbps`, `width`, `height`,
 `fps`, `h264_profile`, `mic`), as for every claim, so `GET /v1/sessions/{id}` shows the new stream
@@ -6685,6 +6709,12 @@ parks or releases the runtime:
   assign's `app` is the Steam parent app with `-silent`, for the case where the agent builds
   fresh. If the parked row ends before the agent adopted, the ended play row still holds the
   home and its runtime is released as below.
+- *(Amendment 106, accreleus/quasar#1214; records accreleus/quasar#1212.)* **It never parks the
+  runtime of a session whose `transport` is `webtransport` on a host whose current connection did
+  not advertise `adopt_restream_transport_v1`**: it releases it (below), because no launch could
+  adopt that park there. On a host that advertised it, such a runtime parks as any other: the
+  parked row is `webrtc`, as every parked row is, and the agent releases the runtime's
+  WebTransport sender when it adopts it as parked (`agent-api.md` §`session_assign`, step (d)).
 - **Otherwise it releases it**, with `session_stop{reason:"user_requested"}` for the ended id. A
   `runtime_held` report is not RH05 terminal proof (`agent-api.md` §`session_state`): on a
   connection that advertised `terminal_home_cleanup_v1`, the ended row keeps its managed-home
