@@ -3681,7 +3681,8 @@ unaffected by this feature.
   (`webrtc` | `webtransport_opt_in` | `webtransport`, default `webrtc`): whether its sessions may
   use WebTransport (§Transport — WebRTC and WebTransport). *(Amendment 61, accreleus/quasar#1217:
   also `default`, now the default: follow the instance setting `default_transport`, §Transport ▸
-  The instance default.)*
+  The instance default. Amendment 105, accreleus/quasar#1218: that setting starts at
+  `webtransport` on a new install.)*
 - *(Amendment 55, accreleus/quasar#1050; amendment 58)* and **`pyrowave_mode`**
   (`off` | `allow` | `prefer`, default `off`) and **`pyrowave_kbps`** (default `null`): whether its
   users may pick Ultra-low latency (PyroWave), whether Auto may pick it, and the most bitrate it
@@ -5103,7 +5104,9 @@ banner at the top of this document. Owner-or-admin (same rule as `DELETE`/`swap`
 
 A session's **transport** is how its media reaches the client: `webrtc` (`signaling.md`, the
 default and the guaranteed floor) or `webtransport` (`transport-webtransport.md`, experimental,
-opt-in). It is chosen once, at launch, by the stream plan, after the codec. **WebRTC is always
+opt-in). *(Amendment 105, accreleus/quasar#1218: on a new install the instance default is
+`webtransport`, §The instance default; WebRTC stays the guaranteed floor.)* It is chosen once, at
+launch, by the stream plan, after the codec. **WebRTC is always
 available**: every launch response carries `signaling`, and a client whose WebTransport connect
 fails, or whose stream dies, falls back to it on its own (*transport fallback*).
 
@@ -5136,6 +5139,30 @@ The instance setting **`default_transport`** (`webrtc` | `webtransport`, **defau
 `GET`/`PATCH /v1/admin/settings`, admin-only, absent on `PATCH` = unchanged, any other value
 `400 validation_failed`) is the transport of every launch profile whose `transport` is `default`.
 It is audited like every settings change (`instance.settings.updated`).
+
+*(Amendment 105, accreleus/quasar#1218, drafted 2026-12-04; owner decision 2026-11-08; **gated:
+merged only after the WebTransport parity gate passes**.)* **A new install starts with
+`default_transport: "webtransport"`; an existing install keeps the value it has.** What decides it
+is when the instance's settings row is created, never a version check or a flag:
+- The row is created once, by the control plane's first-boot seed (`schema.md` §`instance_settings`,
+  "Seeding"), which runs on every boot after the migrations and must succeed before the control
+  plane serves anything. So on a fresh database every migration, 0122 included, runs before the
+  row exists, and the row takes the column default, now `webtransport`.
+- An install that has booted any control plane since the singleton was introduced already has its
+  row, and migration 0122 changes no row: its `default_transport` stays what it was, `webrtc`
+  unless an admin changed it. No launch profile and no session changes on upgrade.
+- A read that finds no row (§Seeding has not run) answers `webtransport`, the same as the new row
+  would.
+
+With the new default, a profile left at `default` plans `webtransport` and still gets every check
+under "The choice" below: a host without an endpoint, a device without a fresh WebTransport and
+WebCodecs probe, or a browser without WebGPU plans `webrtc` with its `transport_reason`, and the
+transport fallback is unchanged. A profile an admin set to `webrtc` stays WebRTC.
+
+**Upgrade note for the release notes.** An existing install that wants the new default opts in once
+with `PATCH /v1/admin/settings` `{"default_transport": "webtransport"}` (the console's Settings
+page); every profile on `default` follows, and an admin can pin any profile back to `webrtc`.
+Going back is the same `PATCH` with `"webrtc"`. Nothing else changes.
 
 A launch profile's **effective transport** is its `transport`, or `default_transport` when that is
 `default`. `default_transport: "webrtc"` behaves exactly as `webrtc` in the table above;

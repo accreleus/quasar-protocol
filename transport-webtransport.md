@@ -5,9 +5,11 @@
 
 The wire contract for the second implementation of the transport slot: media and input as QUIC
 datagrams over WebTransport, decoded by the client itself (WebCodecs in a browser). WebRTC
-(`signaling.md`) stays the default and the guaranteed floor: every session that may use this
-transport also gets WebRTC signaling coordinates, and a client that cannot connect here, or loses
-the stream, falls back to WebRTC.
+(`signaling.md`) stays the guaranteed floor: every session that may use this transport also gets
+WebRTC signaling coordinates, and a client that cannot connect here, or loses the stream, falls
+back to WebRTC. *(Amendment 105, accreleus/quasar#1218: WebRTC is no longer the default on a new
+install, whose instance default transport is this one, `control-api.md` §Transport ▸ The instance
+default. An existing install keeps its own default.)*
 
 **Frozen** like every document here: the node agent, the web client and a future native client
 implement against it, so a change needs Opus and the owner's sign-off. The protocol carries its
