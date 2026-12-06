@@ -2274,6 +2274,11 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >     PyroWave play left behind). Otherwise the agent takes the failure branch without trying (d),
 >     step `transport`. A grant with `wanted: false` needs no branch: the runtime is adopted and the
 >     grant kept, as at launch. A WebRTC adoption releases any PyroWave branch with the sender.
+>     Such a runtime keeps its PyroWave frame source through every rebuild of its encode tail, so a
+>     later PyroWave adoption of it finds one. PyroWave encodes the compositor's frames ahead of
+>     any restream's scaling, so its decoder configuration (`hello_ack`, and every frame's header)
+>     states the size and fps of those frames, not the restreamed stream's. An agent that has no
+>     frame source, or cannot state its size, takes the failure branch, step `transport`.
 >
 >     **The sender belongs to the session, not to the runtime** (accreleus/quasar#1197). The agent
 >     registers a WebTransport sender under the id the client presents in `hello`: on an adopted
@@ -2288,22 +2293,29 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >     registration ends when the session ends, as for any session, even when its runtime lives on
 >     held or parked.
 >
->     **Timing.** A `hello` for `session_id` that arrives before (d) is done is answered
->     `session_not_ready` and keeps its token, so the client's retry reaches the sender once it is
->     up. (d) counts against the same 5 s deadline as (a)–(c). Step 4 below is unchanged: the agent
+>     **Timing.** A `hello` for `session_id` that arrives before the adoption is done ((a)–(d)
+>     answered within the deadline) is answered `session_not_ready` and keeps its token, so the
+>     client's retry reaches the sender once it is served. A sender attached for an adoption the
+>     agent gave up (its deadline, a failure, a stop) is never served; the client's retry reaches
+>     the fresh build. (d) counts against the same 5 s deadline as (a)–(c). Step 4 below is unchanged: the agent
 >     sends its fresh offers for the WebRTC tail whatever the transport, and for a
 >     `"webtransport"` session they serve a client that falls back, as on a fresh session.
 >
 >     **If (d) fails, or is not tried (PyroWave, above)**, the agent takes amendment 59's failure
 >     branch with step `transport`: the runtime is torn down as a declined runtime and the session
 >     is built fresh, on its own transport. A (d) failure is never recorded for the connection
->     epoch: it depends on the listener and the runtime, not on the GPU and the driver.
+>     epoch: it depends on the listener and the runtime, not on the GPU and the driver. The agent's
+>     log says which of `compositor-incompatible`, `feed-missing` or `config-unproducible` it was;
+>     the wire step stays `transport`.
 >
 >     **Advertising `adopt_restream_transport_v1` promises (d)** in both directions and the
 >     registration rule above. An agent never adopts a `"webtransport"` session onto a runtime it
 >     serves only over WebRTC while it could serve WebTransport: it does (d) or takes the failure
 >     branch. An agent that did not advertise the capability does not do (d); the control plane
->     never claims across transports on its host (`control-api.md` §Warm Steam, "Claim", check 4).
+>     never claims across transports on its host (`control-api.md` §Warm Steam, "Claim", check 4),
+>     and never sends a `"webtransport"` assign with `adopt_session_id` on a connection that did not
+>     advertise it, even when the claim read it on an earlier one: that launch fails before the
+>     agent.
 >   - **A play session on an adopted runtime.** On `session_start` the agent:
 >     1. sends the launch helper `launch <appid>`, the appid being the one after `-applaunch` in
 >        the play `app`'s `STEAM_STARTUP_FLAGS` (read as for a derived tile today), or

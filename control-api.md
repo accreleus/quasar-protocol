@@ -5202,9 +5202,11 @@ A probe is fresh under the same rule as the codec clamp (§Codec resolution). Pl
 look at transport: a host without an endpoint is never avoided, it yields `webrtc`. A console
 session (`local_only`) and a parked session are always `webrtc`. A claim of a parked session plans
 its transport like any launch. *(Amendment 106, accreleus/quasar#1214.)* On a host whose current
-agent connection advertised `adopt_restream_transport_v1`, that claim adopts the parked session
-whichever transport it plans, and the agent gives the warm runtime that transport's media tail
-(§Warm Steam, "Claim", check 4). A swap keeps the session's transport.
+agent connection advertised `adopt_restream_transport_v1`, the transport it plans may differ from
+the parked session's: the capability permits that claim (§Warm Steam, "Claim", check 4). The agent
+then moves the warm runtime to that transport's media tail, or refuses and builds the session
+fresh (`agent-api.md` §`session_assign`, `adopt_session_id`, step (d) and its failure branch). A
+swap keeps the session's transport.
 
 **The `201`.** Unchanged, plus `transport_options` when the session is `webtransport` (omitted
 otherwise, never `null`):
