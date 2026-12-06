@@ -354,7 +354,7 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > **Amendment 106 — Hot Loading adopts across transports (accreleus/quasar#1214), additive,
 > drafted 2026-12-04 as amendment 104, renumbered 2026-12-06, owner sign-off required before
 > merge, two review seats.** One optional `register` capability, `adopt_restream_transport_v1`
-> (§`register`). An agent that advertises it adopts a parked or held runtime whatever the play
+> (§`register`). An agent that advertises it adopts a parked or held runtime whatever the adopting
 > session's `transport`, and at `session_start` gives the runtime the media tail that transport
 > needs, as one more step of amendment 59's restream (§`session_assign`, `adopt_session_id`, step
 > (d)). It also states, as an invariant, that a WebTransport sender belongs to the session and
@@ -2248,7 +2248,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >     An agent that did not advertise the capability compares as the bullet above says, and does
 >     none of (a)–(c).
 >   - *(Amendment 106, accreleus/quasar#1214.)* **An agent that advertised
->     `adopt_restream_transport_v1`** (and so `adopt_restream_v1`) also adopts when the play
+>     `adopt_restream_transport_v1`** (and so `adopt_restream_v1`) also adopts when the adopting
 >     session's `transport` (omitted ⇒ `"webrtc"`) is not the one the runtime serves, and moves the
 >     runtime to it, after (a)–(c) and still before step 1 below and the re-label:
 >     (d) **to `"webtransport"`**, when the agent serves WebTransport for this session (its
@@ -2259,7 +2259,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >        ended with its session. Neither direction touches the encoder or the compositor: both
 >        transports carry the session's one encoded stream (`transport-webtransport.md`
 >        §Relationship to the invariants). When (c) also runs, the tail it builds is already the
->        play session's transport's, and (d) is that part of (c).
+>        adopting session's transport's, and (d) is that part of (c).
 >
 >     A `"webtransport"` assign that the agent cannot serve now is not a failure: the adoption goes
 >     on with no WebTransport sender, and the client falls back, exactly as for a fresh session
