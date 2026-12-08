@@ -1,12 +1,15 @@
-# PROPOSAL P-SESSION-LIFECYCLE: the server says what the session is doing, and pushes it
+# PROPOSAL P-SESSION-LIFECYCLE: the server owns the session lifecycle, types it, and pushes it
 
-**Status:** proposal for review and explicit owner sign-off. Not the published contract; nothing
-in `openapi.yaml`, `control-api.md`, `agent-api.md` or `schema.md` changes until it is signed and
-numbered. Companion to Photon ADR-0006 (session lifecycle ownership).
+**Status:** accepted as **amendment 108** (accreleus/quasar-protocol#87, owner sign-off given
+2026-12-08, delegated to the coordinator). The normative text is in `control-api.md`
+§Session lifecycle fields and §`GET /v1/sessions/{id}/events`, `agent-api.md`
+§`session_lifecycle`, `schema.md` §0122 and `openapi.yaml`. This file keeps the reasoning and the
+answers to the review questions; where it and the contract files differ, the contract files win.
+Companion to Photon ADR-0006 (session lifecycle ownership).
 
-**Shape:** additive only. The session state machine (`pending → … → stopped | failed`) does not
-change, no state is added, and every existing field keeps its meaning. A client that ignores the
-new fields behaves exactly as today.
+**Shape:** additive. The session state machine (`pending → … → stopped | failed`) does not change,
+no state is added, and every existing field keeps its meaning. A client that ignores the new fields
+behaves exactly as today. `stop_reason` is deprecated but kept and still served.
 
 ## Why
 
@@ -16,80 +19,114 @@ disagree:
 - **Free-text branching.** `state_detail` is advisory and "clients must not branch on it for
   correctness", yet the web client and Photon both branch on it, by exact or substring match, for
   boot (`app booting`), reveal (`app presented`), host loss (`host_lost`), game exit
-  (`game exited`) and swap progress. Each client re-implements the same matching, and they drift:
-  Photon checks `failure_code == "host_lost"`, a value the server never writes (host loss is only
-  `state_detail` text set by the reaper; `failure_code` is only written on a `failed` row).
+  (`game exited`) and swap progress. Each client re-implements the same matching, and they drift.
 - **"Presented" is overloaded.** The agent emits `app presented` when the game draws, but also when
   Steam needs the user (sign-in, Guard, EULA…), when its reveal cap fires, and when there is no
   launch helper. A client cannot tell "the game is up" from "the user must act inside the stream".
-- **Client fail-opens.** On top of that, the web client treats any `running` detail other than
-  `app booting` as presented and caps the wait at 180 s; Photon copies it. On a swap or reboot a
-  later generation reports `running` before `app booting`, so the fail-open misfires.
-- **Invented timers.** The web client invents stall timers (host 30 s, game 120 s, stream 45 s,
-  transport 12 s); Photon a four-stage watchdog (150 / 30 / 20 / 5 s, plus 90 s boot grace). The
-  agent fails the session on its own per-host boot timeout (`QUASAR_APP_BOOT_TIMEOUT_SECS`, default
-  300 s, 0 = off) and governs the post-draw phase by its reveal cap
-  (`QUASAR_STEAM_REVEAL_CAP_SECS`, paused while shader progress rises). The control plane never
-  learns either, so every client runs a second, divergent clock.
-- **Endings.** Only `stop_reason: entitlement_revoked` is machine-readable. Game exit, idle reap,
-  host loss, start timeout and agent restart reach the control plane as free text; the agent's only
-  machine code is `app_exited_early`.
-- **Reconnectability** is learned by attempting a token mint (409 terminal, 503 while the host
-  agent reconnects, 409 `transport_unavailable` on the transport-token route).
-- **Polling.** `GET /v1/sessions/{id}/events` (SSE) was specified on 2026-08-02, implemented, and
-  reverted on 2026-08-07 when the Steam game-exit arc was parked (`x-unimplemented`). Clients poll
-  (web: 1 s during launch, 5 s afterwards), so a game exit can take 5 s to show.
+- **Client fail-opens.** The web client treats any `running` detail other than `app booting` as
+  presented and caps the wait at 180 s; Photon copies it. On a swap a later generation reports
+  `running` before `app booting`, so the fail-open misfires.
+- **Invented timers.** The clients invent stall timers and watchdogs; the agent and the control
+  plane run their own. Every client runs a second, divergent clock.
+- **Endings.** Only `stop_reason: entitlement_revoked` is machine-readable.
+- **Reconnectability** is learned by attempting a token mint.
+- **Polling.** `GET /v1/sessions/{id}/events` (SSE) was specified on 2026-08-02 and reverted
+  (`x-unimplemented`). Clients poll, so a game exit can take 5 s to show.
 
-## Proposed additions to the session body (`GET /v1/sessions/{id}`, and the SSE event)
+## The session envelope
 
-Read-only. Enums follow the existing rule: a client treats an unrecognised value as `null`, so each
-closed set includes `other`.
+`GET /v1/sessions/{id}`, the session lists, and every SSE event gain these read-only fields. All
+are produced by one control-plane derive function used by GET and SSE alike. Every enum is closed
+and includes `other`; a client reads an unrecognised value as `other` (or `null` where the field is
+nullable).
 
-| Field | Type | Meaning | Source / work |
-|---|---|---|---|
-| `launch_phase` | enum or null, always serialized | `queued` (pending, no host), `assigned`, `preparing` (pipeline building), `booting` (container up, app not drawn), `running` (revealed), `ending`, `ended`, `failed`, `other`. Null for parked sessions. Computed per **generation** (a swap or reboot starts a new one). | Derived from `state` + agent reports; one shared function serves the GET and the SSE path. |
-| `reveal_ready` | boolean, always serialized | The client may reveal the stream. True when the agent reports a reveal for the current generation. False while booting. | Agent reveal report + **an agent capability bit** ("reports reveal reasons"); for an agent without it, the server applies today's fail-open once, server-side, per generation. |
-| `reveal_reason` | enum or null | Why the reveal happened: `game_drawn`, `needs_user`, `reveal_cap`, `no_launch_helper`, `other`. | Agent field on the existing reveal report. |
-| `needs_user` | object or null | `{ "reason": "sign_in" \| "steam_guard" \| "cloud_conflict" \| "eula" \| "install" \| "other" }` while the launch is blocked on the user inside the stream. A **flag beside the phase**, not a phase: `reveal_ready` is true while it is set. Cleared when `app_launch_state` reaches `game_running` (the agent wire has no explicit "cleared" today). | New agent → control-plane field; one column. |
-| `app_launch_state` | (existing spec, **still omitted when unknown**) | Actually served. | Control-plane ingest of `session_metrics.app_launch_state` (today counted only as telemetry) plus storage. |
-| `end_reason` | enum or null, always serialized | On a terminal session: `user_stopped`, `game_exited`, `idle_timeout`, `host_lost`, `start_timed_out`, `launch_failed`, `entitlement_revoked`, `admin_stopped`, `runtime_released`, `signaling_failed`, `other`. Null while live. `stop_reason` stays for compatibility. | **New agent-api end-reason field** (the agent records idle reap, game exit, start timeout and restart only as text today) plus a column; the reaper writes `host_lost`, the control plane writes `user_stopped` / `entitlement_revoked` / `admin_stopped`. Attachment takeover (WS 4410) ends an attachment, not the session, so it is not an end reason. |
-| `reconnectable` | object, always serialized | `{ "signaling": bool, "transport": bool }`: whether a signaling-token / transport-token mint would currently succeed. Defined as *not terminal and host agent connected*, per transport (amendment 105 makes WebTransport the default, and it reconnects via `transport-token`). | Derived from state + the agent connection registry. The agent's idle reap (`QUASAR_IDLE_TIMEOUT_SECS`) stays the authority on how long a session survives without a viewer; it is not a grace window the control plane knows. |
-| `failure_code` | (existing, open string) | Documents `app_never_presented` (already emitted) and adds `codec_unsupported` **for a `failed` row only**: the video m-line refusal happens in signaling today (clients match `cannot decode the negotiated codec`), so this needs the agent to fail the session with the code. | Agent change. |
-| `budgets` | object or null | `{ "app_boot_timeout_s": int \| null, "reveal_cap_s": int \| null }`: the agent's budgets for the current generation (null = off/unknown), so a client's stall copy uses the server's clock. | **Agent-reported** (the values are per-host config the control plane never sees); stored per session. |
+| Field | Type | Meaning |
+|---|---|---|
+| `revision` | integer | Every distinct serialized envelope of a session has a unique, increasing value. A client applies a payload only if its `revision` is `>=` the one it holds. Served on GET from the first release. |
+| `generation` | integer | Control-plane owned. `1` at launch, bumped when a swap commits. |
+| `last_swap` | object or null | `{swap_id, target_app_id, outcome, generation}`; `outcome` ∈ `in_progress`, `completed`, `rolled_back`, `rejected`, `other`. Null before the first swap. |
+| `launch_phase` | enum or null | `queued`, `assigned`, `preparing`, `booting`, `ready`, `other`. `ready` is the last phase: the server grants permission to show the stream (it does not observe presentation). Null once the session is `stopping` or terminal, and on a parked session. A committed swap starts its generation at `booting`. |
+| `ready_to_reveal` | boolean | The client may show the stream. Renamed from the draft's `reveal_ready`. `true` exactly when `launch_phase` is `ready`. |
+| `reveal_reason` | enum or null | Why reveal opened: `app_drawn`, `needs_user`, `reveal_cap`, `swap_budget`, `no_launch_helper` (from the agent), `deadline`, `legacy` (from the control plane), `other`. Null while `ready_to_reveal` is false. |
+| `needs_user` | object or null | `{reason}`, `reason` ∈ `sign_in`, `steam_guard`, `cloud_conflict`, `eula`, `install`, `other`: the launch waits on the user inside the stream. From the agent snapshot; null when there is no valid snapshot. A flag beside the phase, not a phase. |
+| `app_launch_state` | (existing enum, omitted when unknown) | Now served. Its storage supersedes the 2026-08-02 text: from the agent snapshot, else from the last `session_metrics` value. |
+| `end_reason` | enum or null | Set from `stopping` (or the terminal transition when there is no `stopping`), first writer wins. `user_stopped`, `admin_stopped`, `entitlement_revoked`, `host_draining`, `host_lost`, `start_timed_out`, `launch_failed`, `signaling_failed`, `stream_unsustainable`, `game_exited`, `app_exited`, `idle_timeout`, `client_disconnected`, `agent_restarted`, `session_lost`, `other`. Null while live. The draft's `runtime_released` is dropped. `stop_reason` is deprecated, kept and still served. |
+| `failure_code` | (existing open string) | Written in the same transaction as the terminal transition. Documented values: `app_exited_early`, `app_never_presented`, `answer_rejected` (the draft's `codec_unsupported`: codec incompatibility is one possible cause). |
+| `reconnectable` | object | `{signaling, transport}`: whether `POST …/signaling-token` and `POST …/transport-token` would currently succeed, each defined by its own route's rules. |
+| `budgets` | object | `{start_timeout_s, swap_ready_timeout_s, app_boot_timeout_s, reveal_cap_s}`. The first two are the control plane's (its start watchdog and its limit on an unresolved swap); the last two come from the agent snapshot and are null when unknown or off. |
 
-## Serve the SSE endpoint
+## Agent protocol
 
-Register `GET /v1/sessions/{id}/events` as already specified (one `session` event carrying the same
-envelope, a snapshot on subscribe, an event on every change to any lifecycle field, a final event on
-a terminal state, 25 s keep-alives, polling kept as fallback). Remove `x-unimplemented` in the same
-change.
+- **Capability** `session_lifecycle_v1: true` in `register`, echoed in `registered` by a control
+  plane that implements the amendment. Bound to the connection, like every capability.
+- **`session_lifecycle`** (agent → control plane, no ack): a **full snapshot**, never a delta, of
+  one session: `swap_id` (the last swap the agent received; null before any), `revealed`,
+  `reveal_reason`, `needs_user`, `app_launch_state`, `app_boot_timeout_s`, `reveal_cap_s`. Sent on
+  every change, after each (re)registration for every session held, and after a swap completes
+  (stamped with that swap). On rollback or rejection the agent reverts the stamp to the last
+  committed `swap_id` and resends.
+- **`session_state` carries `end_reason`** on the report that ends a session (the agent's subset of
+  the enum).
+- **`swap_id`** is minted by the control plane when it accepts `POST /v1/sessions/{id}/swap`. It
+  rides on `session_swap_app` and on every `session_state` that reports progress or a resolution of
+  that swap.
 
-## What clients then stop doing
+## SSE: `GET /v1/sessions/{id}/events`
 
-- Branching on `state_detail` text (boot, reveal, host loss, game exit, swap progress).
-- Their own reveal fail-opens and caps, and their own failure clocks (stall copy may still time
-  itself against `budgets`).
-- Probing reconnectability with a mint.
-- Polling for lifecycle when the stream is up.
+- Level-triggered: each `session` event is a full envelope; heartbeat every 25 s.
+- Authorization is re-checked on each heartbeat (the GET handler's check plus the client-version
+  floor). Failure closes the stream with a stream/auth error event, never a terminal session event.
+- The terminal event is published only after the failure detail and log-tail write attempt
+  completes. The client then does one GET and tolerates `404`.
+- The 2026-08-02 paragraph ("one event type; the terminal event is final") is rewritten: two event
+  types (`session`, `stream_error`), and the terminal `session` event is the last session event but
+  not the authority; the follow-up GET is.
+- A per-user cap on open streams.
+- Stays `x-unimplemented` until the control plane registers the route (it may slip a release).
 
-## Compatibility
+## Contract-visible control-plane rules
 
-- Older control plane: fields absent → clients keep today's logic as the fallback path for one
-  release.
-- Older agent (no capability bit): `launch_phase` derives from `state` alone; `reveal_ready` uses the
-  server-side fail-open per generation; `reveal_reason`, `needs_user`, `budgets` are null;
-  `end_reason` is `other` unless the control plane or reaper wrote it.
-- Storage: `launch_phase`, `reveal_ready` and `reconnectable` are derived; `needs_user`,
-  `end_reason`, `reveal_reason`, `budgets` and served `app_launch_state` need columns (one
-  migration).
-- RH05 (managed-home hold) may delay terminal reports until cleanup is proven, so `end_reason` and
-  the terminal SSE event can lag the user's action; clients show "ending" meanwhile.
+1. One derive function serves GET and SSE.
+2. Storage split by owner: the agent path writes only `agent_lifecycle` (the snapshot with its stamp);
+   the control plane writes `generation`, `swap_id`, `last_swap`, `end_reason`, `revision`,
+   `reveal_deadline_at` and the reveal latch. No jsonb column has two writers.
+3. A snapshot is accepted by `swap_id` only, never by a counter. A stored snapshot whose stamp is not
+   the committed `swap_id` derives as absent (`ready_to_reveal` false from it, `needs_user` null).
+   Dropped snapshots are counted. Snapshot writes are fenced to the current authenticated agent
+   connection of the session's host.
+4. A control-plane restart mid-swap keeps today's behaviour: the sweep stops the unresolved swap.
+   `swap_id` is for fencing and read-back, not recovery.
+5. Reveal backstop: `reveal_deadline_at` (180 s) is set on launch and on every committed swap, for
+   every agent. Without `session_lifecycle_v1`, reveal opens on the first of: `app presented`; a
+   container-swap commit; on the initial launch only, `running` with a detail other than
+   `app booting`; the deadline. A latched reveal stays latched across client reconnects. Rows
+   already running at migration are latched open.
+6. `revision` is bumped by a `BEFORE UPDATE` trigger; changes with no row write (agent
+   connect/disconnect, external display state, capability, deadline passing) bump it with a
+   one-column write.
+7. Timers that produce an authoritative `end_reason` (the start watchdog first) go through the
+   transition path with an expected-state guard; the teardown command is sent only if the transition
+   won. No contract change; lands before this amendment is implemented.
 
-## Open questions for review
+## Mixed versions
 
-1. **Swaps.** Model a swap as a new generation of `launch_phase` (as above) or a separate `swap`
-   object (target app, started_at, outcome)? Must not duplicate RH05's `state_detail='swapping'`
-   and in-memory swap target; resolve before numbering.
-2. `needs_user` delivery: on the existing `session_metrics` message or a dedicated agent event.
-3. Whether `budgets` should also carry the control plane's admission timeout.
-4. Whether `end_reason` replaces `stop_reason` in a later major, or both live on.
+Old agents and old clients keep working for one release in each direction.
+
+- **New control plane, old agent:** no snapshot. Reveal follows rule 5's legacy path
+  (`reveal_reason: legacy` or `deadline`), `needs_user` null, the agent budgets null, `end_reason`
+  from the control plane's own knowledge or `other`, and `swap_id` is still minted and served (the
+  old agent ignores it on `session_swap_app`; its resolutions resolve the in-flight swap as today).
+- **Old control plane, new agent:** `registered` carries no echo, so the agent sends no
+  `session_lifecycle`, no `end_reason` and expects no `swap_id`.
+- **New server, old client:** ignores the new fields.
+- **Old server, new client:** the fields are absent; the client keeps its current logic for one
+  release, then requires them.
+
+## Review questions, answered
+
+1. **Swaps:** a control-plane `generation` plus a `last_swap` object (`swap_id`, target, outcome with
+   `in_progress`, committed generation). RH05's `state_detail='swapping'` stays as text.
+2. **`needs_user` delivery:** in the dedicated `session_lifecycle` snapshot, not `session_metrics`.
+3. **Budgets:** yes, the control plane's `start_timeout_s` and `swap_ready_timeout_s` join the
+   agent's two.
+4. **`stop_reason`:** deprecated, kept, still served beside `end_reason`.
