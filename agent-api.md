@@ -644,6 +644,14 @@ a parked session whose host's current connection advertised it (`control-api.md`
 "Claim"), and sends nothing new. A claim decided on a capability that a reconnect then dropped is
 caught by the agent's own compare: it builds fresh.
 
+**Session-lifecycle capability.** *(Amendment 108, accreleus/quasar-protocol#87.)* An agent that
+implements §`session_lifecycle` includes `"session_lifecycle_v1": true` in `register`. Absent or
+false means unsupported. A control plane that implements the amendment echoes
+`"session_lifecycle_v1": true` in `registered` (§`registered`); the agent sends `session_lifecycle`
+and `session_state.end_reason`, and the control plane sends `swap_id`, only on a connection where
+both sides said so. Like every capability it is bound to the connection epoch and every reconnect
+replaces it.
+
 ### `capacity` — full capacity report
 Sent immediately after `registered`, and again whenever hardware/topology changes. Replaces
 the previous report wholesale (idempotent upsert of `hosts` + `gpus`).
@@ -1170,9 +1178,10 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 
 > *(first-run-experience §S5, additive, 2026-08-09)* `session_state` may also carry two optional
 > fields, both present only on a terminal report that warrants them:
-> - **`reason_code`: string** — a machine-readable classification of a terminal failure. Today's
->   only defined value is `"app_exited_early"` (the app container exited before it ever presented
->   a frame — #463). **Never load-bearing for lifecycle**: state transitions key on `state` alone,
+> - **`reason_code`: string** — a machine-readable classification of a terminal failure, an open
+>   string. Defined values: `"app_exited_early"` (the app container exited before it ever presented
+>   a frame — #463); *(amendment 108)* `"app_never_presented"` and `"answer_rejected"`
+>   (`control-api.md` §Session lifecycle fields). **Never load-bearing for lifecycle**: state transitions key on `state` alone,
 >   never on `reason_code`.
 > - **`app_log_tail`: string** — the app container's own captured log tail, newline-joined,
 >   oldest first, bounded to roughly the last 100 lines. Captured continuously while the
@@ -1273,6 +1282,91 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   (§`session_swap_app`). It comes from inside the app container, which untrusted game code
 >   shares, so it is a hint for display only and never a lifecycle input. A report without it
 >   does not clear it; `app presented` does (`control-api.md` §Warm Steam, "Shader progress").
+
+> **Amendment 108 — `end_reason` and `swap_id` (accreleus/quasar-protocol#87).** Two optional
+> fields, sent only on a connection where `session_lifecycle_v1` was advertised and echoed
+> (§`register`), omitted on every other report. An older control plane never echoes, so never sees
+> them.
+> - **`end_reason`: string** on the report that ends the session as the agent saw it: the first
+>   `stopping` the agent sends by itself, or the terminal `stopped`/`failed` when it sends no
+>   `stopping`. One of the agent's subset of `control-api.md` §Session lifecycle fields:
+>   `launch_failed`, `signaling_failed`, `stream_unsustainable`, `game_exited`, `app_exited`,
+>   `idle_timeout`, `client_disconnected`, `agent_restarted`, `other`. Omitted when the agent is
+>   answering a `session_stop` (the control plane already wrote its reason). The control plane
+>   keeps the first reason it recorded; a later one is ignored. Like `reason_code`, never
+>   load-bearing for lifecycle.
+> - **`swap_id`: string (uuid)** on every report of a swap's progress or resolution: `swapping`,
+>   the success report (`swap complete` or the running detail that commits `app_id`),
+>   `swap failed; rolled back`, and a `failed` or ending report caused by the swap. It echoes the
+>   `swap_id` of the `session_swap_app` being reported. The control plane applies a stamped
+>   resolution only to the swap it names; a resolution naming any other swap is dropped and counted.
+>   An unstamped resolution (an older agent) resolves the one in-flight swap, as before.
+
+### `session_lifecycle` — the agent's lifecycle snapshot of one session (amendment 108)
+> *Additive amendment (accreleus/quasar-protocol#87, signed off 2026-12-08). A new upstream
+> message, sent only on a connection where `session_lifecycle_v1` was advertised and echoed
+> (§`register`). Fire-and-forget like `session_metrics` (no `ack`). It carries no session-state
+> authority: `session_state` remains the only progress signal.*
+
+```json
+{
+  "type": "session_lifecycle",
+  "session_id": "<uuid>",
+  "swap_id": null,
+  "revealed": true,
+  "reveal_reason": "app_drawn",
+  "needs_user": null,
+  "app_launch_state": "game_running",
+  "app_boot_timeout_s": 300,
+  "reveal_cap_s": 180
+}
+```
+A **full snapshot**, never a delta: every key is always present, and each message replaces the
+previous one whole.
+- **`swap_id`** — the stamp: the `swap_id` of the last `session_swap_app` the agent **received**
+  for this session; `null` before any. The control plane uses it, and only it, to tell which
+  generation the snapshot describes (`control-api.md` §Session lifecycle fields, "Swap fencing"):
+  while a swap is in flight its snapshots carry the new stamp, which the control plane drops, so
+  nothing the agent reports mid-swap reaches the session read.
+- **`revealed`** / **`reveal_reason`** — whether the agent lets the current generation be shown,
+  and why: `app_drawn`, `needs_user`, `reveal_cap`, `swap_budget`, `no_launch_helper`, `other`;
+  `reveal_reason` is `null` exactly when `revealed` is `false`. Once `true` for a generation it
+  stays `true` until the next swap completes; the first snapshot of a new generation (case 3
+  below) starts at `false`.
+- **`needs_user`** — `null` or `{ "reason": "sign_in" | "steam_guard" | "cloud_conflict" | "eula" |
+  "install" | "other" }` while the launch waits on the user inside the stream. Cleared (`null`) by
+  the next snapshot once it no longer applies.
+- **`app_launch_state`** — as `session_metrics.app_launch_state` (the normative enum), or `null`
+  when the app image reports none.
+- **`app_boot_timeout_s`** / **`reveal_cap_s`** — the agent's boot budget and reveal cap that apply
+  to the current generation, in seconds; `null` when off or not applicable.
+
+**When it is sent:**
+1. whenever any value above changes;
+2. after every registration, once for each session the agent holds;
+3. after a swap completes (after its success report on the same connection, so the control plane
+   has committed it): a fresh snapshot for the new generation, `revealed: false` until the new app
+   may be shown;
+4. after a swap is rolled back, or the agent refuses one (`ack{ok:false}`): the stamp reverts to the
+   last **committed** `swap_id` (`null` if none) and the agent resends the snapshot of the app it
+   still runs.
+
+Untrusted parts: `needs_user`, `app_launch_state` and the reveal come partly from inside the app
+container, which game code shares, so they are display hints, never access control.
+
+**Control-plane handling.** A snapshot is accepted only from the current authenticated connection
+of the session's assigned host, and stored whole together with that connection's epoch. It is
+accepted **by `swap_id` alone**: the stamp must equal the committed `swap_id` (`null` before the
+first committed swap). A snapshot stamped with an in-flight swap, or with anything else, is dropped
+and counted, never stored, so a snapshot taken during a swap can never become valid when that swap
+commits. No counter or timestamp is compared. A stored snapshot derives as absent when its stamp is
+not the committed `swap_id` or when the connection that wrote it is no longer the host's current
+one (until the reconnected agent resends, case 2 above). A snapshot for a terminal session, or for
+one the agent's host does not hold, is dropped.
+
+An agent that restarted and can no longer tell which swap a surviving session last received sends
+no snapshot for it; that session's reveal then follows the control plane's backstop
+(`control-api.md` §Session lifecycle fields, "Reveal backstop") until its next swap.
 
 ### `ack` — reply to a downstream command
 ```json
@@ -1376,6 +1470,8 @@ kept distinct and reconciled in `session_metrics.source`, `schema.md`.)
   launch helper (a derived Steam tile), in every sample once the helper has reported. The control
   plane does not store this key: its stored `metrics` object omits it. It keeps the
   `app.launch_state` trace event (§`session_trace_event`) as a `session_trace_events` row instead.
+  *(Amendment 108:)* it also holds the last sample's value in memory, as the session read's
+  fallback when there is no valid `session_lifecycle` snapshot (lost on a control-plane restart).
 - **`bytes_used`** *(optional, P5-03)* — last reported managed-home usage in bytes: the
   agent's post-session measurement of the session's home directory (the `local` driver
   measures the host path under the effective `QUASAR_HOME_ROOT`; `volume`-driver usage is
@@ -1891,6 +1987,10 @@ agent still ends them all, on an `owned` host exactly as on a `registry` one.
 ```
 `node_secret` is present only on first enrollment; omitted on subsequent reconnects.
 
+*(Amendment 108.)* `"session_lifecycle_v1": true` is present when the agent advertised the
+capability in this connection's `register` and the control plane implements it; absent otherwise.
+An older control plane never sends it, so a newer agent stays on the pre-amendment wire.
+
 ### `session_assign` — reserve + prepare (control plane has already reserved in Postgres)
 The scheduler has picked this host+GPU and written the reservation to the `sessions`/`gpus`
 rows (`state=assigned`) **before** sending this. Assign tells the agent to prepare the session
@@ -2355,6 +2455,12 @@ within the held reservation** (`control-api.md`) before sending this — the age
 the budget; it must keep the swapped container within the same `resources` the session was
 assigned.
 
+*(Amendment 108.)* On a connection where `session_lifecycle_v1` was advertised and echoed,
+`session_swap_app` also carries **`"swap_id": "<uuid>"`**, minted by the control plane when it
+accepted the swap (`control-api.md` `POST /v1/sessions/{id}/swap`). It differs from `id`, which
+correlates the `ack`: `swap_id` names the swap in the agent's `session_state` reports
+(§`session_state`) and in its `session_lifecycle` stamp. An older agent never receives it.
+
 **Ack semantics (swap-specific — differs from assign/start).** The agent replies
 `ack{ id, ok, error? }`:
 - `ack{ok:true}` — the agent accepted the swap and will attempt it; progress comes via
@@ -2393,6 +2499,8 @@ a late negative ack after control-plane restart has no in-memory command-to-
 hold correlation. Older agents do not create new RH05 holds and their terminal
 reports do not certify cleanup; their claim remains marked as historically
 unprotected.
+*(Amendment 108:)* on a `session_lifecycle_v1` connection the resolutions carry `swap_id` and so do
+name their swap; the hold rules above are unchanged and stay keyed on `terminal_home_cleanup_v1`.
 
 > **Amendment 39 — `in_place`: Steam game A to Steam game B in one Steam (#759).** *(Approved in
 > principle by the operator 2026-10-18; text reviewed before landing.)* One optional field,
