@@ -1181,7 +1181,10 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 > - **`reason_code`: string** — a machine-readable classification of a terminal failure, an open
 >   string. Defined values: `"app_exited_early"` (the app container exited before it ever presented
 >   a frame — #463); *(amendment 108)* `"app_never_presented"` and `"answer_rejected"`
->   (`control-api.md` §Session lifecycle fields). **Never load-bearing for lifecycle**: state transitions key on `state` alone,
+>   (`control-api.md` §Session lifecycle fields). *(Amendment 108 erratum, review 2.)* An agent sends `"answer_rejected"` on the
+>   `failed` report of a session it fails because it rejected the client's SDP answer or transport
+>   parameters (an incompatible codec is one cause); the control plane copies `reason_code` to
+>   `sessions.failure_code` in the transaction that writes the `failed`. **Never load-bearing for lifecycle**: state transitions key on `state` alone,
 >   never on `reason_code`.
 > - **`app_log_tail`: string** — the app container's own captured log tail, newline-joined,
 >   oldest first, bounded to roughly the last 100 lines. Captured continuously while the
@@ -1296,11 +1299,24 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   keeps the first reason it recorded; a later one is ignored. Like `reason_code`, never
 >   load-bearing for lifecycle.
 > - **`swap_id`: string (uuid)** on every report of a swap's progress or resolution: `swapping`,
->   the success report (`swap complete` or the running detail that commits `app_id`),
->   `swap failed; rolled back`, and a `failed` or ending report caused by the swap. It echoes the
->   `swap_id` of the `session_swap_app` being reported. The control plane applies a stamped
->   resolution only to the swap it names; a resolution naming any other swap is dropped and counted.
->   An unstamped resolution (an older agent) resolves the one in-flight swap, as before.
+>   the success report, `swap failed; rolled back`, and a `failed` or ending report caused by the
+>   swap. It echoes the `swap_id` of the `session_swap_app` being reported.
+>   *(Amendment 108 erratum, review 2.)* On such a connection:
+>   - **The success report is `session_state{state:"running", detail:"swap complete"}`** carrying
+>     the `swap_id`, for a container swap as for an in-place one. It is the only report that commits
+>     a swap. `app booting` and `app presented` are never a swap resolution, even when the agent
+>     sends them before `swap complete`.
+>   - The control plane applies a stamped resolution only when its `swap_id` is the session's
+>     **in-progress** swap (`last_swap.outcome = "in_progress"`), compared and changed in the one
+>     write that resolves it. A resolution naming any other swap, a duplicate of one already
+>     resolved, and an unstamped resolution are dropped and counted; none changes the session.
+>   - A refusal (`ack{ok:false}`) is correlated by its command `id` to the `swap_id` the control
+>     plane sent with it, and resolves that swap `rejected` by the same compare. The control plane
+>     holds that correlation in memory; after a control-plane restart the unresolved swap is ended by
+>     the sweep as before.
+>
+>   On a connection without the capability nothing changes: an unstamped resolution resolves the
+>   one in-flight swap, as before.
 
 ### `session_lifecycle` — the agent's lifecycle snapshot of one session (amendment 108)
 > *Additive amendment (accreleus/quasar-protocol#87, signed off 2026-12-08). A new upstream
