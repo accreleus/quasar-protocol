@@ -725,6 +725,27 @@ paths:
         "400": { $ref: "#/components/responses/ValidationFailed" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /v1/settings/descriptor:
+    get:
+      tags: [me]
+      summary: The caller's settings descriptor (amendment 109, accreleus/quasar-protocol#89).
+      description: |
+        Per user, from the bearer identity only. Describes the CONTENT of the user's settings:
+        groups of fields, each a known kind bound to a typed resource. See control-api.md
+        §Settings descriptor (normative). Carries no values, no layout and no HTTP method, path or
+        pointer: a client reads and writes each value through the typed route its resource names
+        (region_input = GET/PATCH /v1/me/region-input), which validates as before.
+
+        CLIENT RULES: skip a field of an unknown kind; skip (or show read-only) a field whose
+        resource or id is unknown; skip a group with nothing left; an unknown group id goes to the
+        client's generic settings host or is skipped; never write a read_only field; options are
+        suggestions, so preserve and round-trip a saved value outside them; ignore unknown keys; a
+        404 (older server) or any other failure renders the client's built-in settings screens.
+      responses:
+        "200":
+          description: OK. Sent with Cache-Control no-store.
+          content: { application/json: { schema: { $ref: "#/components/schemas/SettingsDescriptor" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/me/region-input:
     get:
       tags: [me]
@@ -9865,6 +9886,64 @@ components:
           type: array
           maxItems: 16
           items: { $ref: "#/components/schemas/HomeSectionWrite" }
+
+    # ─── Settings descriptor (amendment 109, accreleus/quasar-protocol#89) ───
+    SettingsDescriptor:
+      type: object
+      required: [revision, groups]
+      description: "Amendment 109. Unknown keys are ignored by clients, here and in every nested object. Display strings (title, description, label, help, option label) are plain text: not markup, not only whitespace, no Unicode Cc."
+      properties:
+        revision: { type: string, minLength: 1, maxLength: 64, description: "Opaque; changes when the descriptor served to this caller changes." }
+        groups:
+          type: array
+          maxItems: 32
+          items: { $ref: "#/components/schemas/SettingsGroup" }
+          description: Suggested reading order. The client owns placement and navigation.
+    SettingsGroup:
+      type: object
+      required: [id, title, fields]
+      properties:
+        id: { type: string, pattern: "^[a-z0-9][a-z0-9_.-]{0,63}$", description: "Unique in the descriptor. An unknown id goes to the client's generic settings host, or is skipped." }
+        title: { type: string, minLength: 1, maxLength: 64 }
+        description: { type: string, maxLength: 280 }
+        fields:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items: { $ref: "#/components/schemas/SettingsField" }
+    SettingsField:
+      type: object
+      required: [id, resource, kind, label]
+      properties:
+        id: { type: string, pattern: "^[a-z0-9][a-z0-9_.-]{0,63}$", description: "The value's name within its resource (control-api.md §Settings descriptor, Resources). Not a path." }
+        resource: { type: string, pattern: "^[a-z0-9][a-z0-9_]{0,63}$", description: "A resource id the client binds to a typed operation it already has. Today: region_input." }
+        kind:
+          type: string
+          description: "Closed set, extended only by amendment. A client skips a field whose kind it does not know."
+          enum: [toggle, choice, text, number, timezone]
+        label: { type: string, minLength: 1, maxLength: 64 }
+        help: { type: string, maxLength: 280 }
+        constraints: { $ref: "#/components/schemas/SettingsConstraints" }
+        options:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/SettingsOption" }
+          description: "choice and timezone only, and only where the server has a real source of valid values. Display order; values unique. Suggestions, not the validation rule: a saved value outside them is shown and kept, and writes send only changed fields."
+        read_only: { type: boolean, default: false, description: "Advisory; the typed route stays the authority. Never set on region_input fields." }
+    SettingsConstraints:
+      type: object
+      properties:
+        pattern: { type: string, description: "Regular expression the whole value must match (text; choice without options), in the subset ECMAScript and RE2 read alike: no lookaround, backreferences or \\p{}, ASCII classes only." }
+        min: { type: number, description: "Inclusive (number)." }
+        max: { type: number, description: "Inclusive (number)." }
+        max_length: { type: integer, minimum: 1, description: "In Unicode code points (text)." }
+    SettingsOption:
+      type: object
+      required: [value, label]
+      properties:
+        value: { type: string }
+        label: { type: string, minLength: 1, maxLength: 64 }
 
     # ─── Region and Input settings (amendment 49, #845) ──────────────────────
     # control-api.md §Region and Input settings. null on a user field = not set; it resolves
