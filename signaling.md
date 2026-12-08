@@ -329,6 +329,11 @@ Two bounded recovery paths are defined:
   library ignores the request to restart ICE, so a client must not count on `restart_ice` to
   change the host's side of the path; it is the way to ask for an offer. A request that arrives
   before a transport has made its first offer is absorbed: that offer answers it.
+
+  *(Amendment 110, accreleus/quasar-protocol#94.)* `restart_ice` on a kept peer connection is
+  for ICE `disconnected`. A client whose peer connection's ICE state is **`failed`** SHOULD NOT
+  send `restart_ice` on it, at once or on a back-off: it takes the PeerConnection-loss path
+  below at once (new peer connections, `restart_ice` for each).
 - **Signaling loss with the media path intact.** Added 2026-09-08 (#128). Signaling and media are
   independent: media and the input DataChannel are answerer↔host, so they keep flowing while the
   control plane is away. A client whose signaling socket closes while its peer connections are
@@ -345,7 +350,8 @@ Two bounded recovery paths are defined:
   unchanged, and for an expired token it can legitimately succeed. A client that had a media
   recovery in flight when signaling dropped SHOULD send one `restart_ice` on the new socket,
   because requests made while the socket was closed were never delivered; a client whose media
-  recovery had not yet sent anything MUST NOT, or two ICE-restart offers race.
+  recovery had not yet sent anything MUST NOT, or two ICE-restart offers race. A client whose
+  ICE is `failed` by then rebuilds instead (amendment 110).
 
 - **PeerConnection loss.** The authenticated client mints a replacement token for
   the same session, opens a new signaling WebSocket, recreates its peer connections and sends
@@ -461,6 +467,33 @@ Two bounded recovery paths are defined:
 > - **Unchanged.** The message shapes, the close codes, the token lifecycle, amendment
 >   27's bounds, and the idle window for a peer whose connections were lost without
 >   being closed (an attach within that window is still served).
+
+> **Amendment 110 — after ICE has failed, a client rebuilds its peer connections
+> (accreleus/quasar-protocol#94, accreleus/quasar#1775), signed off by the owner 2026-12-08.
+> Client guidance only: no message, field, close code or host behaviour changes.** It says
+> which of the paths above a client takes once ICE has **failed** on a peer connection it
+> kept.
+> - **The rule.** A client whose peer connection's ICE state is `failed` SHOULD NOT send
+>   `restart_ice` on that peer connection, neither at once nor on a retry back-off. It takes
+>   the PeerConnection-loss path at once: it mints a token if it needs a new signaling
+>   socket, recreates its peer connections and sends `restart_ice` for each. That attach is a
+>   new peer to the host and is served as amendment 27 describes (and within amendment 92's
+>   grace if the host saw the association end).
+> - **Why `restart_ice` cannot recover it.** The host never restarts ICE (amendment 27: the
+>   same credentials, no new candidates; its `webrtcbin` ignores the request to restart ICE).
+>   Once the host's ICE is failed too, which consent expiry makes it about 30 s into an
+>   outage, an offer from that transport does not bring it back. The host cannot stand a new
+>   transport in for it either: a client that keeps its peer connection keeps its DTLS
+>   association, and a new host transport's DTLS never comes up under it (measured with a
+>   `webrtcbin` peer: no RTP, no input channel). So media-recovery `restart_ice` still never
+>   replaces a transport (amendment 27, "The same peer").
+> - **`disconnected` is unchanged.** `restart_ice` on the kept peer connection stays the path
+>   for transient loss, ICE `disconnected`.
+> - **Cost of not following it.** Measured: a 30 s client network drop took about 60 s to
+>   recover through a `restart_ice` back-off and then a rebuild; the rebuild alone takes
+>   about 1 s.
+> - **A client written before this amendment** that retries `restart_ice` after `failed`
+>   still recovers once it rebuilds; it only recovers later.
 
 Clients use bounded retry/backoff and expose cancellation. A terminal session returns `409
 session_not_reconnectable`; an unavailable host remains distinguishable through close code 4500.
