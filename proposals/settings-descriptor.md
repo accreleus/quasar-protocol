@@ -42,7 +42,7 @@ not say where it goes on screen, what it looks like, or how to call the API.
    client maps a field to its typed model without a pointer in the descriptor. New resources and
    ids come by amendment, like new kinds.
 2. **One resource today: `region_input`** (`GET`/`PATCH /v1/me/region-input`, amendment 49). It
-   is the resource #89 names, and its fields fit the kinds. `input.keyboard` is left out: it is a
+   is the resource #89 names, and all its fields but the keyboard fit the kinds. `input.keyboard` is left out: it is a
    layout and variant written together, which no kind describes. Profile preferences and UI
    preferences are left for a later amendment: `default_profile_id`'s `null` and its admin pin need
    more than these kinds say, and UI preferences are client presentation.
@@ -70,6 +70,16 @@ screens.
 
 ## Order
 
-Contract here first; then the control plane serves it for `region_input` (the quasar drift test
-lists the new route in `pendingImplementation` until it is registered); then the native client and
-the web render groups of known kinds in their settings screens.
+Contract here first; then the control plane serves it for `region_input` (the quasar change that
+bumps the protocol pin must list the new route in the drift test's `pendingImplementation` until
+it registers it, or that test fails); then the native client and the web render groups of known
+kinds in their settings screens.
+
+## Review (DeepSeek V4.1 Flash, round 1)
+
+Applied: `null` resolves as §Region and Input settings says, not to `defaults` alone; the
+descriptor's controls replace the built-in ones for the values it lists; `read_only` is advisory
+and never set on `region_input`; `pattern` uses the ECMAScript/RE2 common subset; the reach of a
+server-only change is stated (known ids only); display strings are plain text; `choice` shows a
+saved value outside `options`; writes send only changed fields; constraint presence per kind;
+stable option order and unique values; an authorization row.

@@ -9891,7 +9891,7 @@ components:
     SettingsDescriptor:
       type: object
       required: [revision, groups]
-      description: "Amendment 109. Unknown keys are ignored by clients, here and in every nested object."
+      description: "Amendment 109. Unknown keys are ignored by clients, here and in every nested object. Display strings (title, description, label, help, option label) are plain text: not markup, not only whitespace, no Unicode Cc."
       properties:
         revision: { type: string, minLength: 1, maxLength: 64, description: "Opaque; changes when the descriptor served to this caller changes." }
         groups:
@@ -9929,12 +9929,12 @@ components:
           minItems: 1
           maxItems: 1000
           items: { $ref: "#/components/schemas/SettingsOption" }
-          description: "choice and timezone only, and only where the server has a real source of valid values. Suggestions, not the validation rule: a saved value outside them is preserved."
-        read_only: { type: boolean, default: false }
+          description: "choice and timezone only, and only where the server has a real source of valid values. Display order; values unique. Suggestions, not the validation rule: a saved value outside them is shown and kept, and writes send only changed fields."
+        read_only: { type: boolean, default: false, description: "Advisory; the typed route stays the authority. Never set on region_input fields." }
     SettingsConstraints:
       type: object
       properties:
-        pattern: { type: string, description: "ECMAScript regular expression the whole value must match (text; choice without options)." }
+        pattern: { type: string, description: "Regular expression the whole value must match (text; choice without options), in the subset ECMAScript and RE2 read alike: no lookaround, backreferences or \\p{}, ASCII classes only." }
         min: { type: number, description: "Inclusive (number)." }
         max: { type: number, description: "Inclusive (number)." }
         max_length: { type: integer, minimum: 1, description: "In Unicode code points (text)." }
