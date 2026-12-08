@@ -5000,9 +5000,8 @@ The session `stream` block gains:
 > push. The endpoint is for API clients (the browser SPA, a native client); app containers
 > never reach the control plane and are unaffected.*
 >
-> *Amendment 108 (accreleus/quasar-protocol#87) rewrites the framing below. The route stays
-> `x-unimplemented` in `openapi.yaml` until the control plane registers it; the marker is removed in
-> that change.*
+> *Amendment 108 (accreleus/quasar-protocol#87) rewrites the framing below. Served since
+> accreleus/quasar#1765.*
 
 `text/event-stream` (SSE). Owner-or-admin bearer, exactly the authorization of
 `GET /v1/sessions/{id}` (`403` otherwise), plus the client-version gate (`426 client_too_old`).

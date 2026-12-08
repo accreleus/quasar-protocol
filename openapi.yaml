@@ -2113,13 +2113,9 @@ paths:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
     get:
       tags: [sessions]
-      x-unimplemented: true
-      summary: Server-sent session lifecycle events (owner or admin). NOT CURRENTLY SERVED — see x-unimplemented.
+      summary: Server-sent session lifecycle events (owner or admin).
       description: >-
-        NOT SERVED YET. Specified 2026-08-02, reverted 2026-08-07, and rewritten by amendment 108
-        (control-api.md §GET /v1/sessions/{id}/events is normative). `x-unimplemented: true`
-        makes the route-coverage drift test skip it; remove the marker in the same change that
-        registers the route.
+        Amendment 108 (control-api.md §GET /v1/sessions/{id}/events is normative).
 
 
         Level-triggered: each `session` event's data is a full SessionEnvelope with its
