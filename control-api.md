@@ -4851,8 +4851,7 @@ A `session_stop` sent by the control plane maps its `reason` to `end_reason` in 
 from the agent's report, or a `user_stopped` that won the race), or `other` if none was. An agent
 `end_reason` (`agent-api.md` §`session_state`) is accepted only from the session's assigned host on
 its current authenticated connection and only while the column is null; a value outside the agent's
-subset is stored as `other`. The draft value `runtime_released` is not in the set: a play session
-whose runtime was held and then released ended with `game_exited`.
+subset is stored as `other`. The draft value `runtime_released` is not in the set (above).
 
 **Swap fencing (`swap_id`).** The control plane mints `swap_id` when it accepts a swap, sends it
 with `session_swap_app`, and accepts the agent's swap resolutions and lifecycle snapshots against
@@ -4888,8 +4887,9 @@ new `revision`. A client therefore never sees two different envelopes with one `
   (agent connections, display cache, metrics fallback) second. A change to in-process state that
   alters the envelope takes the same lock and bumps the row's `revision` (a one-column write)
   before any envelope that reflects it is served.
-- When the control plane process starts, it has lost its in-process state, so it bumps a live
-  session's `revision` before it serves that session's first envelope.
+- When the control plane process starts, it has lost its in-process state, so it bumps a
+  session's `revision` before it serves that session's first envelope (any session, live or not,
+  since an envelope can include in-process state such as the `app_launch_state` fallback).
 - One control-plane process serves an installation at a time (it holds a database lock for its
   lifetime and exits if it loses it), so two processes never derive one session.
 
@@ -5111,7 +5111,9 @@ interpipe boundary while encode + `webrtcbin` stay up, so the browser stream nev
   reasoning and why narrowing it is a larger change than this amendment.
 - **Errors** (the session is left untouched in every rejection):
   - `409 session_not_swappable` — the session is not in a swappable state: top-level `state` is not
-    `running`, or a swap is already in progress (`state_detail = "swapping"`), or *(amendment 91,
+    `running`, or a swap is already in progress (`state_detail = "swapping"`; *amendment 108
+    erratum:* or `last_swap.outcome = "in_progress"`, checked in the write that would accept the
+    new swap, so a pre-commit detail such as `app booting` never reopens admission), or *(amendment 91,
     accreleus/quasar#1429, 2026-11-19, additive)* the target has a managed home (its own, or its
     parent's for a derived tile) and the session's host agent is not connected or does not report
     `terminal_home_cleanup_v1`: no hold could own the target's home between the guard and the

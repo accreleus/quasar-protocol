@@ -1315,8 +1315,18 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >     holds that correlation in memory; after a control-plane restart the unresolved swap is ended by
 >     the sweep as before.
 >
->   On a connection without the capability nothing changes: an unstamped resolution resolves the
->   one in-flight swap, as before.
+>   - **Lifecycle reports are never dropped.** The compare decides only whether a report changes
+>     the swap (`last_swap`, `generation`, `app_id`). A `stopping`, `stopped` or `failed` report
+>     always drives the session's state as any such report does, even after the swap it names was
+>     already resolved (an in-place swap that cannot launch B sends `stopping` then `stopped`: the
+>     first resolves the swap `other`, the second ends the session).
+>   - **The resolution mode follows the dispatch.** A swap sent with a `swap_id` resolves only by a
+>     report stamped with it (or its refusal `ack`); an unstamped report never resolves it, even
+>     on a later connection without the capability. If no stamped resolution arrives, the
+>     unresolved-swap sweep ends it as before. A swap sent without a `swap_id` (a connection
+>     without the capability) resolves by unstamped reports as before.
+>
+>   On a connection without the capability nothing else changes.
 
 ### `session_lifecycle` — the agent's lifecycle snapshot of one session (amendment 108)
 > *Additive amendment (accreleus/quasar-protocol#87, signed off 2026-12-08). A new upstream
@@ -2491,6 +2501,8 @@ correlates the `ack`: `swap_id` names the swap in the agent's `session_state` re
 **`session_state` callbacks during a swap** (top-level `state` stays `running` throughout — swap
 does not change the reservation; see `schema.md`):
 - `session_state{ state:"running", detail:"swapping" }` — swap in progress.
+- *(On a `session_lifecycle_v1` connection the success report is `swap complete` only, §`session_state`,
+  amendment 108 erratum; the generic form below is the legacy rule.)*
 - `session_state{ state:"running", detail:"<running detail>" }` — **swap succeeded**; the new app
   is the source. The control plane sets `sessions.app_id` to the new app on this callback.
 - `session_state{ state:"running", detail:"swap failed; rolled back" }` — swap failed but the
