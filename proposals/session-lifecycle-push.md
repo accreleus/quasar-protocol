@@ -114,6 +114,18 @@ nullable).
 9. SSE writes: a per-write deadline set before each event or heartbeat and cleared after the flush,
    no compression for `text/event-stream`, a padded first write (in `control-api.md`).
 
+## Clients and order (from #87)
+
+- Web: read the typed fields on the existing poll first and delete the string matching and the
+  stall, reveal and swap timers (signaling, decode and presentation timers stay client-owned); then
+  the SSE reader (fetch streaming, poll until the first event within about 5 s and an on-time
+  heartbeat, back to polling after 55 s of silence, polling only after two stream failures in a
+  session).
+- Native client: the typed fields on its existing 500 ms poll; no SSE reader in this pass.
+- Order: start-watchdog fix and `failure_code` in the transition (no contract change); this
+  amendment; control plane typed fields and agent snapshot; clients on poll; SSE hub and web
+  reader (may slip a release). Nothing that implements the amendment merges before it lands.
+
 ## Mixed versions
 
 Old agents and old clients keep working for one release in each direction.

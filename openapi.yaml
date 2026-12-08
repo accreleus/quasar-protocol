@@ -2215,7 +2215,7 @@ paths:
               properties:
                 app_id: { type: string, format: uuid }
       responses:
-        "200": { description: Swapped. , content: { application/json: { schema: { $ref: "#/components/schemas/SessionEnvelope" } } } }
+        "202": { description: "Swap accepted; the agent performs it. The session body; from amendment 108 its last_swap carries the new swap_id with outcome in_progress.", content: { application/json: { schema: { $ref: "#/components/schemas/SessionEnvelope" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403":
           description: >-
@@ -6517,7 +6517,7 @@ components:
           oneOf:
             - { type: "null" }
             - { $ref: "#/components/schemas/SessionNeedsUser" }
-          description: "Amendment 108. The launch waits on the user inside the stream. From the agent's valid snapshot; null otherwise."
+          description: "Amendment 108. The launch waits on the user inside the stream. From the agent's valid snapshot; null otherwise, and always null when launch_phase is null (stopping, terminal or parked)."
         end_reason:
           type: [string, "null"]
           enum: [user_stopped, admin_stopped, entitlement_revoked, host_draining, host_lost, start_timed_out, session_lost, launch_failed, signaling_failed, stream_unsustainable, game_exited, app_exited, idle_timeout, client_disconnected, agent_restarted, other, null]
@@ -6564,8 +6564,10 @@ components:
       description: >-
         Amendment 108. Whether POST /v1/sessions/{id}/signaling-token (signaling) and
         POST /v1/sessions/{id}/transport-token (transport) would succeed now, each per its own
-        route. Both false on a stopping or terminal session; false on a live session means the
-        host agent is reconnecting (the routes answer the retryable 503 agent_not_connected).
+        route, as eligibility at read time. transport is false on every WebRTC session (409
+        transport_unavailable). Both false on a stopping or terminal session; signaling false on
+        a live session means the host agent is reconnecting (retryable 503 agent_not_connected).
+        A route may still refuse what true predicted (rate limits; the transport route's 5 s ack).
       properties:
         signaling: { type: boolean }
         transport: { type: boolean }
