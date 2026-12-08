@@ -4815,7 +4815,7 @@ know as `other`; extending a set needs an amendment.
 | `app_launch_state` | (existing enum; omitted when unknown) | Now served. **Its storage supersedes the 2026-08-02 text** (§`app_launch_state`): the value comes from the valid agent snapshot when there is one, and otherwise from the last `session_metrics.app_launch_state` the control plane holds for the session (in memory; lost on a control-plane restart, and then omitted until the next sample). Same enum, same absence and hint-only rules. |
 | `end_reason` | enum or `null` | Why the session ended. `null` while the session is live; set in the write that moves it to `stopping`, or in its terminal transition when it skips `stopping`. **First writer wins**: a later stop, report or reap never replaces it. Values below. Served beside `stop_reason`, which is **deprecated** but kept, still written and still served exactly as amendment 24 says. |
 | `failure_code` | (existing open string) | Now **written in the same transaction as the terminal transition**, so a reader that sees `failed` sees its code. Documented values: `app_exited_early` (§`failure_code`), `app_never_presented` (the app never presented within the agent's boot budget; already emitted), and `answer_rejected` (the agent rejected the client's SDP answer or transport parameters, so no stream could start; an incompatible codec is one possible cause). Still an open string: a client treats an unknown value as no classification. |
-| `reconnectable` | object | `{ "signaling": <bool>, "transport": <bool> }`: whether `POST /v1/sessions/{id}/signaling-token`, resp. `POST /v1/sessions/{id}/transport-token`, would succeed right now, each defined by its own route. `signaling` = the session is `assigned`, `starting` or `running` and its host agent is connected. `transport` = the same, and the session's `transport` is `webtransport` and its host's endpoint is usable (the route would not answer `409 transport_unavailable`). Both `false` on a terminal or `stopping` session. A `false` while the session is live and not stopping means "agent reconnecting": the routes answer `503 agent_not_connected`, which stays retryable. Read-only advice; the routes stay the authority. |
+| `reconnectable` | object | `{ "signaling": <bool>, "transport": <bool> }`: whether `POST /v1/sessions/{id}/signaling-token`, resp. `POST /v1/sessions/{id}/transport-token`, would succeed right now, each defined by its own route. `signaling` = the session is `assigned`, `starting` or `running` and its host agent is connected. `transport` = the same, and the session's `transport` is `webtransport` and its host's endpoint is usable (the route would not answer `409 transport_unavailable`). Both `false` on a terminal or `stopping` session. A `false` while the session is live and not stopping means "agent reconnecting": the routes answer `503 agent_not_connected`, which stays retryable. Rate limits and the transport route's 5 s ack window are not modelled. Read-only advice; the routes stay the authority. |
 | `budgets` | object | The clocks the server runs, so a client times its copy against the server's. `{ "start_timeout_s": <int>, "swap_ready_timeout_s": <int>, "app_boot_timeout_s": <int\|null>, "reveal_cap_s": <int\|null> }`. `start_timeout_s`: the control plane's start watchdog, from `starting` to `running` (today 90); past it the session fails with `end_reason: start_timed_out`. `swap_ready_timeout_s`: how long an accepted swap may stay unresolved before the control plane ends the session (amendment 23, today 120). `app_boot_timeout_s` and `reveal_cap_s`: the agent's boot budget and reveal cap for the current generation, from the valid snapshot; `null` when unknown or off. |
 
 **`end_reason` values.** Who writes each is informative; the first writer wins whoever it is.
@@ -4841,7 +4841,10 @@ know as `other`; extending a set needs an amendment.
 
 A `session_stop` sent by the control plane maps its `reason` to `end_reason` in the same write:
 `user_requested` → `user_stopped`, `admin` → `admin_stopped`, `entitlement_revoked`,
-`host_draining` and `idle_timeout` → themselves, `error` and the parked reasons → `other`. An agent
+`host_draining` and `idle_timeout` → themselves, `error` and the parked reasons → `other`.
+`runtime_released` is not a `session_stop` reason: it is written to `stop_reason` only, after the
+game exit, so such a session's `end_reason` is the `game_exited` already recorded (or `other` if
+nothing was). An agent
 `end_reason` (`agent-api.md` §`session_state`) is accepted only from the session's assigned host on
 its current authenticated connection and only while the column is null; a value outside the agent's
 subset is stored as `other`. The draft value `runtime_released` is not in the set: a play session
@@ -4849,9 +4852,11 @@ whose runtime was held and then released ended with `game_exited`.
 
 **Swap fencing (`swap_id`).** The control plane mints `swap_id` when it accepts a swap, sends it
 with `session_swap_app`, and accepts the agent's swap resolutions and lifecycle snapshots against
-it (`agent-api.md`). The committed swap's id is kept on the row. A stored snapshot is **valid**
-only while its stamp equals the committed `swap_id` (both `null` before the first committed swap);
-a snapshot with any other stamp derives as absent: it reveals nothing (`ready_to_reveal` is then
+it (`agent-api.md`). The committed swap's id is kept on the row. A snapshot is accepted only
+when its stamp equals the committed `swap_id` (both `null` before the first committed swap); one
+stamped with an in-flight swap is dropped, so it can never become valid when that swap commits. A
+stored snapshot is **valid** only while its stamp equals the committed `swap_id` and the
+connection that wrote it is still the host's current one; otherwise it derives as absent: it reveals nothing (`ready_to_reveal` is then
 decided by the backstop below), `needs_user` is `null`, the agent budgets are `null`. So an
 in-place swap never serves the new generation as `ready_to_reveal: true` on the old app's draw.
 `swap_id` fences and reads back; it does not recover: a control-plane restart mid-swap still ends
@@ -4865,11 +4870,14 @@ on the first of:
   commit; on the initial launch only, a `running` report whose detail is not `app booting`;
 - for every agent: the deadline passing (`reveal_reason: deadline`).
 
-Sessions already `running` when the migration runs are latched open (`legacy`).
+Sessions already `running` when the migration runs are latched open (`legacy`), except parked
+sessions, which have no reveal: their `launch_phase` is `null`, `ready_to_reveal` `false`, and no
+deadline is set for them.
 
 **`revision` and change detection.** Any change to any field of the served envelope, including a
 change with no row write of its own (the host agent connecting or disconnecting, which moves
-`reconnectable`; external display state; the capability bit; the reveal deadline passing), yields a
+`reconnectable`; external display state; a `session_metrics` sample that changes the served
+`app_launch_state`; the capability bit; the reveal deadline passing), yields a
 new `revision`. A client therefore never sees two different envelopes with one `revision`.
 
 **Mixed versions** (one release in each direction):
@@ -5014,7 +5022,8 @@ all devices). A subscribe over the cap gets `429 rate_limited`; the server may i
 user's oldest stream with `stream_error` `stream_limit`. A client that is refused polls.
 
 **A latency optimization, never an authority.** `GET /v1/sessions/{id}` remains canonical. A
-client keeps polling until the stream has delivered its first event and an on-time heartbeat;
+client keeps polling until the stream has delivered its first event (within about 5 s, or the
+client falls back to polling) and an on-time heartbeat;
 falls back to polling when the stream is silent for more than 55 s or fails; and an older control
 plane answers `404` (feature absent — poll exactly as before). A client MUST NOT treat stream loss
 as a session-state signal.
@@ -5056,11 +5065,14 @@ interpipe boundary while encode + `webrtcbin` stay up, so the browser stream nev
   The request, the `202` and the errors below are unchanged.
 - **Async, like launch/stop.** The control plane validates, sends `session_swap_app`
   (`agent-api.md`) to the assigned host, sets `state_detail = "swapping"`, and returns `202`. The
-  client polls `GET /v1/sessions/{id}` to watch `state_detail` go `swapping → ` (a running detail)
-  on success. **The top-level `state` stays `running` throughout** — swap does not change the
+  client polls `GET /v1/sessions/{id}` (or reads the SSE stream) and follows `last_swap`,
+  `generation` and `ready_to_reveal` *(amendment 108; before it, `state_detail` going
+  `swapping → ` a running detail; `state_detail` stays free text for logs and people)*. **The top-level `state` stays `running` throughout** — swap does not change the
   session's scheduled/reserved status (see `schema.md`).
 - *(Amendment 108:)* accepting the swap mints its `swap_id`, and the `202` body's `last_swap` already
-  carries it with `outcome: "in_progress"`. A client follows the swap through `last_swap`,
+  carries it with `outcome: "in_progress"`. The write that accepts a swap sets `state_detail =
+  "swapping"` and `last_swap.outcome = "in_progress"` together, and the write that resolves it
+  changes both, so `in_progress` is exactly "a swap is in flight". A client follows the swap through `last_swap`,
   `generation` and `ready_to_reveal` (§Session lifecycle fields), not through `state_detail`.
 - **On success** the control plane sets `sessions.app_id` to the new app and clears the `swapping`
   detail. **On a failed swap that the agent rolled back**, `app_id` is unchanged and the session
@@ -6898,6 +6910,9 @@ target are two derived tiles of one Steam parent, and the host's current connect
 can, and does today's container swap when it is not. Every other swap is sent as today.
 - A client sees `swapping` as today, then `swap complete` (the control plane commits `app_id`),
   then `app booting` → `app presented` as for a launch. The loader stays until `app presented`.
+  *(Amendment 108: those are `state_detail` text; a client reads `last_swap`, `generation` and
+  `ready_to_reveal` instead, and the loader stays until `ready_to_reveal` is `true` for the new
+  generation.)*
 - If B cannot be started, the session ends `stopped` with `state_detail = "game exited"`. There is
   no rollback, because A is gone.
 

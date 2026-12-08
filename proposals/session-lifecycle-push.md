@@ -90,10 +90,12 @@ nullable).
 2. Storage split by owner: the agent path writes only `agent_lifecycle` (the snapshot with its stamp);
    the control plane writes `generation`, `swap_id`, `last_swap`, `end_reason`, `revision`,
    `reveal_deadline_at` and the reveal latch. No jsonb column has two writers.
-3. A snapshot is accepted by `swap_id` only, never by a counter. A stored snapshot whose stamp is not
-   the committed `swap_id` derives as absent (`ready_to_reveal` false from it, `needs_user` null).
-   Dropped snapshots are counted. Snapshot writes are fenced to the current authenticated agent
-   connection of the session's host.
+3. A snapshot is accepted by `swap_id` only, never by a counter: its stamp must be the committed
+   `swap_id`. A snapshot stamped with an in-flight swap is dropped, so it cannot become valid when
+   that swap commits (review finding). A stored snapshot whose stamp is not the committed `swap_id`,
+   or whose writing connection is no longer current, derives as absent (it reveals nothing,
+   `needs_user` null). Dropped snapshots are counted. Snapshot writes are fenced to the current
+   authenticated agent connection of the session's host.
 4. A control-plane restart mid-swap keeps today's behaviour: the sweep stops the unresolved swap.
    `swap_id` is for fencing and read-back, not recovery.
 5. Reveal backstop: `reveal_deadline_at` (180 s) is set on launch and on every committed swap, for
@@ -107,6 +109,10 @@ nullable).
 7. Timers that produce an authoritative `end_reason` (the start watchdog first) go through the
    transition path with an expected-state guard; the teardown command is sent only if the transition
    won. No contract change; lands before this amendment is implemented.
+8. One control-plane instance, held by a Postgres advisory lock for the process lifetime. Not
+   contract-visible; recorded for the implementers.
+9. SSE writes: a per-write deadline set before each event or heartbeat and cleared after the flush,
+   no compression for `text/event-stream`, a padded first write (in `control-api.md`).
 
 ## Mixed versions
 

@@ -6348,7 +6348,8 @@ components:
       type: object
       # health_state/health_reason are additive (present only when running/unsustainable);
       # app_launch_state is additive (present only when the app image reports one);
-      # every other key is always serialized (nullable ones present-but-null).
+      # every other key is always serialized (nullable ones present-but-null), except the
+      # amendment 54/55 and 108 keys, which an older server omits (so they are not in required).
       required: [id, user_id, app_id, host_id, state, state_detail, error_message, failure_code, app_log_tail, stop_reason, home_seed, kind, launch_progress, profile_id, stream_profile_id, stream, codec_decision, negotiated_codec, created_at, started_at, ended_at, shared_home_app_id]
       properties:
         id: { type: string, format: uuid }
@@ -6535,7 +6536,7 @@ components:
       type: object
       additionalProperties: false
       required: [swap_id, target_app_id, outcome, generation]
-      description: "Amendment 108. Minted when POST /v1/sessions/{id}/swap accepts the swap (202 carries outcome in_progress)."
+      description: "Amendment 108. Minted when POST /v1/sessions/{id}/swap accepts the swap; the response body that accepts it carries outcome in_progress."
       properties:
         swap_id: { type: string, format: uuid }
         target_app_id: { type: string, format: uuid }
