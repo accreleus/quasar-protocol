@@ -7188,6 +7188,142 @@ settings field (absent means unchanged), stored on the `instance_settings` singl
 
 ---
 
+## Settings descriptor *(Amendment 109, accreleus/quasar-protocol#89, signed off 2026-12-08)*
+
+> Additive: one new read-only route, `GET /v1/settings/descriptor`. No existing route, shape or
+> validation changes. Design notes: `proposals/settings-descriptor.md`.
+
+The server describes the **content** of the user's settings: which fields exist, what each value
+is and which values are valid. A client renders a group built from field kinds it already knows,
+so the server can add or change a group without a client release. The descriptor never says where
+a field goes on screen, what it looks like, or how to call the API.
+
+- **Values stay on the typed resources.** The descriptor carries no current value. A client reads
+  and writes each value through the existing typed route its `resource` names (§Resources, below),
+  and that route validates as it does today. The descriptor is not a second source of values.
+- **Layout is the client's.** Group order is the server's suggested reading order. The client owns
+  placement, navigation, and which screen a group appears on.
+- **No HTTP in the descriptor.** It carries no method, path, URL or JSON pointer. A field names a
+  `resource` and a field `id`, which the client binds to a typed operation it already has.
+- **User settings only.** Admin settings keep their own screens (the host knob catalog,
+  §`GET /v1/admin/config/catalog`, is a separate, admin-only surface).
+
+### `GET /v1/settings/descriptor`
+
+**`RequireAuth`**; the subject is always the bearer. Per user: the server may leave a group or
+field out, or mark it `read_only`, according to the caller's role and what this server supports.
+`200` for every authenticated caller, with `Cache-Control: no-store`.
+
+```json
+{
+  "revision": "3f9c2a1e",
+  "groups": [
+    {
+      "id": "region",
+      "title": "Region",
+      "description": "Used by your games from your next launch.",
+      "fields": [
+        { "id": "region.timezone", "resource": "region_input", "kind": "timezone", "label": "Time zone",
+          "options": [ { "value": "Europe/London", "label": "Europe/London" } ] },
+        { "id": "region.language", "resource": "region_input", "kind": "choice", "label": "Language",
+          "constraints": { "pattern": "^[a-z]{2,3}-[A-Z]{2}$" } }
+      ]
+    },
+    {
+      "id": "input",
+      "title": "Input",
+      "fields": [
+        { "id": "input.match_cursor", "resource": "region_input", "kind": "choice", "label": "Match cursor speed",
+          "options": [ { "value": "auto", "label": "Automatic" }, { "value": "on", "label": "On" }, { "value": "off", "label": "Off" } ] },
+        { "id": "input.mouse_sensitivity", "resource": "region_input", "kind": "number", "label": "Mouse sensitivity",
+          "constraints": { "min": 0.25, "max": 4 } },
+        { "id": "input.raw_mouse", "resource": "region_input", "kind": "toggle", "label": "Raw mouse input",
+          "help": "Asks the browser for unadjusted pointer movement." }
+      ]
+    }
+  ]
+}
+```
+
+**The descriptor (`SettingsDescriptor`):**
+- `revision`: an opaque string, at most 64 characters, that changes whenever the descriptor served
+  to this caller changes. A client may cache the descriptor and compare it. It is unrelated to any
+  session `revision`.
+- `groups`: 0 to 32 groups, in the server's suggested reading order. Each group:
+  - `id`: `^[a-z0-9][a-z0-9_.-]{0,63}$`, unique in the descriptor. A stable name, so a client may
+    give a group it knows its own place; an unknown group id is rendered in the client's generic
+    settings host, and a client without one skips it.
+  - `title`: 1 to 64 characters. `description` *(optional)*: at most 280 characters.
+  - `fields`: 1 to 64 fields, in suggested reading order.
+- Each field:
+  - `id`: `^[a-z0-9][a-z0-9_.-]{0,63}$`. The name of the value **within its resource**, from that
+    resource's table below; unique within the descriptor for its `resource`. Not a path: a client
+    maps it to its own typed model.
+  - `resource`: `^[a-z0-9][a-z0-9_]{0,63}$`, a resource id from §Resources.
+  - `kind`: one of the closed set below.
+  - `label`: 1 to 64 characters. `help` *(optional)*: at most 280 characters, plain text.
+  - `constraints` *(optional)*: `{ "pattern"?, "min"?, "max"?, "max_length"? }`. `pattern` is an
+    ECMAScript regular expression the whole value must match (`text`, and `choice` without
+    `options`); `min`/`max` are inclusive numeric bounds (`number`); `max_length` counts Unicode code
+    points (`text`). Each key appears only where its kind uses it.
+  - `options` *(optional, `choice` and `timezone` only)*: 1 to 1000 items `{ "value", "label" }`,
+    `value` a string. Present only where the server has a real source of valid values: the
+    timezone database it validates against, or a closed set the typed route enforces. Otherwise
+    `constraints` is given and the client keeps its own list.
+  - `read_only` *(optional, default `false`)*: `true` when the caller may see the value but not
+    change it.
+
+Labels, titles and help are display text in the server's language. They name nothing a client
+branches on; a client keys on `id` and `resource` only.
+
+**Field kinds (closed set):**
+
+| `kind` | value | rendered as (the client's choice of control) |
+|---|---|---|
+| `toggle` | boolean | an on/off control |
+| `choice` | string | one of `options`; without `options`, from the client's own list for that field, or text checked against `constraints.pattern` |
+| `text` | string | free text checked against `constraints` |
+| `number` | number | a number between `constraints.min` and `constraints.max` |
+| `timezone` | string, an IANA zone name | a time zone picker over `options` |
+
+New kinds are added by amendment only.
+
+**`options` are suggestions, not the validation rule.** Writes keep the existing validation on the
+typed routes. A saved value that is not in `options` is valid until its route says otherwise: the
+client shows it, preserves it, and writes it back unchanged when the user changes another field.
+
+### Resources
+
+A `resource` binds a field to a typed operation the client already has. Each resource lists its
+field ids. A client that knows the resource reads and writes these values with its existing typed
+call; the descriptor adds nothing to that call. New resources and new field ids are added by
+amendment.
+
+| `resource` | typed operation | field ids (value meaning as in that section) |
+|---|---|---|
+| `region_input` | §Region and Input settings, `GET` / `PATCH /v1/me/region-input` | `region.timezone`, `region.language`, `region.region_format`, `input.match_cursor`, `input.mouse_sensitivity`, `input.raw_mouse`, `input.flip_scroll`, `input.nintendo_layout` |
+
+`input.keyboard` is not in the descriptor: it is a layout and variant written together, which no
+field kind describes, so clients keep their own control for it. A `null` value on the resource
+still means "not set" and resolves to that resource's `defaults`, exactly as before; the descriptor
+does not change how `null` is written or read.
+
+### Rules for clients (normative)
+
+1. **Skip a field whose `kind` you do not know.** Render the rest of the group.
+2. **A field whose `resource`, or whose `id` within a known resource, you do not know** is
+   skipped, or rendered read-only if you can show its value.
+3. **A group with no field left to render is skipped.** An unknown group id goes to your generic
+   settings host, or is skipped if you have none.
+4. **`read_only: true`:** show the value; never write it.
+5. **`options` are suggestions** (above): preserve and round-trip a saved value outside them.
+6. **Write through the typed route** and show its `400 validation_failed` as that route's error.
+   Never send a value to the descriptor route; it has no write.
+7. **Ignore keys you do not know**, in the descriptor, a group, a field, `constraints` or an
+   option.
+8. **`404` means an older server:** render your built-in settings screens, as before this
+   amendment. Any other failure of the read also falls back to them.
+
 ## Hosts (admin lifecycle, P3-01)
 > *Additive, admin-gated amendment. New endpoints; no change to any existing shape. The host
 > status values and transitions are defined in `schema.md` §"Host status state machine".*
