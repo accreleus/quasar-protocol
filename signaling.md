@@ -477,25 +477,32 @@ Two bounded recovery paths are defined:
 > judged as below.** It says which of the paths above a client takes once the host's ICE has
 > **failed** on a peer connection it kept.
 > - **The condition.** What decides is whether the **host's** ICE has failed: it does after
->   consent expiry, about 29 s without connectivity. The client cannot see that, so it judges
->   it from its own side. *(Erratum, accreleus/photon#64: this rule read "a client whose
+>   consent expiry (about 29 s without connectivity in the lab measurement). The client
+>   cannot see that, so it judges it from its own side. *(Erratum, accreleus/photon#64: this rule read "a client whose
 >   peer connection's ICE state is `failed`" alone. Some ICE stacks report `failed` long
 >   before the host's ICE fails, and a `restart_ice` then recovers the same transports.)*
 >   The client's ICE state is `RTCPeerConnection.iceConnectionState` in a browser and
->   `webrtcbin`'s `ice-connection-state` in GStreamer; the aggregate connection state is not
->   it (it also reads `failed` for DTLS).
->   - **A stack that reports `disconnected` before `failed`** (the browsers): `failed`
->     comes only after a sustained outage, and the client takes it as the host's ICE having
->     failed. Browsers report it some 15 to 30 s into an outage, so it can come before the
->     host's ICE has failed; the rebuild still recovers, at the cost of a replaced
->     transport.
->   - **A stack that reports `failed` early** (GStreamer's libnice reports no
->     `disconnected`, and reports `failed` within a 10 s outage that `restart_ice` then
->     recovers in place): `failed` alone does not decide. The client takes the host's ICE
->     as failed once its peer connection is `failed` **and** it has received no media for a
->     bound a little under the host's consent window (the native client uses 25 s; media
->     is RTP, or replies on the input channel, since a static screen sends no RTP). Until
->     then it keeps the `restart_ice` path.
+>   `webrtcbin`'s `ice-connection-state` in GStreamer. In the first case below the aggregate
+>   connection state is not it: it also reads `failed` for DTLS, which the browser client
+>   reports as its own failure.
+>   - **A stack whose ICE `failed` follows a sustained outage** (a browser, which reports
+>     `disconnected` first): the client takes `failed` as the host's ICE having failed.
+>     Browser timing varies and can come before the host's ICE fails; the rebuild still
+>     recovers, at the cost of a replaced transport.
+>   - **A stack that reports `failed` during outages `restart_ice` still recovers**, whether
+>     or not it also reports `disconnected` (GStreamer's libnice reports no `disconnected`,
+>     and reported `failed` in 10 s lab drops that then recovered in place): `failed` alone
+>     does not decide. The client takes the host's ICE as failed once its video peer
+>     connection's ICE or connection state is `failed` **and** it has received no media for
+>     a bound a little under the host's consent window. Media is RTP, or replies on the
+>     input channel, since a static screen sends no RTP; the native client uses 25 s,
+>     measured from the last media received. Media received before the rebuild is chosen
+>     clears the `failed`; once chosen, the rebuild is finished. Until then the client keeps
+>     the `restart_ice` path. The bound runs across a lost signaling socket: on a
+>     replacement socket the client checks it before sending a `restart_ice` for the old
+>     peer connection.
+>   - **The video peer connection decides** (it carries the input channel). An audio-only
+>     failure keeps the `restart_ice` path; a rebuild recreates every `pc`.
 > - **The rule.** Once the client takes the host's ICE as failed, it SHOULD NOT send
 >   `restart_ice` on that peer connection, neither at once nor on a retry back-off, and
 >   cancels any such retry pending. It takes the PeerConnection-loss path at once: a fresh token, a new signaling socket, new peer connections for every `pc`
@@ -517,11 +524,11 @@ Two bounded recovery paths are defined:
 >   early `failed` inside the bound above. At most one `restart_ice` per `pc` is unanswered
 >   on a signaling socket.
 > - **Cost of not following it.** Measured with the native client in the lab
->   (accreleus/quasar#1775): the host's ICE failed about 29 s into a 30 s client network
->   drop; recovery through a `restart_ice` back-off and then a rebuild took about 60 s, where
+>   (accreleus/quasar#1775): the host's ICE reached `failed` about 29 s into the measured
+>   30 s client network drops; recovery through a `restart_ice` back-off and then a rebuild took about 60 s, where
 >   the rebuild alone took about 1 s.
-> - **A client written before this amendment** that retries `restart_ice` after `failed`
->   can still recover by rebuilding while the session is reconnectable (the idle window,
+> - **A client written before this amendment** that keeps retrying `restart_ice` after the
+>   host's ICE has failed can still recover by rebuilding while the session is reconnectable (the idle window,
 >   amendment 92's grace, amendment 27's bounds); it recovers later, or not at all if its
 >   back-off outlasts those.
 
