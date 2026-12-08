@@ -330,10 +330,11 @@ Two bounded recovery paths are defined:
   change the host's side of the path; it is the way to ask for an offer. A request that arrives
   before a transport has made its first offer is absorbed: that offer answers it.
 
-  *(Amendment 110, accreleus/quasar-protocol#94.)* `restart_ice` on a kept peer connection is
-  for ICE `disconnected`. A client whose peer connection's ICE state is **`failed`** SHOULD NOT
-  send `restart_ice` on it, at once or on a back-off: it takes the PeerConnection-loss path
-  below at once (new peer connections, `restart_ice` for each).
+  *(Amendment 110, accreleus/quasar-protocol#94.)* This path is for transient loss, such as
+  ICE `disconnected` or a media stall the client detects itself. Once a peer connection's ICE
+  state is **`failed`**, a client SHOULD NOT send `restart_ice` on it, at once or on a
+  back-off: it takes the PeerConnection-loss path below at once (new peer connections,
+  `restart_ice` for each).
 - **Signaling loss with the media path intact.** Added 2026-09-08 (#128). Signaling and media are
   independent: media and the input DataChannel are answerer↔host, so they keep flowing while the
   control plane is away. A client whose signaling socket closes while its peer connections are
@@ -473,27 +474,35 @@ Two bounded recovery paths are defined:
 > Client guidance only: no message, field, close code or host behaviour changes.** It says
 > which of the paths above a client takes once ICE has **failed** on a peer connection it
 > kept.
-> - **The rule.** A client whose peer connection's ICE state is `failed` SHOULD NOT send
->   `restart_ice` on that peer connection, neither at once nor on a retry back-off. It takes
->   the PeerConnection-loss path at once: it mints a token if it needs a new signaling
->   socket, recreates its peer connections and sends `restart_ice` for each. That attach is a
->   new peer to the host and is served as amendment 27 describes (and within amendment 92's
->   grace if the host saw the association end).
+> - **The rule.** The ICE state is `RTCPeerConnection.iceConnectionState` in a browser and
+>   `webrtcbin`'s `ice-connection-state` in GStreamer; the aggregate connection state is not
+>   it (it also reads `failed` for DTLS). A client whose peer connection's ICE state is
+>   `failed` SHOULD NOT send `restart_ice` on that peer connection, neither at once nor on a
+>   retry back-off, and cancels any such retry pending. It takes the PeerConnection-loss
+>   path at once: a fresh token, a new signaling socket, new peer connections for every `pc`
+>   and `restart_ice` for each. A rebuild already in progress, or a signaling re-attach
+>   already under way, is not doubled: the client makes one attach at a time. A later state
+>   change on a peer connection being replaced does not put the client back on the
+>   in-place path. The attach is a new peer to the host and is served as amendment 27
+>   describes (and within amendment 92's grace if the host saw the association end).
 > - **Why `restart_ice` cannot recover it.** The host never restarts ICE (amendment 27: the
 >   same credentials, no new candidates; its `webrtcbin` ignores the request to restart ICE).
->   Once the host's ICE is failed too, which consent expiry makes it about 30 s into an
->   outage, an offer from that transport does not bring it back. The host cannot stand a new
+>   Once the host's ICE is failed too (consent expiry, about 29 s into an outage in that
+>   measurement), an offer from that transport does not bring it back. The host cannot stand a new
 >   transport in for it either: a client that keeps its peer connection keeps its DTLS
 >   association, and a new host transport's DTLS never comes up under it (measured with a
 >   `webrtcbin` peer: no RTP, no input channel). So media-recovery `restart_ice` still never
 >   replaces a transport (amendment 27, "The same peer").
-> - **`disconnected` is unchanged.** `restart_ice` on the kept peer connection stays the path
->   for transient loss, ICE `disconnected`.
-> - **Cost of not following it.** Measured: a 30 s client network drop took about 60 s to
->   recover through a `restart_ice` back-off and then a rebuild; the rebuild alone takes
->   about 1 s.
+> - **Transient loss is unchanged.** `restart_ice` on the kept peer connection stays the path
+>   for transient loss: ICE `disconnected`, or a media stall the client detects itself.
+> - **Cost of not following it.** Measured with the native client in the lab
+>   (accreleus/quasar#1775): the host's ICE failed about 29 s into a 30 s client network
+>   drop; recovery through a `restart_ice` back-off and then a rebuild took about 60 s, where
+>   the rebuild alone took about 1 s.
 > - **A client written before this amendment** that retries `restart_ice` after `failed`
->   still recovers once it rebuilds; it only recovers later.
+>   can still recover by rebuilding while the session is reconnectable (the idle window,
+>   amendment 92's grace, amendment 27's bounds); it recovers later, or not at all if its
+>   back-off outlasts those.
 
 Clients use bounded retry/backoff and expose cancellation. A terminal session returns `409
 session_not_reconnectable`; an unavailable host remains distinguishable through close code 4500.
