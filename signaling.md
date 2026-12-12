@@ -330,7 +330,7 @@ Two bounded recovery paths are defined:
   change the host's side of the path; it is the way to ask for an offer. A request that arrives
   before a transport has made its first offer is absorbed: that offer answers it.
 
-  *(Amendment 110, accreleus/quasar-protocol#94; erratum, accreleus/photon#64.)* This path is
+  *(Amendment 110, accreleus/quasar-protocol#94; errata, accreleus/photon#64 and #93.)* This path is
   for transient loss: the host's ICE is still alive. Once the host's ICE has failed (consent
   expiry, about 29 s without connectivity), `restart_ice` cannot recover the peer connection,
   and a client SHOULD NOT send it, at once or on a back-off: it takes the PeerConnection-loss
@@ -474,8 +474,10 @@ Two bounded recovery paths are defined:
 > (accreleus/quasar-protocol#94, accreleus/quasar#1775), signed off by the owner 2026-12-08.
 > Client guidance only: no message, field, close code or host behaviour changes. Erratum
 > (accreleus/photon#64), signed off by the owner 2026-12-08: what decides is the host's ICE,
-> judged as below.** It says which of the paths above a client takes once the host's ICE has
-> **failed** on a peer connection it kept.
+> judged as below. Second erratum (accreleus/photon#93), signed off by the owner 2026-12-12:
+> a client MAY also rebuild on media silence it detects itself while its peer connection
+> still reads `connected`.** It says which of the paths above a client takes once the host's
+> ICE has **failed** on a peer connection it kept.
 > - **The condition.** What decides is whether the **host's** ICE has failed: it does after
 >   consent expiry (about 29 s without connectivity in the lab measurement). The client
 >   cannot see that, so it judges it from its own side. *(Erratum, accreleus/photon#64: this rule read "a client whose
@@ -501,6 +503,24 @@ Two bounded recovery paths are defined:
 >     the `restart_ice` path. The bound runs across a lost signaling socket: on a
 >     replacement socket the client checks it before sending a `restart_ice` for the old
 >     peer connection.
+>   - **A stack whose ICE never leaves `connected`** *(second erratum, accreleus/photon#93)*.
+>     A browser can keep the video peer connection's ICE state, connection state and DTLS
+>     at `connected`, with the selected candidate pair `succeeded`, through an outage that
+>     fails the host's ICE. Neither case above then fires, and the client stays on the
+>     `restart_ice` path, which cannot recover it. So a client MAY also take the host's ICE as
+>     failed when it has detected media silence on the video peer connection itself (media
+>     as above) **and** the `restart_ice` attempts it makes for that stall are spent without
+>     media returning, even while every state reads `connected`. It then rebuilds as the rule
+>     below says. The `failed` cases above are unchanged. The native client already ends in
+>     the same rebuild: its ICE stack reports `failed` during an outage, so its silence bound
+>     decides. *(Lab measurement 2026-12-12, browser client, the video peer connection's path
+>     dropped for 30 s: the browser stayed `connected` throughout; the host's ICE failed
+>     about 29 s in; three `restart_ice` at about 6, 14 and 27 s were answered with offers
+>     but brought no media. Without a rebuild, video stayed frozen after the drop lifted
+>     while the session read `running`. Rebuilding once the attempts were spent, about 45 s
+>     in, brought video back about 48 s in. Whether the host should report a failed
+>     transport is a separate question, accreleus/quasar#1781; this erratum changes no host
+>     behaviour.)*
 >   - **The video peer connection decides** (it carries the input channel). An audio-only
 >     failure keeps the `restart_ice` path; a rebuild recreates every `pc`.
 > - **The rule.** Once the client takes the host's ICE as failed, it SHOULD NOT send
@@ -521,8 +541,9 @@ Two bounded recovery paths are defined:
 >   replaces a transport (amendment 27, "The same peer").
 > - **Transient loss is unchanged.** `restart_ice` on the kept peer connection stays the path
 >   for transient loss: ICE `disconnected`, a media stall the client detects itself, or an
->   early `failed` inside the bound above. At most one `restart_ice` per `pc` is unanswered
->   on a signaling socket.
+>   early `failed` inside the bound above. A stall whose `restart_ice` attempts are spent in
+>   silence may end in a rebuild (second erratum, above). At most one `restart_ice` per `pc`
+>   is unanswered on a signaling socket.
 > - **Cost of not following it.** Measured with the native client in the lab
 >   (accreleus/quasar#1775): the host's ICE reached `failed` about 29 s into the measured
 >   30 s client network drops; recovery through a `restart_ice` back-off and then a rebuild took about 60 s, where
