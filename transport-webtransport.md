@@ -254,8 +254,8 @@ same token after 250 ms, within the token's TTL and its own WebTransport retry b
 budget runs out during a launch or a reconnect while the session is live, it closes WebTransport
 and attaches WebRTC to the same session (§Takeover). During a fresh build after a declined
 adoption, a client keeps that attach pending while the session's `state` is `assigned` or
-`starting` (`control-api.md` §Session lifecycle fields); the server ends that wait by moving the
-session to `running` or to an end state.
+`starting` (`control-api.md` §Session lifecycle fields), and proceeds with the attach when the
+session reaches `running` or abandons it when the session reaches `stopping` or a terminal state.
 
 ### Hello ack (agent → client)
 
