@@ -565,7 +565,10 @@ Two bounded recovery paths are defined:
 > `agent-api.md` change. Erratum (accreleus/quasar#1781), signed off 2026-12-13 under the owner's delegation: which peer these
 > rules cover when the session's transport is WebTransport. Second erratum
 > (accreleus/quasar#1781), signed off 2026-12-13 under the owner's delegation: the host sends `transport_failed` only to a peer
-> that declared it.**
+> that declared it. Third erratum (accreleus/quasar#1781), signed off 2026-12-13 under the
+> owner's delegation: on a new signaling socket the host withholds the report until it
+> applies an answer from that socket, and a client ignores a report before DTLS establishes
+> on its current peer connection.**
 > - **Why.** Amendment 110 has the client judge the host's ICE from its own side, because the
 >   client cannot see it. A browser can stay `connected` through an outage that fails the
 >   host's ICE, so the client finds out only from its own silence bound and its spent
@@ -583,11 +586,30 @@ Two bounded recovery paths are defined:
 >   reads an unknown `reason` as `ice_failed`, and adding a value needs an amendment. The host
 >   sends it when the ICE agent of that `pc`'s transport reaches `failed` (consent expiry,
 >   about 29 s without connectivity). It sends it once per transport, on the session's
->   signaling socket if one is attached. If none is attached, the message is lost, and the
->   next rule covers that case. The host also sends it in reply to every `restart_ice` for a
->   `pc` whose transport has failed, immediately before the `offer` that request gets as
->   today. So a client on a replacement socket learns it from its first `restart_ice`. The
->   host changes nothing else when its ICE fails. It does not tear down or replace the
+>   signaling socket if one is attached and the rule below lets it. If none is attached, the
+>   message is lost, and the next rule covers that case.
+>   *(Third erratum, accreleus/quasar#1781, signed off 2026-12-13 under the owner's
+>   delegation. This read: "The host also sends it in reply to every `restart_ice` for a `pc`
+>   whose transport has failed, immediately before the `offer` that request gets as today."
+>   On a new socket the host cannot tell a reattaching peer from a new peer, or from another
+>   client taking over, before it has an answer from that socket. The reply could therefore
+>   reach a rebuilt peer, which rebuilt again and dropped the offer it needed, or a client
+>   that never declared `accepts`.)* **On a newly attached signaling socket the host
+>   withholds `transport_failed` for a `pc` until it applies an answer for that `pc` received
+>   on that socket.** If the transport is already failed when it applies that answer, it
+>   sends the report then, subject to that peer's `accepts`. A `restart_ice` gets its offer as
+>   today, with no report before it. A new peer's answer replaces the transport (amendment
+>   27), so the answer the host then applies is on a healthy transport and no report
+>   follows. A peer that kept its peer connection and reattached signaling answers the offer
+>   from the failed transport, and the report follows that applied answer.
+>
+>   One consequence. A peer whose signaling socket was replaced mid-session, and that has not
+>   negotiated on the new socket, gets no unsolicited report when the host's ICE later fails.
+>   It learns on its first applied answer on that socket, which its own amendment 110
+>   `restart_ice` produces. In that case the recovery time is bounded by the client's own
+>   silence detection and restart spacing rather than by the host's ICE failure, and is never
+>   worse than amendment 110 alone. Closing it would need the host to guess which peer a
+>   socket belongs to. The host changes nothing else when its ICE fails. It does not tear down or replace the
 >   transport by itself (amendment 110, "Why `restart_ice` cannot recover it"), and the
 >   session stays `running`.
 > - **`accepts` (client → host)** *(second erratum, accreleus/quasar#1781, signed off 2026-12-13 under the owner's delegation)*.
@@ -601,7 +623,7 @@ Two bounded recovery paths are defined:
 >   answer records `accepts`: an answer the host drops (one with a superseded `offer_seq`, or a
 >   duplicate once the transport is back in `stable`) records nothing. It sends
 >   `transport_failed` for a `pc` only when that `pc`'s current peer declared it: both when the
->   ICE fails and in reply to `restart_ice`. The declaration belongs to the peer, not to the
+>   ICE fails and when it applies an answer on a socket (third erratum, above). The declaration belongs to the peer, not to the
 >   signaling socket, so a replacement socket for the same peer keeps it. An applied answer from
 >   the same peer without `accepts` leaves the record as it is. A new peer (amendment 27) starts
 >   with none, so a rebuilt peer declares again with its new answer. A client SHOULD send the
@@ -622,6 +644,18 @@ Two bounded recovery paths are defined:
 >   way, and MAY first wait until the video peer connection is idle (no input for a few
 >   seconds), since a rebuild interrupts video for about a second. An `offer` that arrives for
 >   a `pc` the client is replacing is not answered.
+> - **A failure report during a replacement** *(third erratum, signed off 2026-12-13 under the
+>   owner's delegation)*. Until the client has seen DTLS establish on its current peer
+>   connection for that `pc`, it MUST NOT use a `transport_failed` received on its current
+>   signaling socket to start another rebuild. It goes on with the pending attach: it answers
+>   offers under amendment 27, and may repeat `restart_ice` under the bound below. Sending an
+>   answer does not end this rule, because the host may not have applied it (amendment 27
+>   replaces the transport on a new peer's first answer without applying that answer; a lost
+>   answer, or one with a superseded `offer_seq`, is not applied either). The attach stays
+>   under a bounded recovery deadline of the client's own, even if no further offer arrives or
+>   the new transport fails before DTLS establishes; when it expires, the client ends that
+>   attempt before it retries or reports that recovery failed. Once DTLS has established for
+>   that `pc`, it handles a report as the bullet above says.
 > - **The session if nobody rebuilds.** A failed transport on the video `pc` starts the
 >   host's idle window for a peer whose connections were lost without being closed
 >   (§PeerConnection loss, 120 s by default), if it is not already running. If no new peer
