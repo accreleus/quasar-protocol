@@ -50,7 +50,9 @@ Either direction (optional, diagnostics):
 *(Amendment 42: a host `error` may also carry `code` and `pc`; §Why a takeover gets no media.)*
 
 *(Amendment 111: the host may also send `transport_failed`, and an `offer` may carry
-`offer_seq`, which an `answer` may echo; §Mid-session reconnection.)*
+`offer_seq`, which an `answer` may echo; §Mid-session reconnection. Its second erratum: an
+`answer` may carry `accepts`, and a new host → client type goes only to a peer that declared
+it.)*
 
 ### `pc` field — separate audio/video PeerConnections (amendment, #304)
 
@@ -561,7 +563,9 @@ Two bounded recovery paths are defined:
 > bounded and answers name their offer (accreleus/quasar#1781, accreleus/quasar-protocol#93),
 > signed off by the owner 2026-12-13. Additive: one host → client message and one optional field. No close code, API route or
 > `agent-api.md` change. Erratum (accreleus/quasar#1781), sign-off pending: which peer these
-> rules cover when the session's transport is WebTransport.**
+> rules cover when the session's transport is WebTransport. Second erratum
+> (accreleus/quasar#1781), sign-off pending: the host sends `transport_failed` only to a peer
+> that declared it.**
 > - **Why.** Amendment 110 has the client judge the host's ICE from its own side, because the
 >   client cannot see it. A browser can stay `connected` through an outage that fails the
 >   host's ICE, so the client finds out only from its own silence bound and its spent
@@ -586,6 +590,27 @@ Two bounded recovery paths are defined:
 >   host changes nothing else when its ICE fails. It does not tear down or replace the
 >   transport by itself (amendment 110, "Why `restart_ice` cannot recover it"), and the
 >   session stays `running`.
+> - **`accepts` (client → host)** *(second erratum, accreleus/quasar#1781, sign-off pending)*.
+>   Some deployed clients parse signaling into a closed set of types: an unknown `type` fails
+>   the parse and ends the session, while an unknown field is ignored. So a client declares, per
+>   peer, the newer host → client types it accepts, as an optional list on its `answer`:
+>   ```json
+>   { "type": "answer", "pc": "video", "offer_seq": 7, "accepts": ["transport_failed"], "sdp": "<SDP string>" }
+>   ```
+>   The host records the list for that `pc`'s peer when it applies the answer. It sends
+>   `transport_failed` for a `pc` only when that `pc`'s current peer declared it: both when the
+>   ICE fails and in reply to `restart_ice`. The declaration belongs to the peer, not to the
+>   signaling socket, so a replacement socket for the same peer keeps it. An applied answer from
+>   the same peer without `accepts` leaves the record as it is. A new peer (amendment 27) starts
+>   with none, so a rebuilt peer declares again with its new answer. A client SHOULD send the
+>   list on every answer. With no declaration the host behaves as before this amendment for that
+>   message only: it sends no `transport_failed`. The idle-window start, the bound on an
+>   unanswered restart offer and `offer_seq` are unaffected. A host ignores a value it does not
+>   know.
+> - **A new host → client type needs a declaration** *(second erratum)*. From this amendment
+>   on, a host sends a new host → client message type only to a peer whose `accepts` lists it,
+>   because deployed clients exist that fail on a type they do not know. An amendment that adds
+>   such a type names it as an `accepts` value.
 > - **What the client does.** A `transport_failed` for `"video"` is the condition amendment
 >   110 asks the client to judge, now stated by the host: the client takes the host's ICE as
 >   failed at once, without waiting for its own state or silence bound, and follows amendment
@@ -632,6 +657,7 @@ Two bounded recovery paths are defined:
 > - **The control plane** relays `transport_failed` and `offer_seq` as it relays any other
 >   frame and does not interpret them. An `offer` still opens a negotiation in its per-socket
 >   record, and an `answer` still closes it. `transport_failed` neither opens nor closes one.
+>   It relays `accepts` the same way *(second erratum)*.
 >   It MAY log or count a `transport_failed` as session health. Surfacing it in the API or the
 >   admin views is left to a later amendment.
 > - **WebTransport sessions.** While WebTransport carries the media, amendment 54 governs its
@@ -643,16 +669,17 @@ Two bounded recovery paths are defined:
 >   affected: their media transport has no ICE, and its loss is the WebTransport fallback's
 >   concern (amendment 54)." Read literally, that exempted a client that fell back: the
 >   session's `transport` stays `webtransport` after a fallback.)*
-> - **A client written before this amendment** ignores `transport_failed`, as it ignores any
->   message type it does not know. It also ignores `offer_seq`, because it reads only the
->   fields it knows. It recovers as amendment 110 says, later, through its own silence bound
->   or a spent back-off. The idle-window start is the one behaviour such a client sees: a
+> - **A client written before this amendment** sends no `accepts`, so the host never sends it
+>   `transport_failed` *(second erratum: this read "ignores `transport_failed`, as it ignores any
+>   message type it does not know", which is not true of every deployed client)*. It ignores
+>   `offer_seq`, because it reads only the fields it knows. It recovers as amendment 110 says,
+>   later, through its own silence bound or a spent back-off. The idle-window start is the one behaviour such a client sees: a
 >   client that never rebuilds loses a session whose video transport has failed after the
 >   idle window, where it used to keep a frozen session `running` indefinitely.
 > - **A host written before this amendment** never sends `transport_failed` or `offer_seq`.
 >   The client judges the host's ICE as amendment 110 says, and sends answers without
->   `offer_seq` because the offer had none. If a client sends `offer_seq` anyway, the host
->   ignores the unknown field and applies the answer as today.
+>   `offer_seq` because the offer had none. If a client sends `offer_seq` or `accepts` anyway,
+>   the host ignores the unknown field and applies the answer as today.
 > - **Unchanged:** every existing message shape, the close codes, the token lifecycle,
 >   amendment 27's transport replacement and bounds, amendment 92's grace, and amendment
 >   110's client rule. This amendment adds an earlier, stated trigger for that rule.
