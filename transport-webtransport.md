@@ -249,6 +249,14 @@ The agent replies `hello_ack`, or `error` then closes:
 
 `code` is an open string: a client treats an unknown `code` as `internal`.
 
+*(Amendment 106, accreleus/quasar#1214.)* On `session_not_ready`, a client retries `hello` with the
+same token after 250 ms, within the token's TTL and its own WebTransport retry budget. If that
+budget runs out during a launch or a reconnect while the session is live, it closes WebTransport
+and attaches WebRTC to the same session (§Takeover). During a fresh build after a declined
+adoption, a client keeps that attach pending while the session's `state` is `assigned` or
+`starting` (`control-api.md` §Session lifecycle fields); the server ends that wait by moving the
+session to `running` or to an end state.
+
 ### Hello ack (agent → client)
 
 ```json
