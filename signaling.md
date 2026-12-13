@@ -562,9 +562,9 @@ Two bounded recovery paths are defined:
 > **Amendment 111 — the host reports a failed media transport; `restart_ice` offers are
 > bounded and answers name their offer (accreleus/quasar#1781, accreleus/quasar-protocol#93),
 > signed off by the owner 2026-12-13. Additive: one host → client message and one optional field. No close code, API route or
-> `agent-api.md` change. Erratum (accreleus/quasar#1781), sign-off pending: which peer these
+> `agent-api.md` change. Erratum (accreleus/quasar#1781), signed off 2026-12-13 under the owner's delegation: which peer these
 > rules cover when the session's transport is WebTransport. Second erratum
-> (accreleus/quasar#1781), sign-off pending: the host sends `transport_failed` only to a peer
+> (accreleus/quasar#1781), signed off 2026-12-13 under the owner's delegation: the host sends `transport_failed` only to a peer
 > that declared it.**
 > - **Why.** Amendment 110 has the client judge the host's ICE from its own side, because the
 >   client cannot see it. A browser can stay `connected` through an outage that fails the
@@ -590,14 +590,16 @@ Two bounded recovery paths are defined:
 >   host changes nothing else when its ICE fails. It does not tear down or replace the
 >   transport by itself (amendment 110, "Why `restart_ice` cannot recover it"), and the
 >   session stays `running`.
-> - **`accepts` (client → host)** *(second erratum, accreleus/quasar#1781, sign-off pending)*.
+> - **`accepts` (client → host)** *(second erratum, accreleus/quasar#1781, signed off 2026-12-13 under the owner's delegation)*.
 >   Some deployed clients parse signaling into a closed set of types: an unknown `type` fails
 >   the parse and ends the session, while an unknown field is ignored. So a client declares, per
 >   peer, the newer host → client types it accepts, as an optional list on its `answer`:
 >   ```json
 >   { "type": "answer", "pc": "video", "offer_seq": 7, "accepts": ["transport_failed"], "sdp": "<SDP string>" }
 >   ```
->   The host records the list for that `pc`'s peer when it applies the answer. It sends
+>   The host records the list for that `pc`'s peer when it applies the answer. Only an applied
+>   answer records `accepts`: an answer the host drops (one with a superseded `offer_seq`, or a
+>   duplicate once the transport is back in `stable`) records nothing. It sends
 >   `transport_failed` for a `pc` only when that `pc`'s current peer declared it: both when the
 >   ICE fails and in reply to `restart_ice`. The declaration belongs to the peer, not to the
 >   signaling socket, so a replacement socket for the same peer keeps it. An applied answer from
@@ -665,7 +667,7 @@ Two bounded recovery paths are defined:
 >   window. A client that falls back closes WebTransport before opening signaling
 >   (`transport-webtransport.md` §Takeover). Its WebRTC peer follows the normal offer and
 >   recovery rules, including amendments 110 and 111, under the same session id. *(Erratum,
->   accreleus/quasar#1781, sign-off pending: this bullet read "WebTransport sessions are not
+>   accreleus/quasar#1781, signed off 2026-12-13 under the owner's delegation: this bullet read "WebTransport sessions are not
 >   affected: their media transport has no ICE, and its loss is the WebTransport fallback's
 >   concern (amendment 54)." Read literally, that exempted a client that fell back: the
 >   session's `transport` stays `webtransport` after a fallback.)*
