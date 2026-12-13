@@ -560,7 +560,8 @@ Two bounded recovery paths are defined:
 > **Amendment 111 — the host reports a failed media transport; `restart_ice` offers are
 > bounded and answers name their offer (accreleus/quasar#1781, accreleus/quasar-protocol#93),
 > signed off by the owner 2026-12-13. Additive: one host → client message and one optional field. No close code, API route or
-> `agent-api.md` change.**
+> `agent-api.md` change. Erratum (accreleus/quasar#1781), sign-off pending: which peer these
+> rules cover when the session's transport is WebTransport.**
 > - **Why.** Amendment 110 has the client judge the host's ICE from its own side, because the
 >   client cannot see it. A browser can stay `connected` through an outage that fails the
 >   host's ICE, so the client finds out only from its own silence bound and its spent
@@ -633,8 +634,15 @@ Two bounded recovery paths are defined:
 >   record, and an `answer` still closes it. `transport_failed` neither opens nor closes one.
 >   It MAY log or count a `transport_failed` as session health. Surfacing it in the API or the
 >   admin views is left to a later amendment.
-> - **WebTransport sessions** are not affected: their media transport has no ICE, and its
->   loss is the WebTransport fallback's concern (amendment 54).
+> - **WebTransport sessions.** While WebTransport carries the media, amendment 54 governs its
+>   loss, and ICE failure on an unused WebRTC tail does not start the session's peer-loss idle
+>   window. A client that falls back closes WebTransport before opening signaling
+>   (`transport-webtransport.md` §Takeover). Its WebRTC peer follows the normal offer and
+>   recovery rules, including amendments 110 and 111, under the same session id. *(Erratum,
+>   accreleus/quasar#1781, sign-off pending: this bullet read "WebTransport sessions are not
+>   affected: their media transport has no ICE, and its loss is the WebTransport fallback's
+>   concern (amendment 54)." Read literally, that exempted a client that fell back: the
+>   session's `transport` stays `webtransport` after a fallback.)*
 > - **A client written before this amendment** ignores `transport_failed`, as it ignores any
 >   message type it does not know. It also ignores `offer_seq`, because it reads only the
 >   fields it knows. It recovers as amendment 110 says, later, through its own silence bound
