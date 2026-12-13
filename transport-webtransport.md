@@ -241,13 +241,21 @@ The agent replies `hello_ack`, or `error` then closes:
 | `error.code` | meaning | client |
 |---|---|---|
 | `auth_failed` | token unknown, expired, consumed, or not this session's (close `4401`). An assigned session with a token it does not know is `auth_failed`: its first token arrives with `session_assign`, and a reconnect token reaches the client only after the agent acked it | mint a fresh token once; then fall back |
-| `session_not_ready` | the agent does not hold this session's assignment yet (a `hello` raced `session_assign`) | retry the same token after 250 ms, inside its TTL |
+| `session_not_ready` | the agent does not hold this session's assignment yet (a `hello` raced `session_assign`). *(Amendment 106, accreleus/quasar#1214.)* Or an otherwise valid `hello` arrived while the live session's adoption, the fresh build after a declined adoption, or a rebuild of its media tail was pending (`agent-api.md` §`session_assign`, `adopt_session_id`, step (d), "Timing") | retry the same token after 250 ms, inside its TTL |
 | `session_ended` | the session is stopping or ended (close `4404`) | end; do not reconnect |
 | `unsupported_version` | the agent speaks no `wt_proto` the client offered | fall back to WebRTC |
 | `takeover_rate_limited` | §Takeover | fall back or retry later |
 | `internal` | anything else | fall back to WebRTC |
 
 `code` is an open string: a client treats an unknown `code` as `internal`.
+
+*(Amendment 106, accreleus/quasar#1214.)* On `session_not_ready`, a client retries `hello` with the
+same token after 250 ms, within the token's TTL and its own WebTransport retry budget. If that
+budget runs out during a launch or a reconnect while the session is live, it closes WebTransport
+and attaches WebRTC to the same session (§Takeover). During a fresh build after a declined
+adoption, a client keeps that attach pending while the session's `state` is `assigned` or
+`starting` (`control-api.md` §Session lifecycle fields), and proceeds with the attach when the
+session reaches `running` or abandons it when the session reaches `stopping` or a terminal state.
 
 ### Hello ack (agent → client)
 

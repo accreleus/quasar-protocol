@@ -351,6 +351,17 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > changes shape. **Compatibility:** an agent without the capability is claimed and adopts exactly
 > as before, and an older control plane never relaxes the claim.
 
+> **Amendment 106 — Hot Loading adopts across transports (accreleus/quasar#1214), additive,
+> drafted 2026-12-04 as amendment 104, renumbered 2026-12-06, owner sign-off required before
+> merge, two review seats.** One optional `register` capability, `adopt_restream_transport_v1`
+> (§`register`). An agent that advertises it adopts a parked or held runtime whatever the adopting
+> session's `transport`, and at `session_start` gives the runtime the media tail that transport
+> needs, as one more step of amendment 59's restream (§`session_assign`, `adopt_session_id`, step
+> (d)). It also states, as an invariant, that a WebTransport sender belongs to the session and
+> survives a rebuild of the runtime's encode tail (accreleus/quasar#1197). No message, field or
+> ack changes shape. **Compatibility:** an agent without the capability adopts exactly as before,
+> and the control plane never claims across transports on its host.
+
 ## Transport: one persistent, node-initiated WebSocket
 The node agent **dials** the control plane and holds open a single WebSocket; all agent-API
 traffic flows over it, in both directions. JSON, one message object per WS frame, discriminated
@@ -651,6 +662,17 @@ false means unsupported. A control plane that implements the amendment echoes
 and `session_state.end_reason`, and the control plane sends `swap_id`, only on a connection where
 both sides said so. Like every capability it is bound to the connection epoch and every reconnect
 replaces it.
+
+**Adopt-across-transports capability.** *(Amendment 106, accreleus/quasar#1214.)* An agent that
+does step (d) of an adoption (§`session_assign`, `adopt_session_id`, "An agent that advertised
+`adopt_restream_transport_v1`") includes `"adopt_restream_transport_v1": true` in `register`.
+Absent or false means unsupported. It means nothing without `adopt_restream_v1`, and the control
+plane reads it only beside it. Like that capability it is bound to the connection epoch and every
+reconnect replaces it. The control plane relaxes the transport part of claim check 4, parks a
+WebTransport play on exit and warms a parked session for a user whose launches plan WebTransport
+only on a host whose current connection advertised it (`control-api.md` §Warm Steam). It sends
+nothing new: the play session's `transport` and first token already ride `session_assign`
+(amendment 54).
 
 ### `capacity` — full capacity report
 Sent immediately after `registered`, and again whenever hardware/topology changes. Replaces
@@ -2351,6 +2373,94 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >
 >     An agent that did not advertise the capability compares as the bullet above says, and does
 >     none of (a)–(c).
+>   - *(Amendment 106, accreleus/quasar#1214.)* **An agent that advertised
+>     `adopt_restream_transport_v1`** (and so `adopt_restream_v1`) also adopts when the adopting
+>     session's `transport` (omitted ⇒ `"webrtc"`) differs from the assigned `transport` of the
+>     session whose runtime it adopts (the one `adopt_session_id` names; a parked session's is always
+>     `"webrtc"`), and moves the runtime to it, after (a)–(c) and still before step 1 below and the
+>     re-label. A client fallback leaves a session's assigned transport unchanged: a
+>     `"webtransport"` play whose client fell back to WebRTC still counts as `"webtransport"`.
+>     (d) **to `"webtransport"`**, when the agent serves WebTransport for this session (its
+>        listener is up and it holds the token hash this `session_assign` carried): it attaches a
+>        WebTransport sender to the runtime's encoded video and its Opus audio, beside the WebRTC
+>        tail, which stays as the client's fallback (amendment 54). **To `"webrtc"`**: it releases
+>        any WebTransport sender the runtime still carries; that runtime's last client already
+>        ended with its session. Neither direction touches the encoder or the compositor: both
+>        transports carry the session's one encoded stream (`transport-webtransport.md`
+>        §Relationship to the invariants). When (c) also runs, the tail it builds is already the
+>        adopting session's transport's, and (d) is that part of (c).
+>
+>     A `"webtransport"` assign that the agent cannot serve now is not a failure: the adoption goes
+>     on with no WebTransport sender, and the client falls back, exactly as for a fresh session
+>     (amendment 54, "an agent that cannot serve it now … answers `ack{ok:true}`").
+>
+>     **PyroWave.** When the assign also carries `pyrowave` with `wanted: true`, (d) attaches the
+>     PyroWave branch too (`codec-pyrowave.md`), as at launch. What the compositor emits is fixed
+>     when it is built (above, "A codec change across encoder families"), and a PyroWave grant
+>     changes it on the Vulkan path (BT.709 conversion for PyroWave's zero-copy input). So **a
+>     PyroWave adoption is done warm only when the runtime's compositor was built as a launch with
+>     a PyroWave grant on the same effective encoder would build it** (in practice: a runtime a
+>     PyroWave play left behind). Otherwise the agent takes the failure branch without trying (d),
+>     step `transport`. A grant with `wanted: false` needs no branch: the runtime is adopted and the
+>     grant kept, as at launch. A WebRTC adoption releases any PyroWave branch with the sender.
+>     Such a runtime keeps its PyroWave frame source through every rebuild of its encode tail, so a
+>     later PyroWave adoption of it finds one. PyroWave encodes the compositor's frames ahead of
+>     any restream's scaling or frame-rate change. So for adopted PyroWave, `hello_ack.video` gives
+>     the compositor feed's width, height and fps, not the restreamed stream's. The `PWV1Header`
+>     carries that same frame rate, and every SOF carries the matching dimensions
+>     (`codec-pyrowave.md` §`hello_ack`). The per-frame budget divides by that feed fps, not by the
+>     play's launch fps (`codec-pyrowave.md` §Rate, "Clamp"). The control plane still computes the
+>     target from the play's launch plan. An agent that has no frame source, or cannot state its
+>     size, takes the failure branch, step `transport`.
+>
+>     **The sender belongs to the session, not to the runtime** (accreleus/quasar#1197). The agent
+>     registers a WebTransport sender under the id the client presents in `hello`: on an adopted
+>     runtime the play `session_id`, never the id the runtime was built under. The session's
+>     accepted token hashes are held under that id from its `session_assign`, whether the agent
+>     adopts or builds fresh. The agent keeps the session's token records, with their expiry and
+>     single-use state, across the adoption and every later rebuild of the runtime's encode tail
+>     while the session holds it ((c) of this adoption, or any later encoder restart). A rebuild
+>     closes an attached WebTransport connection as a lost connection, and the client reconnects
+>     onto the new tail (`transport-webtransport.md` §Authentication and tokens, "Reconnect"). The
+>     registration ends when the session ends, as for any session, even when its runtime lives on
+>     held or parked.
+>
+>     **Timing.** Once the agent holds the assignment, an otherwise valid `hello` for `session_id`
+>     is answered `session_not_ready`, without consuming its token, while the adoption, a fresh
+>     build after a declined adoption, or a rebuild of the encode tail is pending. The client
+>     retries it within the token's TTL (`transport-webtransport.md` §Hello). The agent serves the
+>     staged sender only after the adoption has committed (the runtime is re-labelled
+>     `session_id`) and the sender is usable. A sender staged for an adoption the agent declined is
+>     never served; the client's retry reaches the fresh build. The ordinary `auth_failed` and
+>     `session_ended` rules apply throughout: an unknown, expired or consumed token is
+>     `auth_failed`, and a session that is stopping or ended is `session_ended`. Transport readiness
+>     is independent of `ready_to_reveal` (`control-api.md` §Session lifecycle fields). Step 4
+>     below is unchanged: the agent sends its fresh offers for the WebRTC tail whatever the
+>     transport, and for a `"webtransport"` session they serve a client that falls back, as on a
+>     fresh session.
+>
+>     **One deadline covers (a)–(d):** the same 5 s from `session_start`. Its expiry is logged as
+>     step `deadline`. **If (d) fails, or is not tried (PyroWave, above)**, the agent takes
+>     amendment 59's failure branch, with its teardown and fresh-build rules: the runtime is torn
+>     down as a declined runtime and the session is built fresh, on its own transport. A failure of
+>     the transport work is logged as step `transport`, also when that work is done inside (c), and
+>     is never recorded for the connection epoch: it depends on the listener and the runtime, not
+>     on the GPU and the driver. The logged error is `compositor-incompatible`, `feed-missing` or
+>     `config-unproducible` for the matching PyroWave failure, or the actual attachment error for
+>     any other transport failure.
+>
+>     **Advertising `adopt_restream_transport_v1` promises (d)** in both directions and the
+>     registration rule above. An agent never adopts a `"webtransport"` session onto a runtime it
+>     serves only over WebRTC while it could serve WebTransport: it does (d) or takes the failure
+>     branch. An agent that did not advertise the capability does not do (d). The control plane
+>     compares the same two assigned transports. It never claims across transports on a host whose
+>     current connection did not advertise the capability (`control-api.md` §Warm Steam, "Claim",
+>     check 4), nor parks a `"webtransport"` play's runtime there (`control-api.md` §Warm Steam,
+>     "Park on exit"). For an adoption across transports, in either direction, it sends
+>     `session_assign` and `session_start` only on a connection that advertised the capability,
+>     even when the claim or the park read it on an earlier one. When the dispatch connection lacks
+>     it, the session takes the existing assign or start failure path, with its cleanup
+>     (`control-api.md` §Warm Steam, "Claim").
 >   - **A play session on an adopted runtime.** On `session_start` the agent:
 >     1. sends the launch helper `launch <appid>`, the appid being the one after `-applaunch` in
 >        the play `app`'s `STEAM_STARTUP_FLAGS` (read as for a derived tile today), or
