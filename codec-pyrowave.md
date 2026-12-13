@@ -297,6 +297,10 @@ frame (`maximum_bitstream_size`), and the frame lands within it.
 - **Clamp.** Each frame's budget is `min(target, estimate) / fps`, where *estimate* is the
   available-rate estimate of `transport-webtransport.md` §Feedback (from `feedback`, and the QUIC
   connection's congestion state when the client sends none), less the agent's datagram overhead.
+  *(Amendment 106, accreleus/quasar#1214.)* On an adopted runtime, `fps` here is the compositor
+  feed's, the one `hello_ack.video.fps` states, which can be higher than the play's launch fps;
+  the target is still the launch's (`agent-api.md` §`session_assign`, `adopt_session_id`, step
+  (d), "PyroWave").
 - **The estimate is capped by QUIC** *(amendment 58)*. For PyroWave the estimate is never above
   what the session's own QUIC connection carries: the rate its congestion controller permits
   (congestion window over smoothed RTT, or the stack's delivery-rate estimate where it exposes

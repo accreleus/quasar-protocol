@@ -6753,8 +6753,9 @@ scheduling transaction locks the parked row and checks, after entitlement and be
    (`agent-api.md` §`register`): then the transport may differ, and the agent moves the warm
    runtime to it when it adopts (`agent-api.md` §`session_assign`, `adopt_session_id`, step (d)).
    The rest of check 4 is as above. *(The transport compare is the control plane's behaviour since
-   accreleus/quasar#1161; this amendment records it, and its place in the order: after the codec
-   gate, before the other stream fields.)*
+   accreleus/quasar#1161; this amendment records it, and its place in the order.)* The transport
+   comparison runs after the `mic`, maximum size, maximum `fps` and GPU codec checks, and before
+   the legacy `stream_differs` check.
 5. the launched app's reservation fits on that GPU once the parked reservation is released.
 6. *(Amendment 56, accreleus/quasar#1066)* when the launch names a game whose per-game
    compatibility-tool mapping names a GE tool, the parked session was started with that tool
@@ -6774,6 +6775,15 @@ When every check passes, the same transaction:
   (`schema.md` §Session state machine);
 - and the `session_assign` that follows carries `kind: "play"` and
   `adopt_session_id: "<parked id>"` (`agent-api.md`).
+
+*(Amendment 106, accreleus/quasar#1214.)* **The lifecycle of a claim.** The play row follows
+§Session lifecycle fields as a new launch, whatever the adoption moves: its own `revision`,
+`generation: 1`, `last_swap: null`, and a fresh reveal latch and reveal deadline. When
+`session_lifecycle_v1` is negotiated, the agent reports a fresh snapshot for the play id once it
+has adopted the runtime or built the session fresh, with `swap_id: null` and the reveal state of
+the new app, whatever swaps the runtime saw under an earlier id. The claimed parked row ends with
+`end_reason: other`, as every parked session's end does. A declined restream that goes on to a
+fresh build leaves the play session live (`agent-api.md` §`session_assign`, `adopt_session_id`).
 
 **The managed-home hold moves when the agent adopts, not at the claim.** The agent adopts at
 `session_start`, and reports under the play id only once it has adopted the runtime or that
@@ -6844,8 +6854,8 @@ logged, never served. A claim that adopts with a stream other than the parked se
 The play row holds the stream the launch resolved (`codec`, `bitrate_kbps`, `width`, `height`,
 `fps`, `h264_profile`, `mic`), as for every claim, so `GET /v1/sessions/{id}` shows the new stream
 from the `201`, and `session_metrics` reports what is encoded, which matches once the agent has
-adopted. When the agent builds fresh instead (`agent-api.md`, "If any of (a)–(c) fails"), the row
-is still right.
+adopted. When the agent builds fresh instead (`agent-api.md` §`session_assign`, `adopt_session_id`,
+failure branches for steps (a)–(d)), the row is still right.
 
 A claim whose plan grants PyroWave takes a `pyrowave_slot` on the parked session's GPU in the
 claim's scheduling transaction, the one this section describes (amendment 58's "its own
@@ -6869,7 +6879,11 @@ parks or releases the runtime:
   host is `online` and not cordoned, the ended session was still `running` when the report
   arrived (a session that was `stopping`, because the control plane asked it to stop, is never
   parked; the agent sends no `stopping` before this report, `agent-api.md` §`session_state`), and
-  its Steam parent app is enabled and visible to the user (the predicate of `GET /v1/apps`). It inserts a parked row for the Steam parent app on the same
+  its Steam parent app is enabled and visible to the user (the predicate of `GET /v1/apps`).
+  *(Amendment 106, accreleus/quasar#1214; records accreleus/quasar#1212.)* For an ended play
+  assigned `webtransport`, parking also requires `adopt_restream_transport_v1` on the host's
+  current connection; otherwise it releases the held runtime as below, because no launch could
+  adopt that park there. It inserts a parked row for the Steam parent app on the same
   host and GPU, with the ended session's stream columns (what the runtime encodes) and
   `device_id`, and `parked_until` = now plus `steam_warm_idle_minutes`. *(Amendment 59,
   accreleus/quasar#1133.)* On a host whose current connection advertised `adopt_restream_v1`,
@@ -6885,12 +6899,11 @@ parks or releases the runtime:
   assign's `app` is the Steam parent app with `-silent`, for the case where the agent builds
   fresh. If the parked row ends before the agent adopted, the ended play row still holds the
   home and its runtime is released as below.
-- *(Amendment 106, accreleus/quasar#1214; records accreleus/quasar#1212.)* **It never parks the
-  runtime of a session whose `transport` is `webtransport` on a host whose current connection did
-  not advertise `adopt_restream_transport_v1`**: it releases it (below), because no launch could
-  adopt that park there. On a host that advertised it, such a runtime parks as any other: the
-  parked row is `webrtc`, as every parked row is, and the agent releases the runtime's
-  WebTransport sender when it adopts it as parked (`agent-api.md` §`session_assign`, step (d)).
+  *(Amendment 106.)* A parked row is always `webrtc`, including one that holds a `webtransport`
+  play's runtime: the agent releases that runtime's WebTransport sender when it adopts it as
+  parked (`agent-api.md` §`session_assign`, step (d)). Both `session_assign` and `session_start`
+  of such a park go only on a connection that advertised the capability; otherwise they take the
+  start-failure handling above (§Claim).
 - **Otherwise it releases it**, with `session_stop{reason:"user_requested"}` for the ended id. A
   `runtime_held` report is not RH05 terminal proof (`agent-api.md` §`session_state`): on a
   connection that advertised `terminal_home_cleanup_v1`, the ended row keeps its managed-home
