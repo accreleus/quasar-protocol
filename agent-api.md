@@ -3279,7 +3279,22 @@ A `signaling` envelope wraps the signaling message (`offer`/`answer`/`ice`/`rest
 { "type": "signaling", "session_id": "<uuid>", "msg": { "type": "ice", "candidate": { "candidate": "...", "sdpMid": "0", "sdpMLineIndex": 0 } } }
 ```
 The inner `msg` is exactly what `signaling.md` defines — the relay adds only the `session_id`
-routing tag. Input events and clock-sync (`input.md`) ride the WebRTC DataChannel directly
+routing tag, and on an `answer` and a `transport_failed` the `attachment_id` below.
+
+*(Amendment 111, third erratum, accreleus/quasar#1781, signed off 2026-12-13 under the
+owner's delegation.)* The control plane mints a fresh opaque `attachment_id` for each client
+signaling WebSocket and adds it to the envelope of every `answer` it relays from that socket.
+The node records it with the answer it applies and puts the same value on the envelope of a
+`transport_failed` it sends (`signaling.md`, amendment 111). The control plane delivers that
+report only on the socket the id names while it is the session's current signaling socket,
+and drops one with no id or another id. The id never reaches the client, is not a secret and
+grants nothing. A node that does not know the field ignores it.
+```json
+// control -> node
+{ "type": "signaling", "session_id": "<uuid>", "attachment_id": "<opaque>", "msg": { "type": "answer", "pc": "video", "sdp": "..." } }
+// node -> control
+{ "type": "signaling", "session_id": "<uuid>", "attachment_id": "<opaque>", "msg": { "type": "transport_failed", "pc": "video", "reason": "ice_failed" } }
+``` Input events and clock-sync (`input.md`) ride the WebRTC DataChannel directly
 peer-to-peer (browser ↔ node `webrtcbin`); they do **not** traverse this relay.
 
 When a replacement signaling WebSocket attaches to an already-running session, the node emits

@@ -561,14 +561,15 @@ Two bounded recovery paths are defined:
 
 > **Amendment 111 — the host reports a failed media transport; `restart_ice` offers are
 > bounded and answers name their offer (accreleus/quasar#1781, accreleus/quasar-protocol#93),
-> signed off by the owner 2026-12-13. Additive: one host → client message and one optional field. No close code, API route or
-> `agent-api.md` change. Erratum (accreleus/quasar#1781), signed off 2026-12-13 under the owner's delegation: which peer these
+> signed off by the owner 2026-12-13. Additive: one host → client message and one optional field. No close code or API
+> route; the third erratum adds one optional field to the `agent-api.md` relay envelope. Erratum (accreleus/quasar#1781), signed off 2026-12-13 under the owner's delegation: which peer these
 > rules cover when the session's transport is WebTransport. Second erratum
 > (accreleus/quasar#1781), signed off 2026-12-13 under the owner's delegation: the host sends `transport_failed` only to a peer
 > that declared it. Third erratum (accreleus/quasar#1781), signed off 2026-12-13 under the
-> owner's delegation: on a new signaling socket the host withholds the report until it
-> applies an answer from that socket, and a client ignores a report before DTLS establishes
-> on its current peer connection.**
+> owner's delegation: the control plane stamps each relayed answer with an `attachment_id`
+> naming its signaling socket; the host sends a report only carrying the id of an answer it
+> applied, and the control plane delivers it only to that socket while it is current; a
+> client ignores a report before DTLS establishes on its current peer connection.**
 > - **Why.** Amendment 110 has the client judge the host's ICE from its own side, because the
 >   client cannot see it. A browser can stay `connected` through an outage that fails the
 >   host's ICE, so the client finds out only from its own silence bound and its spent
@@ -585,31 +586,56 @@ Two bounded recovery paths are defined:
 >   `pc` follows §`pc` field (absent means `"video"`). `reason` is `ice_failed`. A client
 >   reads an unknown `reason` as `ice_failed`, and adding a value needs an amendment. The host
 >   sends it when the ICE agent of that `pc`'s transport reaches `failed` (consent expiry,
->   about 29 s without connectivity). It sends it once per transport, on the session's
->   signaling socket if one is attached and the rule below lets it. If none is attached, the
->   message is lost, and the next rule covers that case.
+>   about 29 s without connectivity), and when it applies an answer for a transport that has
+>   already failed, under the rule below. If no signaling socket can take it, the message is
+>   lost, and the next rule covers that case.
 >   *(Third erratum, accreleus/quasar#1781, signed off 2026-12-13 under the owner's
->   delegation. This read: "The host also sends it in reply to every `restart_ice` for a `pc`
+>   delegation. This read: "It sends it once per transport, on the session's signaling socket
+>   if one is attached. […] The host also sends it in reply to every `restart_ice` for a `pc`
 >   whose transport has failed, immediately before the `offer` that request gets as today."
->   On a new socket the host cannot tell a reattaching peer from a new peer, or from another
->   client taking over, before it has an answer from that socket. The reply could therefore
->   reach a rebuilt peer, which rebuilt again and dropped the offer it needed, or a client
->   that never declared `accepts`.)* **On a newly attached signaling socket the host
->   withholds `transport_failed` for a `pc` until it applies an answer for that `pc` received
->   on that socket.** If the transport is already failed when it applies that answer, it
->   sends the report then, subject to that peer's `accepts`. A `restart_ice` gets its offer as
->   today, with no report before it. A new peer's answer replaces the transport (amendment
->   27), so the answer the host then applies is on a healthy transport and no report
->   follows. A peer that kept its peer connection and reattached signaling answers the offer
+>   The host cannot see signaling sockets, so it cannot tell a reattaching peer from a new
+>   peer, or from another client taking over. The report could therefore reach a rebuilt
+>   peer, which rebuilt again and dropped the offer it needed, or a client that never declared
+>   `accepts`.)* **The report is bound to the signaling socket whose answer the host applied,
+>   through an `attachment_id`.**
+>   - The control plane mints a fresh opaque `attachment_id` for each client signaling
+>     WebSocket and adds it to the relay envelope of every `answer` it relays from that
+>     socket (`agent-api.md` §Signaling relay). It never sends the id to the client. The id
+>     is not a secret and grants nothing: it only routes, and no party may treat it as a
+>     credential. It is logged, if at all, with no user identifier beyond the session id.
+>   - When the host applies an answer for a `pc` that carries an `attachment_id`, it records
+>     the id for that `pc`'s current transport, replacing any earlier one. The answer that
+>     amendment 27 does not apply (a new peer's first answer) records nothing.
+>   - If that transport's ICE is `failed` when the host applies the answer, or reaches
+>     `failed` later, the host sends one `transport_failed` carrying the recorded id, subject
+>     to that peer's `accepts`. It sends at most one report per failed transport per recorded
+>     id; a report sent with an earlier id does not count against that limit. A `restart_ice`
+>     gets its offer as today, with no report before it.
+>   - The control plane delivers a `transport_failed` only on the socket the id names, and
+>     only while that socket is the session's current signaling socket. It drops a report
+>     with no id, or with an id that is not the current socket's.
+>
+>   So a new peer gets no report for the transport it is replacing: its first answer is not
+>   applied, and the answer the host then applies is on the new, healthy transport. A client
+>   that takes over on a new socket gets nothing addressed to the old one. A peer that kept
+>   its peer connection and reattached signaling answers the offer its `restart_ice` produced
 >   from the failed transport, and the report follows that applied answer.
 >
->   One consequence. A peer whose signaling socket was replaced mid-session, and that has not
->   negotiated on the new socket, gets no unsolicited report when the host's ICE later fails.
->   It learns on its first applied answer on that socket, which its own amendment 110
->   `restart_ice` produces. In that case the recovery time is bounded by the client's own
->   silence detection and restart spacing rather than by the host's ICE failure, and is never
->   worse than amendment 110 alone. Closing it would need the host to guess which peer a
->   socket belongs to. The host changes nothing else when its ICE fails. It does not tear down or replace the
+>   **Mixed versions fail closed.** A host that has recorded no `attachment_id` for a
+>   transport (an older control plane stamps none) sends no `transport_failed` for it. The
+>   control plane drops a report without an id. A host written before the third erratum
+>   ignores the field and sends no report that the control plane will deliver. Only a host
+>   and control plane that both implement the third erratum produce a report; every other
+>   combination behaves as amendment 110 alone.
+>
+>   One consequence. A peer whose signaling socket was replaced mid-session and has not
+>   negotiated on it gets no unsolicited report when the host's ICE later fails. If it stays
+>   on the in-place recovery path, it learns of the failure when the host first applies its
+>   answer on that socket. If amendment 110 calls for a rebuild first, the client proceeds
+>   without waiting for a report. With the same restart schedule, withholding the report
+>   leaves failure detection no worse than under amendment 110 alone; amendment 111's restart
+>   and idle bounds still apply. An earlier report would require the host to guess which peer
+>   is on the socket. The host changes nothing else when its ICE fails. It does not tear down or replace the
 >   transport by itself (amendment 110, "Why `restart_ice` cannot recover it"), and the
 >   session stays `running`.
 > - **`accepts` (client → host)** *(second erratum, accreleus/quasar#1781, signed off 2026-12-13 under the owner's delegation)*.
@@ -623,7 +649,7 @@ Two bounded recovery paths are defined:
 >   answer records `accepts`: an answer the host drops (one with a superseded `offer_seq`, or a
 >   duplicate once the transport is back in `stable`) records nothing. It sends
 >   `transport_failed` for a `pc` only when that `pc`'s current peer declared it: both when the
->   ICE fails and when it applies an answer on a socket (third erratum, above). The declaration belongs to the peer, not to the
+>   ICE fails and when it applies an answer for a failed transport (third erratum, above). The declaration belongs to the peer, not to the
 >   signaling socket, so a replacement socket for the same peer keeps it. An applied answer from
 >   the same peer without `accepts` leaves the record as it is. A new peer (amendment 27) starts
 >   with none, so a rebuilt peer declares again with its new answer. A client SHOULD send the
@@ -645,9 +671,9 @@ Two bounded recovery paths are defined:
 >   seconds), since a rebuild interrupts video for about a second. An `offer` that arrives for
 >   a `pc` the client is replacing is not answered.
 > - **A failure report during a replacement** *(third erratum, signed off 2026-12-13 under the
->   owner's delegation)*. Until the client has seen DTLS establish on its current peer
->   connection for that `pc`, it MUST NOT use a `transport_failed` received on its current
->   signaling socket to start another rebuild. It goes on with the pending attach: it answers
+>   owner's delegation)*. The client ignores anything that arrives on a signaling socket it
+>   has replaced. Until the client has seen DTLS establish on its current peer connection for
+>   that `pc`, it MUST NOT use `transport_failed` to start another rebuild. It goes on with the pending attach: it answers
 >   offers under amendment 27, and may repeat `restart_ice` under the bound below. Sending an
 >   answer does not end this rule, because the host may not have applied it (amendment 27
 >   replaces the transport on a new peer's first answer without applying that answer; a lost
@@ -690,8 +716,10 @@ Two bounded recovery paths are defined:
 >   toward amendment 27's bounds, and does not treat it as a new peer. An answer without the
 >   field is handled exactly as before: it is applied to whatever offer the transport holds,
 >   and dropped as a duplicate once the transport is back in `stable`.
-> - **The control plane** relays `transport_failed` and `offer_seq` as it relays any other
->   frame and does not interpret them. An `offer` still opens a negotiation in its per-socket
+> - **The control plane** relays `offer_seq` as it relays any other frame and does not
+>   interpret it. It delivers `transport_failed` only under the `attachment_id` rule above
+>   *(third erratum: this read "relays `transport_failed` and `offer_seq` as it relays any
+>   other frame and does not interpret them")*, and MAY count dropped reports as a metric. An `offer` still opens a negotiation in its per-socket
 >   record, and an `answer` still closes it. `transport_failed` neither opens nor closes one.
 >   It relays `accepts` the same way *(second erratum)*.
 >   It MAY log or count a `transport_failed` as session health. Surfacing it in the API or the
@@ -712,7 +740,10 @@ Two bounded recovery paths are defined:
 >   later, through its own silence bound or a spent back-off. The idle-window start is the one behaviour such a client sees: a
 >   client that never rebuilds loses a session whose video transport has failed after the
 >   idle window, where it used to keep a frozen session `running` indefinitely.
-> - **A host written before this amendment** never sends `transport_failed` or `offer_seq`.
+> - **A control plane written before the third erratum** stamps no `attachment_id`, so the
+>   host sends no `transport_failed` through it; the client recovers as amendment 110 says.
+> - **A host written before this amendment** never sends `transport_failed` or `offer_seq`,
+>   and ignores an `attachment_id` on the envelope.
 >   The client judges the host's ICE as amendment 110 says, and sends answers without
 >   `offer_seq` because the offer had none. If a client sends `offer_seq` or `accepts` anyway,
 >   the host ignores the unknown field and applies the answer as today.
