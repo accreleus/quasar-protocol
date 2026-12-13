@@ -561,27 +561,33 @@ Two bounded recovery paths are defined:
 > `accepts` declaration, `offer_seq` and a bound on an unanswered
 > restart offer; a third erratum (a relay `attachment_id`) was drafted and not merged. Those
 > are withdrawn: no host or client implementing them has shipped. They
-> are the subject of a later amendment (accreleus/quasar-protocol#93 is open again for the
-> restart-offer items). No message, field, close code, API route or `agent-api.md` change
+> are the subject of a later amendment (see accreleus/quasar-protocol#93 for the restart-offer
+> items). No message, field, close code, API route or `agent-api.md` change
 > remains.**
 > - **Why.** A browser can stay `connected` through an outage that fails the host's ICE, and
 >   amendment 110 recovers from the client side only. A session whose video transport has
 >   failed and whose client never rebuilds stayed `running`, frozen, indefinitely.
 > - **What the host does.** The host records when a current WebRTC media transport enters ICE
->   `failed` (consent expiry, about 29 s without connectivity). If the failed transport is the
->   video transport, the host starts the existing peer-loss idle window (§PeerConnection
->   loss, 120 s by default), unless that window is already running. A signaling attach or an
->   applied answer alone does not end or renew the window. The host continues to serve
->   replacement peers under amendment 27. Recovery of the video media path, or an accepted
->   WebTransport media takeover, ends the window. If the window expires first, the host uses
->   the existing peer-loss teardown, with its existing `end_reason` and `state_detail`.
->   Amendment 92 still governs an observed end of the input DataChannel association. The host
->   does not tear down or replace the transport by itself (amendment 110, "Why `restart_ice`
->   cannot recover it"), and the session stays `running` until the window expires.
-> - **WebTransport sessions.** ICE failure on an unused WebRTC tail does not start the window;
->   while WebTransport carries the media, amendment 54 governs its loss. A client that has
->   fallen back to WebRTC (`transport-webtransport.md` §Falling back to WebRTC) is covered
->   once its WebRTC peer carries the media, under the same session id.
+>   `failed` (consent expiry, about 29 s without connectivity). If this is the video
+>   transport selected for the session's media, the host starts the existing peer-loss idle
+>   window (§PeerConnection loss, 120 s by default) or keeps its existing deadline. The
+>   deadline survives signaling attaches, offers, answers and transport replacements under
+>   amendment 27. The host clears it when the current video transport has established ICE
+>   and DTLS and the host is routing the negotiated video stream to it, or when an accepted
+>   WebTransport client takes ownership of the media. This can be determined without waiting
+>   for a new video frame or user input. Events from retired transports leave the deadline
+>   intact. On expiry the host uses the existing peer-loss idle teardown with its existing
+>   `end_reason` and `state_detail`. An observed end of the current `"input"` DataChannel
+>   association follows amendment 92, including its stop-in-flight check and peer-rejoin
+>   grace. A rejoin preserves any original idle deadline until video recovery. The host does
+>   not tear down or replace the transport by itself (amendment 110, "Why `restart_ice`
+>   cannot recover it").
+> - **WebTransport sessions.** Amendment 54 governs loss while WebTransport owns the media.
+>   ICE failure on an unused WebRTC tail leaves the idle window intact. After fallback, the
+>   WebRTC rule applies when the host accepts the WebRTC video peer as the session's media
+>   owner, including during connection setup, under the same session id. An idle deadline
+>   already running survives that handoff. See `transport-webtransport.md` §Falling back to
+>   WebRTC.
 > - **Clients.** No client change. A client recovers as amendment 110 says. The one
 >   behaviour a client sees: a client that never rebuilds loses a session whose video
 >   transport has failed after the idle window, where it used to keep a frozen session
