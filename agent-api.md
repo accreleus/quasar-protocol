@@ -3295,7 +3295,7 @@ socket, and dropping one never fails the session. When its connection to the con
 ends, the node drops every id recorded with it, together with any report not yet written to it.
 The id never reaches the client, is not a secret and grants nothing. A node or control plane
 that does not know the field ignores it. The rows are in `signaling-transport-failed.md` (§2.1
-H1–H14, §2.2 R1–R13).
+H1–H14, §2.2 R1, R1b and R2–R13).
 ```json
 // control -> node
 { "type": "signaling", "session_id": "<uuid>", "attachment_id": "<opaque>", "msg": { "type": "answer", "pc": "video", "sdp": "..." } }

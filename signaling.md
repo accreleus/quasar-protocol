@@ -600,14 +600,21 @@ Two bounded recovery paths are defined:
 >     peer connection. It then rebuilds once, within one recovery deadline that runs across
 >     attempts and ends on media on the current video peer connection (or when the deadline passes,
 >     the session ends at the host, or the client is taken over).
->   - A failed video transport of the selected owner — or loss of video-delivery evidence
->     (advancing RTCP receiver reports for sent video within a bounded window of
->     `max(floor, 2 × max(last observed RR interval, configured RTCP interval))`, host-documented
->     `floor`) while the host is sending video on that transport and ICE reads `connected` — starts
->     the session's peer-loss idle window, unless that window is disabled; only restored
->     video-delivery evidence on the current transport (never ICE, DTLS or connection state alone), a
->     WebTransport takeover, or an adoption clears it. An audio-only failure starts none, and a host
->     sending no video expects no delivery evidence.
+>   - A failed video transport of the selected owner — or, on a class (a) transport (at least one
+>     RTCP receiver report for the sent video seen since it became current), loss of video-delivery
+>     evidence for longer than the detection window
+>     `max(floor, 2 × max(last observed RR interval, RTCP interval))` (host-documented `floor`;
+>     informative: 30 s in the current agent) while the host is sending video on that transport and
+>     ICE reads `connected` — starts the session's peer-loss idle window at detection (`now + idle
+>     window`, on whichever branch detects first; a later indication does not move a running
+>     deadline), unless that window is disabled. Only a routed current video transport of the
+>     selected owner (class (a): advancing receiver reports within the detection window, never ICE,
+>     DTLS or connection state alone; class (b), no receiver report ever seen: ICE and DTLS
+>     connected, video kept, host sending — permanently moved to (a) on its first report, never
+>     reaped for lack of receiver reports, and until then not clearing a deadline an (a) transport
+>     started unless it is the selected owner's current transport), a WebTransport takeover, or an
+>     adoption clears it. An audio-only failure starts none, and a host sending no video expects no
+>     delivery evidence.
 >   - The restart gate and the control plane's drop of a redundant `restart_ice` are stated as
 >     one rule with one owner, the host.
 >   - Amendment 110's client rule is refined in two places: C15's browser trigger (`connectionState`
