@@ -3283,15 +3283,19 @@ routing tag, and on some frames the `attachment_id` below.
 
 *(Amendment 111, accreleus/quasar#1781; consolidated text DRAFT, not signed: signed off `<DATE>`
 by `<SIGNER>`.)* The control plane mints an opaque `attachment_id` for each client signaling
-WebSocket it accepts. It puts that id on the envelope of every `answer` it relays from that
-socket. The node records the id with an answer it applies. A `transport_failed` the node sends
-carries the id of the attachment it is for. The control plane delivers a frame that carries an
-`attachment_id` only to the socket the id names, and only while that socket is the session's
-current one. It never buffers such a frame, and it drops a `transport_failed` without one. When
-its connection to the control plane ends, the node drops every recorded id, together with any
-report not yet written to that connection. The id never reaches the client, is not a secret and
-grants nothing. A node or control plane that does not know the field ignores it. The rows are in
-`signaling-transport-failed.md` (§2.1 H1–H11, §2.2 R1–R12).
+WebSocket it accepts. It never reuses one within a session; it need not be unguessable or unique
+across sessions. It puts that id on the envelope of every `answer` it relays from that socket.
+The node records the id, with the control-plane connection that carried it, only once it has
+applied the answer successfully on a live connection. A `transport_failed` the node sends
+carries the id of the attachment it is for, on that connection. The control plane drops a
+`transport_failed` without a valid id before anything else. It delivers a frame that carries an
+`attachment_id` only to the socket the id names, checked at the moment of the write: that socket
+must still be the session's current one. It never buffers such a frame or moves it to another
+socket, and dropping one never fails the session. When its connection to the control plane
+ends, the node drops every id recorded with it, together with any report not yet written to it.
+The id never reaches the client, is not a secret and grants nothing. A node or control plane
+that does not know the field ignores it. The rows are in `signaling-transport-failed.md` (§2.1
+H1–H14, §2.2 R1–R13).
 ```json
 // control -> node
 { "type": "signaling", "session_id": "<uuid>", "attachment_id": "<opaque>", "msg": { "type": "answer", "pc": "video", "sdp": "..." } }

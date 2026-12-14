@@ -50,8 +50,15 @@ Either direction (optional, diagnostics):
 *(Amendment 42: a host `error` may also carry `code` and `pc`; §Why a takeover gets no media.)*
 
 *(Amendment 111: the host may also send `transport_failed`, an `offer` may carry `offer_seq`,
-and an `answer` may echo it and carry `accepts`. A new host → client type goes only to an
-attachment that declared it. The rules are in `signaling-transport-failed.md`.)*
+and an `answer` may echo it and carry `accepts`. The rules are in
+`signaling-transport-failed.md`.)*
+
+**New host → client types (amendment 111).** A host sends a host → client message type added
+from amendment 111 on only to the current attachment whose applied answer listed that type in
+`accepts`, because deployed clients end the session on a type they do not know. Each amendment
+that adds such a type names it as its `accepts` value, and follows the attachment delivery rules
+in `signaling-transport-failed.md` (rows H1–H5 and R2–R6). A client lists only the types it
+handles; a host ignores an `accepts` value it does not know.
 
 ### `pc` field — separate audio/video PeerConnections (amendment, #304)
 
@@ -568,8 +575,9 @@ Two bounded recovery paths are defined:
 >   control plane and host only (`agent-api.md` §Signaling relay). No close code or API route.
 > - **Invariants.** A client that never sent `accepts` on its current attachment never receives
 >   `transport_failed`, in any version mix. No sequence makes a client rebuild more than once per
->   host transport failure. Losing any single message leaves the client no worse than amendment
->   110. The host needs no knowledge of browser sockets beyond the attachment id it was handed.
+>   host transport failure; the failures of one generation's transports count as one. Losing any
+>   single message leaves the client no worse than amendment 110. The host needs no knowledge of
+>   browser sockets beyond the attachment id it was handed.
 > - **In short.**
 >   - The host reports a failed transport once, and only to the attachment whose declaring
 >     answer it last applied to that transport, after that transport's DTLS was established.
@@ -577,8 +585,9 @@ Two bounded recovery paths are defined:
 >     buffers it.
 >   - A client acts on it only on its current socket, once DTLS was established on its current
 >     peer connection. It then rebuilds once, within one recovery deadline that runs across
->     attempts.
->   - A failed video transport starts the session's peer-loss idle window.
+>     attempts and ends only on media on the current video peer connection.
+>   - A failed video transport of the selected owner starts the session's peer-loss idle window,
+>     unless that window is disabled. An audio-only failure starts none.
 >   - The restart gate and the control plane's drop of a redundant `restart_ice` are stated as
 >     one rule with one owner, the host.
 >   - The state tables in that file are normative.

@@ -6,7 +6,7 @@ accreleus/quasar#1781, accreleus/quasar-protocol#93.
 This file is part of `signaling.md` (amendment 111) and of `agent-api.md` §Signaling relay. It
 replaces amendment 111 as signed on 2026-12-13, its three errata and the restart-offer bound;
 §7 lists exactly what. Order: invariants (§1), state tables (§2), prose derived from them (§3),
-shapes (§4), paths through the tables (§5, §6), history (§7). **The tables are normative.** The
+shapes (§4), traces through the tables (§5, §6), history (§7). **The tables are normative.** The
 prose restates them; where the two differ, the tables govern and the prose is corrected.
 
 It adds a host → client `transport_failed`, an `accepts` list and an `offer_seq` echo on
@@ -16,28 +16,52 @@ plane and host. No close code or API route changes.
 ## 0. Terms
 
 - **Attachment.** One client signaling WebSocket that the control plane accepted for a session.
-  **`attachment_id`**: an opaque string the control plane mints for each attachment. It never
-  reaches a client. It is not a secret and grants nothing.
-- **Transport `T`.** The host's WebRTC transport (one `webrtcbin`) for one `pc`. Amendment 27
-  replaces it. The *current* transport is the one serving that `pc` now.
-- **Applied answer.** An answer the host hands to `T` as its remote description under the existing
-  rules. These are **not applied**:
+  **`attachment_id`**: an opaque string the control plane mints for each attachment.
+  - It is never reused within a session: no two attachments of one session carry the same id.
+  - It need not be unguessable, or unique across sessions.
+  - It never reaches a client, is not a secret and grants nothing.
+- **Control-plane connection.** The host's connection to the control plane (`agent-api.md`). Every
+  new connection is a different one, even to the same control plane.
+- **Transport `T`.** The host's WebRTC transport (one `webrtcbin`) for one `pc`.
+  - *Current*: the one serving that `pc` now.
+  - *Retired*: one the host stopped using, for any reason: an amendment 27 replacement, a
+    restream, or an adoption.
+- **Applied answer.** An answer whose remote-description apply completed successfully on the
+  transport that is current at completion, while the control-plane connection that carried it is
+  still up. Submitting an answer is not applying it. These are **not applied**:
   - a new peer's answer that makes amendment 27 replace `T`;
   - a late answer that makes `T` offer again (amendment 27);
   - an answer from a displaced peer;
   - a duplicate, once `T` is back in `stable`;
-  - an answer naming a superseded `offer_seq` (row O2);
+  - an answer naming an `offer_seq` that is not answerable (row O3);
   - an answer refused under amendment 27's bound;
-  - an answer that fails to parse or apply.
-- **Binding of `T`.** The `attachment_id` of the last answer applied to `T`, kept only if that
-  answer's `accepts` lists `transport_failed`.
-- **DTLS established.** On `T` (host) or on a peer connection `P` (client): its DTLS handshake has
-  completed at least once. It stays true for the life of that `T` or `P`.
-- **Media owner.** `T` is the media owner when it is current and no WebTransport client holds the
-  session (amendment 54).
-- **Episode (client).** Runs from the first sign of media loss until media is received again on a
-  current peer connection whose DTLS is established. "Media" is as amendment 110 defines it: RTP,
-  or replies on the input channel.
+  - an apply that fails;
+  - a completion that arrives after its transport was retired or its connection ended.
+- **Binding of `T`.** The `attachment_id` and the control-plane connection of the last answer
+  applied to `T`. It is kept only if that answer's `accepts` lists `transport_failed`.
+- **DTLS established.**
+  - On `T` (host): its DTLS handshake has completed. A report needs that to have happened before
+    `T`'s ICE failed. When the host observes the two out of order, it uses the order in which
+    they happened.
+  - On a peer connection `P` (client): its DTLS handshake has completed at least once.
+- **Selected owner (host).** The WebRTC peer the session's media goes to.
+  - The host selects it when it applies the first answer on a video transport and that answer
+    does not refuse the video m-line (port 0 or `a=inactive`). After an adoption, the adopting
+    viewer's first such answer selects it.
+  - A WebTransport client taking the media clears the selection, and so does an adoption.
+  - Closing WebTransport selects nothing. A WebRTC tail stays unowned until an answer selects it.
+  - The owner's transports are its current video transport and its current audio transport.
+- **Retired (client).** A peer connection or socket the client stopped using because it chose a
+  rebuild, or a socket replaced by a re-attach. Retiring is not closing (C7).
+- **Episode (client).** A recovery of the video peer connection, bounded by `E`.
+  - *Starts* at the first of: a sign of media loss on the current video peer connection
+    (amendment 110), an actionable report (C7, C8), or a rebuild chosen for any reason.
+  - *Ends* when media arrives on the current video peer connection with its DTLS established
+    and no audio wait set (C13). Once a rebuild is chosen, or an audio report has set the wait,
+    only a peer connection of the rebuild can end it: choosing the rebuild retires the old ones
+    (C7, C11) and the rebuild's become current at C17.
+  - "Media" is as amendment 110 defines it: RTP, or replies on the input channel. Both ride the
+    video peer connection. Media on the audio peer connection neither starts nor ends an episode.
 - **Old, new.** A control plane, host or client released before or after this amendment. No
   released version sends, stamps or declares anything this amendment adds.
 
@@ -48,122 +72,165 @@ Each invariant is a property of the tables in §2. Each names the test that chec
 - **I1.** A client that never sent `accepts` on its current attachment never receives
   `transport_failed`. This holds in every version mix: control plane, host and client each old or
   new, including a live downgrade.
-  *Test:* for every row of §5 and §6, a client that sent no `accepts` on its current socket
-  receives no frame of a type it did not declare.
-- **I2.** No sequence makes a client rebuild more than once per host transport failure.
-  *Test:* fail one transport. Interleave late answers, `restart_ice`, socket replacements and
-  lost messages in every order. The client starts at most one rebuild for that failure.
+  - *Test:* for every row of §5 and §6, a client that sent no `accepts` on its current socket
+    receives no frame of a type it did not declare.
+- **I2.** No sequence makes a client rebuild more than once per host transport failure. The
+  failures of one generation's transports (its video and its audio transport) count as one
+  failure, because one rebuild replaces them all.
+  - *Test:* fail a generation's video transport, its audio transport, or both. Interleave late
+    answers, `restart_ice`, socket replacements, the audio wait, amendment 110's own detection and
+    lost messages, in every order. The client starts at most one rebuild. Then fail the rebuild's
+    own transport: the client starts at most one more.
 - **I3.** Losing any single message leaves the client no worse than amendment 110.
-  *Test:* drop each message of each path in §5 in turn. The client still recovers through
-  amendment 110's own detection, and no later than without this amendment.
+  - *Test:* drop each message of each trace in §5 and §6 in turn. The client still recovers
+    through amendment 110's own detection, every branch of it (C15), and no later than without
+    this amendment.
+  - *Reference row:* the lab's video-only 4-tuple drop (the video peer connection's path dropped
+    for 30 s, audio untouched; the amendment 110 measurement). It must pass three ways:
+    - a declaring browser starts its rebuild within 5 s of the host's ICE failure, and video
+      returns;
+    - with the report dropped, the browser rebuilds through C15 no later than amendment 110's
+      measured 45 s;
+    - audio media during the drop neither ends the episode nor resets its attempts.
 - **I4.** The host never needs knowledge of browser sockets beyond the attachment id it was
   handed.
-  *Test:* the host's state (§2.1) holds no socket identity except `attachment_id` values copied
-  from envelopes, and no host row reads relay state.
+  - *Test:* the host's state (§2.1) holds no socket identity except `attachment_id` values copied
+    from envelopes, and no host row reads relay state.
 
 ## 2. State tables
 
 Columns: **state**, **event**, **sent**, **recorded**, **dropped**. Rows are numbered; §3, §5 and
 §6 cite them. "—" means nothing.
 
-### 2.1 Host, per `pc` transport `T`
+### 2.1 Host
 
-Per transport: `bind` (an `attachment_id`, or none), `told` (the `attachment_id` the last report
-went to, or none), `failed`, `dtls`. Per `pc`: the restart gate (rows G) and `seq` (rows O). Per
-session: the idle deadline (rows D).
+Per transport `T`:
+- `bind`: an `attachment_id` with its control-plane connection, or none;
+- `told`: the set of `attachment_id` values a report for `T` went to;
+- `failed` and `dtls`.
+
+Per `pc`: the restart gate (rows G), and `seq` and `ans` (rows O). Per session: the selected owner
+(H13, H14) and the idle deadline (rows D).
 
 **Eligibility and the report**
 
 | # | State | Event | Sent | Recorded | Dropped |
 |---|---|---|---|---|---|
-| H1 | any | An answer is applied to `T`. Its envelope carries `attachment_id` `A`, and its `accepts` lists `transport_failed`. | A report, if H5 now holds. | `bind := A`. | — |
-| H2 | any | An answer is applied to `T` without both of those. | — | `bind := none`. | The previous binding. |
-| H3 | any | An answer is not applied. | What the existing rules send: a re-offer, amendment 27's further offer, `takeover_rate_limited`, or nothing. | Nothing in `bind` or `told`. | The answer's `accepts` and `attachment_id`. |
-| H4 | `failed` false | `T`'s ICE reaches `failed`. | A report, if H5 now holds. | `failed := true`. | — |
-| H5 | `T` is current and the media owner; `failed`; `dtls`; `bind = A`; `told` ≠ `A` | Condition, checked after H1 and H4. | `transport_failed` for this `pc`, in an envelope carrying `A`, on the control-plane connection that carried the binding answer. | `told := A`. | — |
-| H6 | `dtls` false | `T`'s DTLS completes. | — | `dtls := true`. | — |
+| H1 | any | An answer is applied to `T` (§0). Its envelope carries `attachment_id` `A`, and its `accepts` lists `transport_failed`. | A report, if H5 now holds. | `bind := (A, C)`, where `C` is the connection that carried the answer. | If the binding changed: any report to the previous binding not yet written. |
+| H2 | any | An answer is applied to `T` without both of those. | — | `bind := none`. | The previous binding, and any report to it not yet written. |
+| H3 | any | An answer that is not applied (§0). | What the existing rules send: a re-offer (G8), amendment 27's further offer (G0), `takeover_rate_limited`, or nothing. | Nothing in `bind` or `told`. | The answer's `accepts` and `attachment_id`. |
+| H4 | `failed` false | `T`'s ICE reaches `failed`. | A report, if H5 now holds. | `failed := true`. Then D1, D7 or D8. | — |
+| H5 | `T` is current and one of the selected owner's transports; `failed`; DTLS completed before the ICE failure; `bind = (A, C)` with `C` up; `A` not in `told` | Condition, checked after H1, H4 and H6. | `transport_failed` for this `pc`, with `A` on the envelope, on `C`. | `told := told ∪ {A}`. The report stays tied to `T`, `A` and `C` until it is written: H1, H2 and H8–H11 discard it unwritten. | — |
+| H6 | `dtls` false | `T`'s DTLS completes. | A report, if H5 now holds, judged on the order the two events happened in, not the order the host observed them. | `dtls := true`. | — |
 | H7 | any | `restart_ice` for this `pc`. | Rows G only. Never a report. | — | — |
-| H8 | any | Amendment 27 replaces `T`. | Amendment 27's further offer. | The new transport starts with `bind` and `told` none and every flag false. | All of `T`'s state, its binding included. |
-| H9 | any | A WebTransport client becomes the media owner (amendment 54). | — | `bind := none` on every WebRTC transport of the session. | Those bindings. |
-| H10 | any | A runtime is adopted (amendment 39). | As amendment 39. | `bind := none` on its transports. | Those bindings. |
-| H11 | any | The host's connection to the control plane ends. | — | `bind := none` on every transport of every session. | Those bindings, and every report not yet written to that connection. |
-| H12 | `failed` | Any further ICE or DTLS change on `T`. | — | — | — |
+| H8 | any | `T` is retired (§0). | What the cause sends: for a successor, its first offer (G0). | The successor starts with `bind` none, `told` empty and every flag false. O2. | All of `T`'s state, and any report for `T` not yet written. |
+| H9 | any | A WebTransport client becomes the media owner (amendment 54). | — | The selection is cleared. `bind := none` on every WebRTC transport of the session. D3. | Those bindings, and any report not yet written. |
+| H10 | any | A runtime is adopted (amendment 39). | As amendment 39. | The selection is cleared. `bind := none` on its transports. G10, D3. | Those bindings, and any report not yet written. |
+| H11 | any | A control-plane connection ends. | — | `bind := none` wherever it names that connection. | Those bindings, and every report not yet written to that connection. |
+| H12 | `failed` | Any further ICE change on `T`. | — | Nothing: `T` never leaves `failed`. | — |
+| H13 | any | The host applies the first answer on a video transport (after an adoption, the adopting viewer's first answer), and the answer does not refuse the video m-line. | Amendment 54's takeover of a WebTransport client, if one is connected. | The selected owner is that peer. | — |
+| H14 | any | The WebTransport client closes or leaves. | — | Nothing is selected. A WebRTC tail stays unowned until H13. | — |
 
-**The restart gate (per `pc`; H8 resets it).** The gate built for accreleus/quasar#1774, unchanged.
-A host released before it makes a new offer for every request.
-
-| # | State | Event | Sent | Recorded | Dropped |
-|---|---|---|---|---|---|
-| G1 | idle; `T` has sent its first offer | `restart_ice` | — | `asked` from now; ask `webrtcbin` for an offer. | — |
-| G2 | `T` has not sent its first offer | `restart_ice` | — (that first offer answers it) | — | The request. |
-| G3 | `asked`; the offer has not left | `restart_ice` | — | `joined`. | — |
-| G4 | `asked`; the offer has left | `restart_ice` | That offer again, byte for byte, with the same `offer_seq`. `webrtcbin` is not touched. | — | — |
-| G5 | `asked`; the offer has left | An answer is applied (H1, H2), or a new peer's answer is refused under amendment 27's bound. | — | idle. | — |
-| G6 | `asked`, 15 s since asked | — | If `joined`: one new offer at once (G1). | idle, or `asked` again if `joined`. | The unanswered offer. The next request gets a new one. |
-| G7 | any | A late answer makes `T` offer again (amendment 27). | That offer (O1). | `asked` from now. | — |
-
-**`offer_seq`**
+**The restart gate (per `pc`; H8, G9 and G10 reset it).** The gate built for
+accreleus/quasar#1774, with its existing resets. A host released before it makes a new offer for
+every request.
 
 | # | State | Event | Sent | Recorded | Dropped |
 |---|---|---|---|---|---|
-| O1 | any | A new offer for this `pc` leaves. A G4 resend is not new. | The offer, with `offer_seq` = `seq` + 1. | `seq := seq + 1`. Per `pc`, for the session's life on the host, across H8. | — |
-| O2 | any | An answer arrives whose `offer_seq` is not `seq`. | — | Not applied (H3). It is not a new peer and does not count toward amendment 27's bound. | The answer. |
-| O3 | any | An answer arrives without `offer_seq`. | As amendment 27. | — | — |
+| G0 | — | `T` is built: at session start, by H8, by a restream or by an adoption. | Its first offer, unasked (O1). | — | — |
+| G1 | idle; `T` has sent its first offer | `restart_ice` | — | `asked` from now. Ask `webrtcbin` for an offer (O1). | — |
+| G2 | `T` has not sent its first offer | `restart_ice` | — (its first offer serves it) | — | The request. |
+| G3 | `asked`; the offer has not left | `restart_ice` | — | `joined := true`. | — |
+| G4 | `asked`; the offer has not left | The offer leaves. | It. | Cache its wire form: SDP and `offer_seq`. `joined` is kept. | — |
+| G5 | `asked`; offer cached | `restart_ice` | The cached offer again, byte for byte. `webrtcbin` is not touched. | — | — |
+| G6 | `asked`; offer cached | An answer to it is applied (H1, H2), or a new peer's answer is refused under amendment 27's bound. | — | idle. | — |
+| G7 | `asked`; 15 s since asked | — | If `joined`: one new offer at once (G1), even if the first offer left later. | idle, or `asked` again if `joined`. | The cached offer. |
+| G8 | any | A late answer makes `T` offer again (amendment 27). | That offer (O1). | `asked` from now. | — |
+| G9 | `asked` | The `"input"` association ends and amendment 92's grace starts. | If `joined`: one new offer at once (G1). | idle, or `asked` again if `joined`. | The cached offer. |
+| G10 | any | The runtime is adopted (H10). | — (amendment 39's fresh offers) | idle. | The cached offer. |
+| G11 | any | `restart_ice` for an audio `pc` the session does not have. | — | — | The request. |
+
+**`offer_seq` (per `pc`).** `seq` is the session's counter. `ans` is the `offer_seq` of the current
+transport's answerable offer, or none.
+
+| # | State | Event | Sent | Recorded | Dropped |
+|---|---|---|---|---|---|
+| O1 | any | A new offer is created (G0, G1, G7, G8, G9). | It carries `offer_seq` = `seq` + 1. | At creation: `seq := seq + 1`, `ans := seq`. | The previous `ans`. |
+| O2 | any | `T` is retired (H8). | — | `ans := none`, before the successor's first offer is created. | — |
+| O3 | any | An answer arrives whose `offer_seq` is not `ans`. | — | Not applied (H3). It is not a new peer and does not count toward amendment 27's bound. | The answer. |
+| O4 | any | An answer arrives whose `offer_seq` is `ans`. | — | The existing SDP and peer checks decide (amendment 27). | — |
+| O5 | any | An answer arrives without `offer_seq`. | — | As amendment 27. | — |
+
+A G5 resend is not new: it keeps its number. G7's lapse alone does not change `ans`: a local
+description that is still answerable stays so.
 
 **The idle deadline (per session)**
 
 | # | State | Event | Sent | Recorded | Dropped |
 |---|---|---|---|---|---|
-| D1 | no deadline | The current video `T`, as media owner, reaches ICE `failed`. | — | deadline := now + the idle window (§PeerConnection loss, 120 s by default). | — |
-| D2 | deadline | A signaling attach, an offer, an answer, an amendment 27 replacement, an event from a retired transport, or an amendment 92 rejoin. | — | Deadline kept. | — |
-| D3 | deadline | Any of: the current video transport has established ICE and DTLS and the host routes the negotiated video to it; a WebTransport client becomes the media owner; the runtime is adopted. | — | Deadline cleared. | — |
+| D1 | no deadline; idle window above 0 | The selected owner's current video transport reaches ICE `failed`. | — | deadline := now + the idle window (§PeerConnection loss, 120 s by default). | — |
+| D2 | deadline | Another failure, a signaling attach, an offer, an answer, a transport retired, an event from a retired transport, or an amendment 92 rejoin. | — | Deadline kept. | — |
+| D3 | deadline | Any of: the selected owner's current video transport has established ICE and DTLS and the host routes the negotiated video to it; a WebTransport client becomes the media owner (H9); the runtime is adopted (H10). | — | Deadline cleared. | — |
 | D4 | deadline | The deadline passes. | The session ends on the peer-loss idle path, with that path's `end_reason` and `state_detail`. | — | — |
-| D5 | any | A WebRTC transport fails while a WebTransport client is the media owner. | — | — | The event. |
-| D6 | deadline | The current `"input"` DataChannel association ends. | Amendment 92: its stop-in-flight check and its rejoin grace. | A rejoin keeps the deadline. | — |
+| D5 | any | A transport that is not the selected owner's fails: an unused or unowned tail, a retired transport, or a WebRTC transport while WebTransport carries the media. | — | — | The event. |
+| D6 | any | The current `"input"` association ends. | Amendment 92: its stop-in-flight check and its rejoin grace, whether or not a deadline runs. | A rejoin keeps a running deadline. | — |
+| D7 | any | Only the selected owner's audio transport fails. | — | No deadline. | — |
+| D8 | idle window 0 (disabled) | The selected owner's current video transport reaches ICE `failed`. | — | No deadline. | — |
 
 ### 2.2 Control-plane relay, per client signaling socket `S`
 
-Per socket: `A(S)`, whether `S` is the session's current socket, and `awaiting[pc]`.
+Per socket: `A(S)`, whether `S` is the session's current socket, and `awaiting[pc]`. R2 is checked
+before every other row for a host frame.
 
 | # | State | Event | Sent | Recorded | Dropped |
 |---|---|---|---|---|---|
-| R1 | — | `S` is accepted for a session. | The frames buffered for the session. None carries an `attachment_id` (R5). | Mint `A(S)`. `S` becomes current, and the previous socket is displaced (`4410`). `awaiting[pc] := true` for each `offer` among those frames. | — |
-| R2 | `S` current | A host frame without `attachment_id`. | It, to `S`. | `awaiting[pc] := true` if it is an `offer`. | — |
-| R3 | no socket current | A host frame without `attachment_id`. | — | Buffered, as today. | — |
-| R4 | `S` current | A host frame with `attachment_id` = `A(S)`. | Its inner message, to `S`. | — | — |
-| R5 | any | A host frame whose `attachment_id` is not the current socket's, or with no socket current. | — | MAY be counted. | The frame. It is never buffered. |
-| R6 | any | A host `transport_failed` without `attachment_id`. | — | — | The frame. |
+| R1 | — | `S` is accepted for a session. | The frames buffered for the session. None carries an `attachment_id` (R6). | Mint `A(S)`, an id no other socket of the session has had. `S` becomes current, and the previous socket is displaced (`4410`). `awaiting[pc] := true` for each `offer` among those frames. | — |
+| R2 | any | A host `transport_failed` whose `attachment_id` is missing or invalid (not a non-empty string). | — | — | The frame. |
+| R3 | `S` current | A host frame without `attachment_id`. | It, to `S`. | `awaiting[pc] := true` if it is an `offer`. | — |
+| R4 | no socket current | A host frame without `attachment_id`. | — | Buffered, as today. | — |
+| R5 | — | A host frame with an `attachment_id`, and at the moment of the write (after any handoff between writers) `S` is the session's current socket and the id is `A(S)`. | Its inner message, to `S`. | — | — |
+| R6 | any | A host frame with an `attachment_id` that fails R5's check: no current socket, another socket's id, an id no socket had, or `S` displaced before the write. | — | MAY be counted. | The frame. It is never buffered and never moved to another socket. Dropping it never fails the session or the host's connection. |
 | R7 | `S` current | A client `answer`. | It, with `attachment_id` = `A(S)` on the envelope. `accepts` passes unchanged. | `awaiting[pc] := false`. | — |
 | R8 | `S` current; `awaiting[pc]` | A client `restart_ice` for `pc`. | — | `awaiting[pc] := false`. | The request, once. |
 | R9 | `S` current; `awaiting[pc]` false | A client `restart_ice` for `pc`. | It. | — | — |
 | R10 | `S` current | Any other client frame. | It. | — | — |
 | R11 | `S` displaced | Any client frame. | — | — | The frame (as today). |
-| R12 | any | The host's connection ends or is replaced. | `4500` on the client's next frame (as today). | — | — |
+| R12 | `S` current | `S` closes. | — | Its registration and `awaiting` are cleared. | — |
+| R13 | any | The host's connection ends. | `4500` only when a later client frame needs forwarding and the host is still away (as today). | — | — |
 
 ### 2.3 Client, per peer connection `P` for one `pc`
 
-These rows bind a client that declares `transport_failed`. Per peer connection: `dtls(P)`, and
-`restart(P)`, which is `idle`, `requested` or `answering`. Per session: `replacing`, the episode
-deadline `E`, and the audio wait `W`.
+These rows bind a client that declares `transport_failed`.
+- Per peer connection: `dtls(P)`, and `restart(P)`, which is `idle`, `requested` or `answering`.
+- Per session: the current socket and peer connections, `replacing`, the episode deadline `E`, and
+  the audio wait `W`.
+
+Before every write (C2, C3), the client checks that the captured peer connection, socket and, for
+an answer, offer are all still current. If any is not, it writes nothing.
 
 | # | State | Event | Sent | Recorded | Dropped |
 |---|---|---|---|---|---|
-| C1 | `P` current; `S` current | An `offer` for this `pc` on `S`. | — | `restart := answering`. Apply it: one at a time, and a later offer supersedes it (amendment 27). | — |
-| C2 | `answering` | The answer is ready. | `answer`, echoing `offer_seq` if the offer had one, with `accepts: ["transport_failed"]`. | `restart := idle`. | — |
-| C3 | `idle`; `S` open | An attempt of the episode is due (the client's own ladder). | `restart_ice` for this `pc` on `S`. | `restart := requested`, from the moment it was written. | — |
-| C4 | `requested` or `answering`, or `S` not open | An attempt is due. | — | The attempt counts as spent. | — |
-| C5 | `requested` | An `offer` or an `error` for this `pc` arrives on `S`. | C1, or the error's own handling. | `restart` leaves `requested`. | — |
-| C6 | any | A new signaling socket replaces `S`. | At most one `restart_ice` per `pc` (§Signaling loss). | `restart := idle` for the new socket. | — |
-| C7 | not `replacing`; `S` current; `dtls(P)` for video | `transport_failed` for `"video"` on `S`. | Rebuild: amendment 110's PeerConnection-loss path. | `replacing := true`. Starts an episode if none runs. | — |
-| C8 | not `replacing`; `S` current; `dtls(P)` for audio | `transport_failed` for `"audio"` on `S`. | — | `W := now + 10 s`. | — |
-| C9 | `W` set | The video peer connection goes idle (no input sent for a few seconds), or `W` passes, whichever comes first. Socket state does not matter. | As C7. | `replacing := true`. `W` cleared. | — |
-| C10 | any | `transport_failed` for a `pc` on a socket that is not current, or with `dtls(P)` false for that `pc`'s current `P`, or while `replacing`. | — | — | The report. |
-| C11 | `replacing` | Anything for a replaced `P`, or anything on a replaced socket: an `offer`, `ice`, a report, an answer still being produced, an attempt that falls due. | Nothing for that `P`, on any socket. | — | All of it. |
-| C12 | episode runs | A rebuild starts, an answer is sent, DTLS is established, or a socket is replaced. | — | `E` unchanged. | — |
-| C13 | episode runs | Media arrives on a current `P` with `dtls(P)`. | — | The episode ends. Attempts reset. | — |
-| C14 | episode runs | `E` passes. | The attempt in progress ends. | The episode has failed. The client reports it and starts no further attempt for it. | — |
-| C15 | not `replacing` | Amendment 110's own condition: `failed` with the silence bound, or silence with the attempts spent. | As C7. | As C7. | — |
-| C16 | holding after `takeover_rate_limited` (amendment 42) | A report becomes actionable (C7, C9). | The rebuild, at once. | — | — |
+| C1 | `P` current; `S` current | An `offer` for this `pc` on `S`. | — | `restart := answering` (a `requested` exchange ends: C5). Apply it: one at a time, and a later offer supersedes it (amendment 27). | — |
+| C2 | `answering`; at the write, `P`, `S` and the offer are still current | The answer is ready. | `answer`, echoing `offer_seq` if the offer had one, with `accepts: ["transport_failed"]`. | `restart := idle`. | — |
+| C2b | `answering` | The offer cannot be applied, no answer can be produced, or at the write `P`, `S` or the offer is no longer current. | — | `restart := idle`. | The offer. |
+| C3 | `idle`; `P` and `S` current; `S` open | An attempt of the episode falls due (the client's own ladder). | `restart_ice` for this `pc` on `S`. | `restart := requested`, once the write succeeded. | — |
+| C4 | `requested` or `answering` | An attempt falls due. | — | It counts as spent. | — |
+| C4b | `S` not open (signaling lost) | An attempt falls due. | — | The client's own accounting under §Signaling loss: it may hold the attempt until a socket is open (C6), or count it. | — |
+| C5 | `requested` | An `offer` or an `error` for this `pc` arrives on `S` for the current `P`. | C1, or the error's own handling. | `restart` leaves `requested`. Nothing else ends it but C6. | — |
+| C6 | any | A new socket replaces `S` for the same peer connections (a signaling re-attach). | — | First `restart := idle`: the old socket's exchanges end. The new socket is current. Then any `restart_ice` that §Signaling loss permits goes through C3. | Anything queued for the old socket. |
+| C7 | not `replacing`; `S` current; the current video `P` has `dtls(P)` | `transport_failed` for `"video"` on `S`. | Rebuild: amendment 110's PeerConnection-loss path. The old video peer connection is kept open until the rebuild's video answer has been sent, then closed. | `replacing := true`. The old peer connections and `S` are retired. `W` cleared. An episode starts if none runs. | Their pending work. |
+| C8 | not `replacing`; `S` current; the current audio `P` has `dtls(P)`; `W` not set | `transport_failed` for `"audio"` on `S`. | — | `W := now + 10 s`. A repeat, or a socket replacement, does not move it. The host's audio ICE is taken as failed: no further `restart_ice` for audio (amendment 110). An episode starts if none runs. | — |
+| C9 | `W` set; not `replacing` | No input sent on the video peer connection for a threshold the client documents (at most 10 s), or `W` passes, whichever comes first. | As C7. | As C7. | — |
+| C10 | any | `transport_failed` on a socket that is not current; or for a `pc` whose current `P` lacks `dtls(P)`; or while `replacing`; or for `"audio"` while `W` is set. | — | — | The report. |
+| C11 | any | Anything for a retired peer connection, or on a retired socket: an `offer`, `ice`, a report, an answer still being produced, an attempt or timer falling due, media, a `4410` (except C11b). | No signaling for that peer connection, on any socket. | — | All of it. |
+| C11b | `replacing`; the client has not yet begun the rebuild's attach (minted its token) | On the retired socket: a close `4410`, or an `error` with code `taken_over`. | — | The rebuild ends. The client was displaced (amendments 27 and 54) and MUST NOT reconnect. `replacing := false`. | The rebuild's pending work. |
+| C12 | episode runs | A rebuild starts, an answer is sent, DTLS is established, a socket is replaced, or a renegotiation. | — | `E` unchanged. | — |
+| C13 | episode runs; `W` not set | Media arrives on the current video `P` with `dtls(P)`. | — | The episode ends. Attempts reset. | — |
+| C14 | episode runs | `E` passes. | — | Pending work, `W` among it, is cancelled and the attempt in progress ends. The episode has failed: the client reports it and makes no further attempt for it. | — |
+| C14b | any | The session ended at the host: the socket closes `4404`, a mint gets `409 session_not_reconnectable`, or `bye`. | — | A normal end of the session, not a failed recovery: no further attempt, and no retry of the attach. | — |
+| C15 | not `replacing` | Any of amendment 110's conditions on the current video `P`: ICE `failed` on a stack whose `failed` follows a sustained outage (a browser: at once); `failed` together with the silence bound; or silence with the attempts spent. | As C7. | As C7. | — |
+| C16 | holding after `takeover_rate_limited` (amendment 42) | A report becomes actionable (C7, C9). | The rebuild, at once. A refusal of its answer stays under amendments 27, 42 and 54, inside `E`. | — | — |
+| C17 | `replacing` | The rebuild's signaling socket is open and its new peer connections exist. | — | `replacing := false`. The new socket and peer connections are current. Amendment 110's silence bound and the attempt ladder count from now for them. `E` unchanged. | — |
 
 ## 3. Rules
 
@@ -173,67 +240,112 @@ These restate §2 by actor.
 
 - **Eligibility** (H1–H3, H8–H11). The host may send `transport_failed` for a transport only to
   the attachment whose answer it last applied to that transport, and only if that answer listed
-  `transport_failed` in `accepts`. Nothing carries over:
+  `transport_failed` in `accepts`. A binding is recorded only once the remote-description apply
+  has completed successfully, on the transport that is current then and over a control-plane
+  connection that is still up. A completion that comes later than that changes nothing. Nothing
+  carries over:
   - Every applied answer replaces the binding. An answer without `accepts` clears it.
-  - A replaced transport (amendment 27) takes its binding with it.
-  - An in-place takeover before DTLS (amendment 27, same certificate) applies the taker's own
-    answer. The taker is bound only by what it declares.
-  - A WebTransport client taking the media, an adoption, and the end of the host's
-    control-plane connection drop bindings.
-- **The report** (H4, H5, H12). When the transport's ICE reaches `failed`, or when a binding is
-  made on a transport whose ICE has already failed, the host sends one report. Three conditions
-  apply:
-  - The transport is current and the media owner.
-  - Its DTLS was established.
-  - No report has gone to that attachment for this transport yet.
+  - A retired transport (amendment 27, a restream or an adoption) takes its binding with it.
+  - An in-place takeover before DTLS starts on the transport (amendment 27, same certificate)
+    applies the taker's own answer. The taker is bound only by what it declares.
+  - A WebTransport client taking the media, an adoption, and the end of a control-plane
+    connection drop bindings.
+- **The report** (H4–H6, H12). The host sends one report per transport per attachment, when every
+  condition holds:
+  - the transport is current and one of the selected owner's;
+  - its DTLS completed before its ICE failed, judged on the order the two events happened in;
+  - its ICE has failed;
+  - its binding names a connection that is still up;
+  - no report for this transport has gone to that attachment.
 
-  It sends the report once, at that moment, on the connection that carried the binding answer.
-  It never resends one or holds one for later. A report not yet written when that connection
-  ends is dropped (H11). This matters because the host's session events outlive a control-plane
-  connection: a queued report would otherwise reach a control plane that does not check it.
+  The host checks these when the binding is made, when the ICE fails, and when DTLS completion is
+  observed. It sends the report on the binding's connection, and never resends it or holds it for
+  later. Until it is written, a report belongs to its transport, binding and connection. A
+  retirement, a binding change or a disconnect discards it. This matters because the host's
+  session events outlive a control-plane connection: a report still queued would otherwise reach
+  a control plane that does not check it.
+- **The selected owner** (H13, H14). Only the selected owner's transports report or start the
+  deadline. The host selects the owner when it applies the first answer on a video transport that
+  accepts video. A WebTransport takeover and an adoption clear the selection. Closing WebTransport
+  selects nothing: a tail used before, or never used, stays unowned until a WebRTC answer selects
+  it.
 - **No report in reply to `restart_ice`** (H7). A request gets an offer or nothing, under rows G.
-- **The restart gate** (G1–G6) is the gate built for accreleus/quasar#1774, stated here as
+- **The restart gate** (G0–G11) is the gate built for accreleus/quasar#1774, stated here as
   contract.
   - The host makes at most one restart offer per `pc` at a time.
   - A request that arrives while that offer is being produced joins it.
-  - A request that arrives after it left gets the same offer again, byte for byte.
-  - After 15 s the gate lets go, and the next request gets a new offer. If a request joined an
-    offer that never left, the host makes one new offer at once.
-  - A request is never held back while an offer exists. So a replacement socket always gets an
-    offer within one round trip, well inside amendment 92's rejoin grace.
-- **`offer_seq`** (O1–O3). Each new offer for a `pc` carries the next number. The numbering is per
-  `pc`, for the session's life on the host, and runs on across transport replacements. A resend
-  keeps its number. An answer naming another number is dropped and records nothing. An answer
-  without the field is handled as before.
-- **The idle window** (D1–D6). The idle deadline is the session's, not a transport's.
-  - It starts when the current video transport, as media owner, reaches ICE `failed`.
-  - Attaches, offers, answers, replacements and rejoins leave it running.
-  - It is cleared when the current video transport is routed again, when a WebTransport client
-    takes the media, or when the runtime is adopted.
+  - Once the offer leaves, the host caches its wire form. A request after that gets the cached
+    offer again, byte for byte.
+  - After 15 s the gate lets go, and the next request gets a new offer. If a request joined, the
+    host makes one new offer at once, even if the joined offer left later.
+  - When amendment 92's grace starts, the gate lets go at once, and a joined request is served
+    then.
+  - An adoption resets the gate. A request for an audio `pc` the session does not have is
+    discarded.
+  - The gate never holds back a request while an offer exists. A replacement socket can receive an
+    offer already written to it (R1), a cached resend (G5), or the offer being produced, which is
+    delivered to whichever socket is current when it leaves (G3).
+- **`offer_seq`** (O1–O5). The session's counter per `pc` and the current transport's answerable
+  offer are kept apart.
+  - Each new offer takes the next number when it is created.
+  - Retiring a transport makes nothing answerable until its successor's first offer is created.
+  - An answer naming any number but the answerable one is dropped and records nothing.
+  - A matching answer still passes the existing SDP and peer checks.
+  - A resend keeps its number, and the gate's lapse alone changes nothing.
+  - An answer without the field is handled as before.
+- **The idle deadline** (D1–D8). The deadline is the session's, not a transport's.
+  - It starts at the first ICE failure of the selected owner's current video transport. Later
+    failures, attaches, offers, answers, retirements and rejoins leave it running.
+  - It is cleared when that video transport is routed again, when a WebTransport client takes the
+    media, or when the runtime is adopted.
   - When it passes, the session ends on the peer-loss idle path, unchanged.
+  - Every end of the current input association follows amendment 92, whether or not a deadline
+    runs.
   - The host does not tear down or replace a failed transport by itself (amendment 110, "Why
     `restart_ice` cannot recover it").
+- **Two failures start no deadline.** The session then runs under the limits it had before this
+  amendment: amendment 92's grace once the host sees the input association end (D6), an explicit
+  stop, the application exiting, or the host going offline.
+  - *An audio-only failure (D7).* The session keeps its video and its input. A client that never
+    rebuilds keeps the session without audio, as before this amendment. The 10 s audio wait
+    bounds only a declaring client's deferral.
+  - *Any failure while the idle window is disabled (D8, an idle window of 0).* Nothing in this
+    amendment ends the session. A client that never rebuilds keeps a frozen session until one of
+    those limits ends it. A declaring client stops recovering at `E` and reports the failure
+    (C14).
 
 ### Control plane
 
-- **One `attachment_id` per accepted socket** (R1). It goes on the envelope of every `answer`
-  relayed from that socket (R7). It never reaches a client.
-- **Delivery of a frame that carries an `attachment_id`** (R4–R6). The relay delivers such a frame
-  only to the socket it names, and only while that socket is current. It never buffers one. It
-  drops a `transport_failed` that has no id.
-- **The relay's `restart_ice` drop** (R1, R2, R8, R9). Released control planes already do this;
-  it is stated here as contract.
+- **One `attachment_id` per accepted socket** (R1). No other socket of the session has had it.
+  The control plane puts it on the envelope of every `answer` relayed from that socket (R7). It
+  never reaches a client.
+- **A `transport_failed` with no valid id** is dropped before any other row (R2). It is never
+  forwarded or buffered as an ordinary frame.
+- **Delivery of a frame that carries an `attachment_id`** (R5, R6).
+  - The relay checks the session's current socket and its id at the moment it writes the frame,
+    including after a handoff between writers.
+  - A frame queued for a socket that is displaced before the write is dropped. It is never buffered
+    and never moved to another socket.
+  - Dropping such a frame never fails the session or the host's connection.
+- **The relay's `restart_ice` drop** (R1, R3, R8, R9). Released control planes already do this; it
+  is stated here as contract.
   - The relay drops a client's `restart_ice` for a `pc` once, when an offer for that `pc` was
     written to the same socket and no answer for that `pc` has been read from it since.
-  - That offer reached the client, so it serves the request.
-  - The host would have answered the same request with that same offer (G4), unless 15 s had
-    passed since it was asked (G6). In that case a compliant client is still answering that offer
-    and sends no request (C3), so the drop changes no outcome for it. A client that cannot apply
-    the offer loses one request: the next one is relayed. The host's gate stays the only owner of
-    the restart bound.
-  - Neither side may add a rule that needs to see every request. For example, a host "burst"
-    that answers nothing for a while after an offer, served later by a reissue, would break the
-    equivalence.
+  - The drop rests only on a successful write. It promises neither delivery nor freshness.
+  - A host would have answered the same request with that same cached offer (G5), unless 15 s had
+    passed (G7). In that case a compliant client is still answering that offer and sends no request
+    (C3).
+  - A client that cannot apply the offer loses that request, and stays `requested` on that socket
+    (C4) until a new socket (C6) or amendment 110's own detection (C15). That is amendment 110's
+    rule of one unanswered request per socket.
+  - The host's gate stays the only owner of the restart bound. Neither side may add a rule that
+    needs to see every request.
+  - One request is never dropped by both R8 and G2. R8 needs an offer already written to the
+    socket; G2 needs the transport's first offer not yet sent. Either way that first offer serves
+    the request (A1, A2).
+- **A socket that closes** has its registration and negotiation state cleared (R12). When the
+  host's connection ends, `4500` goes only to a client that sends a frame needing forwarding while
+  the host is still away (R13).
 - Everything else is relayed as today. The control plane MAY count reports it drops. Surfacing
   `transport_failed` in the API or the admin views is left to a later amendment.
 
@@ -242,41 +354,74 @@ These restate §2 by actor.
 - **Declaring** (C2). A client that handles `transport_failed` lists it in `accepts` on every
   answer, and follows §2.3. An answer without the list unbinds it (H2). A client lists only the
   types it handles.
+- **Current identity.**
+  - Before every write, the client checks that the peer connection, the socket and, for an
+    answer, the offer it captured are all still current.
+  - It enters `requested` only after a write succeeded.
+  - Only an offer or error for the current peer connection on the current socket ends that
+    exchange (C5). A new socket also ends it (C6), before any request that socket may carry.
+  - An offer the client cannot apply or answer ends `answering` with no write (C2b).
 - **Acting on a report** (C7–C10).
-  - The report counts only if it arrives on the current socket and DTLS has been established on
-    the current peer connection for that `pc`. Having answered is not enough.
+  - A report counts only if it arrives on the current socket, DTLS has been established on the
+    current peer connection for that `pc`, and no rebuild is under way. Having answered is not
+    enough.
   - A `"video"` report means the host's ICE has failed, which is amendment 110's condition. The
     client rebuilds at once: no further `restart_ice` on those peer connections, every `pc`
     rebuilt, one attach at a time.
-  - An `"audio"` report means `restart_ice` cannot bring audio back. The client may wait for the
-    video peer connection to go idle first, for at most 10 s from receipt, whatever happens to
-    signaling meanwhile. Then it rebuilds.
-  - A report that does not count is dropped. Amendment 110's own detection is unchanged and still
-    applies: a declaring client keeps it running (C15).
-- **A replaced peer connection is silent** (C11). Once the client chooses a rebuild, it sends
-  nothing for the old peer connections on any socket. That covers answers still being produced
-  and attempts falling due. It ignores everything that arrives for them or on a replaced socket.
+  - Choosing a rebuild retires every old peer connection and its socket, cancels their pending
+    work and clears the audio wait.
+  - A report that does not count is dropped. Amendment 110's own detection keeps running in every
+    branch, with the client's documented timing and retry accounting (C15).
+- **The audio wait** (C8, C9).
+  - An `"audio"` report means `restart_ice` cannot bring audio back. The client sends no further
+    `restart_ice` for audio.
+  - The first actionable audio report sets `W` to 10 s from receipt. A repeat or a socket
+    replacement does not move it.
+  - The client rebuilds when it has sent no input on the video peer connection for a threshold it
+    documents (at most 10 s), or when `W` passes, whichever comes first, unless a rebuild is
+    already under way.
+  - Such a rebuild replaces a video peer connection that still works. The client keeps that
+    connection open until the rebuild's video answer has been sent, then closes it (C7). Closing
+    it earlier ends the host's input association, and amendment 92's grace (about 11 s) would
+    then bound the rebuild whatever `E` says. Once the host has replaced the transport
+    (amendment 27), the old peer leaving does not end the session.
+- **A rebuild in progress** (C11, C11b, C17).
+  - Once the client chooses a rebuild, it sends no signaling for the retired peer connections on
+    any socket, and ignores everything that arrives for them or on a retired socket.
+  - There is one exception. A `4410`, or an `error` with code `taken_over`, that arrives on the
+    retired socket before the client has begun the rebuild's attach (minted its token) ends the
+    rebuild: another client took the session (amendments 27 and 54), and this one MUST NOT
+    reconnect. Once the attach has begun, a `4410` on the retired socket may be the rebuild's own
+    displacement, which can reach the client before or after the new socket's open, and is
+    dropped. A takeover in that window is then handled as without this amendment: the rebuild
+    attaches as a new peer, under amendments 27 and 42.
+  - `replacing` ends once the rebuild's socket is open and its new peer connections exist (C17).
+    From then on, amendment 110's measures count afresh for the new peer connections, and what
+    C11 dropped stays dropped.
+  - Ending `replacing` earlier would give a second rebuild. At DTLS or at a socket change, C15
+    would fire on silence still measured from the old peer connection.
 - **The `restart_ice` ladder** (C3–C6).
-  - At most one request per `pc` is outstanding on a socket. It is outstanding from the moment it
-    is written to an open socket until an `offer` or an `error` for that `pc` arrives on that
-    socket, or a new socket replaces it.
-  - The client does not request while it is producing an answer for that `pc`.
+  - At most one request per `pc` is outstanding on a socket, from a successful write until C5 or
+    C6. The client does not request while it is producing an answer for that `pc`.
   - No other spacing applies.
-  - An attempt that falls due while the client cannot send counts as spent. So the ladder
-    measures time in recovery, not requests sent, and amendment 110's "attempts spent" stays
-    bounded in time whatever the host or the relay do.
-- **The episode deadline** (C12–C14). Each episode has one finite deadline `E`, chosen by the
-  client and no longer than 120 s, the host's default idle window.
-  - Starting a rebuild, sending an answer, reaching DTLS and replacing a socket do not reset or
-    extend it.
-  - Only media received on a current, DTLS-established peer connection ends the episode.
-  - When `E` passes, the client stops recovering and reports the failure.
+  - An attempt that falls due while a request is outstanding counts as spent (C4).
+  - While signaling is down, the client keeps its own accounting under §Signaling loss (C4b).
+- **The episode and its deadline** (C12–C14b).
+  - An episode is scoped to the video peer connection: only media on the current video peer
+    connection with DTLS established ends it. Once a rebuild is chosen, or an audio report has
+    set the wait, only the rebuild's connection ends it. Audio media neither starts nor ends one.
+  - Each episode has one finite deadline `E`, chosen by the client: no longer than 120 s, and
+    longer than the time the client's own amendment 110 detection (C15) takes to fire plus the
+    time of one rebuild, and longer than the audio wait (10 s) plus the time of one rebuild.
+  - Starting a rebuild, sending an answer, reaching DTLS, replacing a socket and renegotiating do
+    not reset or extend it.
+  - When `E` passes, the client cancels pending work, stops recovering and reports the failure.
+  - `E` and the host's idle window are separate clocks. The host's window can be shorter than `E`,
+    or disabled. If the host ends the session first (the socket closes `4404`, or a mint gets
+    `409 session_not_reconnectable`), the client treats that as a normal end of the session, not
+    as a failed recovery: it makes no further attempt and does not retry the attach (C14b).
 - **A takeover hold** (C16). An actionable report does not wait out a `takeover_rate_limited`
-  hold.
-  - A hold for the same `pc` cannot coexist with an actionable report. The refused answer bound
-    nothing (H3), and its peer connection reached no DTLS.
-  - A hold for another `pc` does not limit this one: amendment 27's bound is per `pc`.
-  - If the rebuild is refused again, amendment 42 applies, inside `E`.
+  hold. If the rebuild's answer is refused, amendments 27, 42 and 54 apply, inside `E`.
 - **A replacement socket that does not renegotiate** (C6, C15, row A5). Such a socket is not
   bound, because no answer was applied on it. Amendment 110's own detection is the normative way
   for that client to learn of a failure. A client that had a media recovery in flight sends one
@@ -284,10 +429,8 @@ These restate §2 by actor.
 
 ### Every actor
 
-- **New host → client types.** A host sends a host → client message type added from this
-  amendment on only to a bound attachment, under rows H1–H5 and R4–R6, because deployed clients
-  exist that end the session on a type they do not know. An amendment that adds such a type names
-  it as an `accepts` value.
+- **New host → client types** follow `signaling.md` §Messages: a host sends such a type only to
+  the current attachment whose applied answer declared it, under rows H1–H5 and R2–R6.
 - **Unknown values.** A host ignores an `accepts` value it does not know. A client reads an
   unknown `reason` as `ice_failed`. Adding a `reason` value needs an amendment.
 
@@ -311,56 +454,63 @@ These restate §2 by actor.
 A node and a control plane that do not know `attachment_id` ignore it. A client that does not
 know `offer_seq` ignores it.
 
-## 5. Appendix A: paths for actor × scenario
+## 5. Appendix A: traces for actor × scenario
 
-New control plane and new host. "Declaring", "legacy web" and "legacy native" are the client.
-Every legacy client sends no `accepts`. A legacy native client ends its session on an unknown
-type; a legacy web client ignores one. A row's path is the sequence of table rows each actor
-takes.
+New control plane and new host. Steps run in order: **h** is the host, **r** the relay, **c** the
+client. `C` is the host's control-plane connection. Every legacy client sends no `accepts`. A
+legacy native client ends its session on an unknown type; a legacy web client ignores one.
 
-| # | Scenario | Client | Host | Relay | Client | Inv. |
-|---|---|---|---|---|---|---|
-| A1 | First attach | declaring | G2/G1, O1, H1 (bind `A`). Later H6, then H4 → H5. | R1, R2, R7. Later R4. | C1, C2. Later C7, one rebuild. | I1, I2, I3: if the report is lost, C15. |
-| A2 | First attach | legacy web | H2 on every applied answer, then H4 with nothing sent. | R1, R2, R7. | Its own amendment 110 detection. | I1 |
-| A3 | First attach | legacy native | As A2. | As A2. | As A2. Never sees an unknown type. | I1 |
-| A4 | Same-peer socket replacement, one `restart_ice` (recovery in flight) | declaring | G4 or G1. The answer on `B` → H1 (bind `B`). If `T` has already failed, H5 at once. | R1 (`B` current, `A` displaced), R9, R2, R7. Then R4 to `B`. | C6, C3, C1, C2. `dtls(P)` holds for the kept `P` → C7. | I2, I3 |
-| A5 | Same-peer socket replacement, no renegotiation | declaring | `bind` stays `A`. H4 → H5 to `A`. | R5 drops it: `A` is not current. | C15: its own detection is normative (h). | I1, I3, I4 |
-| A6 | Same-peer socket replacement, either kind | legacy web, legacy native | H2: never bound. | R7, R9. | Its own detection. | I1 |
-| A7 | Takeover by another peer after DTLS (amendment 27) | declaring taker; declaring displaced | The taker's answer → H3 → H8: `T` and bind `A` gone. O1 for `T'`, then H1 (bind `B` on `T'`). | R1 displaces `A` (`4410`). R7. | Taker: C1, C2. Displaced: `4410`, nothing more. | I1, I2, I4 |
-| A8 | Takeover by another peer after DTLS | legacy taker | H3 → H8, then H2 on `T'`. | As A7. | Taker: nothing new. | I1 |
-| A9 | Takeover in place before DTLS (amendment 27, same certificate) | declaring or legacy taker | The taker's first answer → H3 (re-offer) or H1/H2. Its applied answer sets `bind` to `B` (declaring) or none (legacy). Until then `bind` = `A`. | R1 displaces `A`. Any report to `A` → R5. | Declaring: C1, C2. Legacy: nothing new. | I1, I4 |
-| A10 | Rebuild after failure | declaring | H4 → H5 to `A`. Then `P2`'s `restart_ice` → G4 or G1 (H7: no report). `P2`'s answer → H3 (new peer: DTLS was established on `T`) → H8 → O1 → H1 (bind `B` on `T'`) → H6. | R4 to `A`. R1 (`B`, displaces `A`), R8 or R9, R7. | C7, C11 (all of `A` and `P1` dropped), C6, C3, C1, C2, C13. A report before `dtls(P2)` → C10. | I2, I3, I4 |
-| A11 | Rebuild after failure | legacy web, legacy native | H4: nothing sent. D1 starts the idle window. | — | Rebuild only through its own detection, inside D1's window. | I1, I3 |
-| A12 | WebTransport with an idle tail | any | The tail has no applied answer, so `bind` none. A tail failure → D5; H5 fails "media owner". | No socket open. | — | I1, I4 |
-| A13 | WebTransport takes the media from a bound WebRTC client | declaring | H9 drops bindings. `error taken_over`. D3 clears any deadline. | Relays the `error`, closes `A` with `4410`. | Ends on `4410`. | I1, I2 |
-| A14 | WebTransport after fallback | declaring | WebTransport is closed first (`transport-webtransport.md` §Falling back). G1. The answer → H1 on the tail, or H3 → H8 → H1 on `T'` if the tail had a peer before. Then as A1. | R1 (`F`), R9, R7. | C3, C1, C2, then as A1. | I1, I2 |
-| A15 | WebTransport after fallback | legacy web, legacy native | H2: never bound. | As A14. | Its own detection. | I1 |
+| # | Scenario | Client | Trace | Inv. |
+|---|---|---|---|---|
+| A1 | First attach. The first offer is written before the client's first request is read. | declaring | h G0, O1 (first offer, unasked) · r R4 (buffered) · c opens `S` · r R1 (mint `A`, flush, `awaiting`) · c C3, if it requests on open · r R8 drops it · c C5, C1, C2 · r R7 (`A`) · h O4, H1 (`bind (A, C)`), H13, H6. Later: h H4, D1, H5 · r R5 · c C7. | I1, I2 |
+| A2 | First attach. The client's request reaches the host before the first offer leaves. | declaring | c opens `S` · r R1 (nothing buffered) · c C3 · r R9 · h G2 (absorbed) · h G0, O1 · r R3 · c C5, C1, C2 · r R7 · h H1, H13, H6. | I1, I2 |
+| A3 | First attach, either ordering. | legacy web, legacy native | As A1 or A2 up to the answer, then h H2. Later h H4: H5 fails, nothing is sent. c: its own detection. | I1 |
+| A4 | Same-peer re-attach with renegotiation (a media recovery in flight). | declaring | c: old socket `A` closes · c C6 (`restart := idle`; `S := B`) · r R1 (mint `B`, `A` displaced) · c C3 · r R9, or R8 if R1 flushed an offer to `B` (that offer serves it) · h G1, G5 or G3 · r R3 · c C5, C1, C2 · r R7 (`B`) · h O4, H1 (`bind (B, C)` on `T`: same peer, applied). If `T` already failed after DTLS: H5 at once · r R5 · c C7, the one rebuild. A report to `A` written earlier was dropped by R6, or lost on the dying socket before the client acted on it; one it did act on retired `P` (C7), so `P` never answers on `B`. | I2, I3 |
+| A5 | Same-peer re-attach without renegotiation. | declaring | c C6, no request · r R1 (`B`) · no answer on `B`, so no R7 · h: `bind` stays `(A, C)` · h H4, H5 to `A` · r R6 (`A` is not current) · c C15 decides. | I1, I3, I4 |
+| A6 | Same-peer re-attach, either kind. | legacy web, legacy native | h H2 earlier: never bound. Nothing new. | I1 |
+| A7 | Takeover by another peer after DTLS (amendment 27). | taker `X` declaring; displaced `W` declaring | `X` opens `B` · r R1 (`A` displaced: `4410` to `W`, which ends) · `X` C3 · r R9, or R8 if an offer was flushed · h G1 or G5 · `X` C1, C2 · r R7 (`B`) · h O4: a new peer (DTLS started on `T`, another ufrag) · H3, H8 (`T` retired with `bind (A, C)` and any unwritten report), O2 · h G0, O1 for `T'` (amendment 27's further offer) · r R3 · `X` C1, C2 · r R7 · h O4, H1 (`bind (B, C)` on `T'`), H13, H6. | I1, I2, I4 |
+| A8 | Takeover by another peer after DTLS. | legacy taker | As A7 to `T'`, then h H2. | I1 |
+| A9 | Takeover in place before DTLS starts on `T` (amendment 27, same certificate). | taker declaring or legacy | `X` opens `B` · r R1 (`A` displaced) · `X` C3 · r R9 · h G1 or G5 · `X` answers `T`'s offer · h O4: same fingerprint, no DTLS on `T`, another ufrag, so amendment 27's late answer · H3, G8, O1 (`T` offers again) · `X` C1, C2 · h H1 (`B`) for a declaring `X`, H2 for a legacy one. Until then `bind` stays `(A, C)`, and any report to it is dropped by R6 (`A` displaced). | I1, I4 |
+| A10 | Rebuild after failure. | declaring, bound `(A, C)` on `T` | h H4, D1, H5 · r R5 · c C7 (`P1`, `A` retired; `W` cleared; episode starts; `P1` kept open) · c mints, opens `B` · r R1 (`B`; `A` displaced: its `4410` is dropped by C11, since the attach had begun) · c C17 (`B` open, `P2` exists) · c C3 for each `pc` · r R9, or R8 · h G1 or G5 (H7: no report) · c C1, C2 (`P2` answers `T`'s offer; `P1` closed) · r R7 (`B`) · h O4: a new peer (DTLS was established on `T`) · H3, H8, O2 · h G0, O1 for `T'` · c C1, C2 · h H1 (`B` on `T'`), H13, H6, D3 when `T'` is routed · c C13. A report reaching `B` before `dtls(P2)`: C10. The rebuild is bounded by whichever host clock ends first: D4, or amendment 92's grace if the host saw `P1`'s association end. | I2, I3, I4 |
+| A11 | Rebuild after failure. | legacy web, legacy native | h H4 (H5 fails: no binding), D1 · c: its own amendment 110 detection, then a rebuild as A10 without reports · h D3 when routed. If it never rebuilds, D4, or amendment 92 if the host sees the association end. | I1, I3 |
+| A12 | WebTransport with an idle tail. | any | WebTransport is the media owner, with no WebRTC selection · h G0 (tail offer) · r R4 (buffered; no socket) · the tail's ICE fails · h D5; H5 fails (not the selected owner, no binding). | I1, I4 |
+| A13 | WebTransport takes the media from a bound WebRTC client. | declaring on `A` | h H9 (selection cleared, bindings and unwritten reports gone), D3 · h `error taken_over` · r R3 to `A`, then closes `A` `4410` · c: taken over (C11b if a rebuild was under way and its attach had not begun). Later tail failures: D5. | I1, I2 |
+| A14 | The WebTransport client closes; the tail is unowned. | any | h H14 (nothing selected) · a tail failure before any WebRTC answer is applied: D5. No report, no deadline. | I1 |
+| A15 | WebTransport after fallback, onto a fresh tail (never negotiated). | declaring | c closes WebTransport (`transport-webtransport.md` §Falling back) · h H14 · c opens `F` · r R1 (flushes the buffered tail offer: `awaiting`) · c C3 · r R8, or R9 then h G2 or G5 · c C1, C2 · r R7 (`F`) · h O4, H1 on the tail (its first answer, applied), H13 · then as A1. | I1, I2 |
+| A16 | WebTransport after fallback, onto a tail that had a WebRTC peer before WebTransport took over. | declaring | As A15 up to the answer · h O4: a new peer · H3, H8, O2 · h G0, O1 for `T'` · c C1, C2 · h H1 on `T'`, H13. | I1, I2 |
+| A17 | WebTransport after fallback. | legacy web, legacy native | As A15 or A16, then h H2. Never bound. | I1 |
+| A18 | Audio-only failure. | declaring | h H4 on the audio transport, D7 (no deadline), H5 · r R5 · c C8 (`W` = 10 s; episode starts; no more audio `restart_ice`) · video media keeps arriving, but C13 waits while `W` is set · c C9 at the documented input-idle threshold or at `W` · as C7: the old video connection stays open until the rebuild's video answer is sent; the host replaces it under amendment 27 · c C17, then C13 on the rebuild's video. A `"video"` report or C15 during the wait → C7, which clears `W`: one rebuild. | I2 |
+| A19 | Audio-only failure. | legacy web, legacy native | h H4: H5 fails; D7. The session runs without audio, as before this amendment. | I1 |
 
 ## 6. Appendix B: version mixes and lost messages
 
-| # | Control plane | Host | Client | Path | Inv. |
+| # | Control plane | Host | Client | Trace | Inv. |
 |---|---|---|---|---|---|
 | B1 | old | old | any | Nothing of this amendment exists. Amendment 110 alone. | I1, I3 |
-| B2 | old | new | declaring | No envelope is stamped, so every applied answer → H2 and no report is ever sent. `offer_seq` is relayed verbatim and echoed (O1). | I1, I3 |
+| B2 | old | new | declaring | No envelope is stamped, so every applied answer → H2 and no report is ever sent. `offer_seq` is relayed verbatim and echoed (O1, O4). | I1, I3 |
 | B3 | old | new | legacy | As B2. The legacy client ignores `offer_seq`. | I1 |
-| B4 | new | old | declaring | R7 stamps. The old host ignores `attachment_id` and `accepts`, sends no report and no `offer_seq`. The client relies on C15. R8 is unchanged from today. | I1, I3 |
+| B4 | new | old | declaring | R7 stamps. The old host ignores `attachment_id` and `accepts`, and sends no report and no `offer_seq`. The client relies on C15. R8 is unchanged from today. | I1, I3 |
 | B5 | new | old | legacy | Nothing new reaches anyone. | I1 |
 | B6 | new | new | declaring | §5 declaring rows. | I1–I4 |
 | B7 | new | new | legacy | §5 legacy rows: H2, never bound. | I1 |
-| B8 | live downgrade, new → old | new | any | The host's connection ends → H11 drops every binding and every report not yet written, including one queued at the moment of disconnect. Then as B2. | I1 |
+| B8 | live downgrade, new → old | new | any | The host's connection ends: H11 drops every binding and every report not yet written, including one queued at the moment of disconnect. An answer whose apply completes after that is not applied (§0). Then as B2. | I1 |
 | B9 | live upgrade, old → new | new | declaring | H11 (nothing bound). New sockets get ids. A client that re-attached without renegotiating stays unbound (A5). | I1, I3 |
-| B10 | same version, connection blip | new | declaring | H11, then as B9. | I1, I3 |
-| B11 | new | live downgrade, new → old | any | Recreating the node agent ends its sessions. Nothing carries over. Then B4 or B5. | I1 |
-| B12 | new | new | live downgrade (a reload into an older client) | A new peer on a new socket: H3 → H8, then H2. Never bound. | I1 |
+| B10 | same version; the host's connection blips | new | declaring | H11 drops every binding and every unwritten report. The client's socket stays open and current with the same id (R13 closes it only if it sends while the host is away). A failure after the reconnect sends no report until that connection carries a fresh stamped answer that the host applies (H1). Without one, the client relies on C15. | I1, I3 |
+| B11 | new | live downgrade, new → old (a process restart) | any | The agent process restarts, and that ends its sessions: nothing carries over. Then B4 or B5. | I1 |
+| B12 | new | new | live downgrade (a reload into an older client) | A new peer on a new socket. After DTLS on `T`: H3, H8, then H2 on `T'`. Before DTLS: the in-place path (A9), then H2. After the session ended: `4404`, or `409` on the mint. Never bound. | I1 |
 
-| # | Lost | Path | Inv. |
-|---|---|---|---|
-| L1 | The declaring `answer` | Not applied, so no binding. The client is idle (C2). The host's gate lapses (G6). Then C3, C4 and C15. | I3 |
-| L2 | `transport_failed` (R5; a dying socket; H11) | C15. | I3 |
-| L3 | A `restart_ice` | `requested` until C5 or C6. Attempts are spent (C4). Then C15 and C14. | I3 |
-| L4 | An `offer` | As L3. | I3 |
-| L5 | The envelope `attachment_id` (a relay that strips it) | H2: unbound. Then C15. | I1, I3 |
-| L6 | Nothing lost: a report arrives after the rebuild was chosen | C10 and C11 drop it. | I2 |
+| # | Lost message | Where it was lost | States after | Fallback, compared with amendment 110 | Inv. |
+|---|---|---|---|---|---|
+| L1a | The declaring `answer` | Client → relay (the socket dies) | r: `awaiting` stays set until R12. h: the gate stays `asked` until G7. c: `idle` (C2 wrote it). | C6 on the new socket, then C3. Or, on the same socket, C3, whose next request R8 may drop once and leave `requested` (C4), then C15. The same as losing any answer today. | I3 |
+| L1b | The declaring `answer` | Relay → host (the connection ends) | r: `awaiting` false. h: not applied; H11. c: `idle`. | The next C3 · R9 · G5 or G1 · C1, C2 · H1 binds again. No worse. | I3 |
+| L2 | `transport_failed` | At the host (H1, H2, H8–H11 discard it), at the relay (R2, R6), on a dying socket, or at the client (C10). | c: not `replacing`. | C15, every branch: a browser whose ICE reads `failed` rebuilds at once; otherwise the silence bound or spent attempts. Exactly amendment 110 without a report. Reference: the video-only 4-tuple drop (I3). | I3 |
+| L3a | `restart_ice` | Client → relay (the socket dies first) | r: nothing. h: nothing. c: `requested` on the dying socket. | C6 ends it on the new socket. The same as today. | I3 |
+| L3b | `restart_ice` | Relay → host (the host's connection ends after R9) | r: forwarded. h: never saw it. c: `requested`. | C4 spends attempts until C6 or C15, within `E`. The same as today. | I3 |
+| L3c | `restart_ice` | Dropped by design at R8 | r: `awaiting` false. h: nothing. c: `requested` until the written offer arrives (C5). | That offer serves it. If the client cannot apply it, C2b, then L4(c). The same as today. | I3 |
+| L4 | An `offer` | (a) host → relay (the connection ends); (b) the relay wrote it but the client never read it (the socket died); (c) the client read it but cannot apply it (C2b) | (a) h: `asked`; c `requested`. (b) r `awaiting` set on a dead socket; c `requested` until C6. (c) c `idle`, with r `awaiting` set. | (a) G7 after 15 s; C4, then C15. (b) C6. (c) The next request is dropped once (R8), then C4, then C15. The same as today. | I3 |
+| L5a | The stamp on an answer (a relay that strips it) | Relay | h H2: unbound. | C15. | I1, I3 |
+| L5b | The stamp on a report | Relay | r R2 drops a `transport_failed` without an id. | C15. | I1, I3 |
+| L6 | Nothing lost: a report, a timer or an answer already queued when retirement begins | — | h: H1, H2 and H8–H11 discard unwritten reports. r: R6's write-time check drops a report queued for a socket displaced before the write. c: C11 drops reports, answers being produced, attempts and timers for retired peer connections; C7 clears `W`. | — | I2 |
 
 ## 7. History: what this replaces
 
@@ -368,20 +518,24 @@ takes.
   reconnection: every bullet from "Why" to "Unchanged". Its idle-window rule is kept as rows D,
   refined as in the unmerged correcting draft (`amend/111-cut`, r2). Its report rule changes:
   - The host no longer sends a report in reply to `restart_ice` (H7).
-  - The host no longer sends a report once per transport to whatever socket is attached (H1–H5).
-  - The 1 s burst that answered a request with nothing is withdrawn (G4).
+  - The host no longer sends a report once per transport to whatever socket is attached (H1–H6).
+  - The 1 s burst that answered a request with nothing is withdrawn (G5).
   - The client's 15 s spacing between requests is withdrawn (C3, C4).
-  - The 15 s lapse is measured from when the offer was asked (G6), as the accreleus/quasar#1774
-    gate measures it.
-- **Its erratum** (WebTransport scope, signed 2026-12-13): replaced by H9, D3, D5, A12–A15.
+  - The 15 s lapse is measured from when the offer was asked (G7), as the accreleus/quasar#1774
+    gate measures it. That gate's existing resets, at amendment 92's grace and at an adoption, are
+    stated too (G9, G10).
+- **Its erratum** (WebTransport scope, signed 2026-12-13): replaced by H9, H13, H14, D3, D5 and
+  A12–A17.
 - **Its second erratum** (`accepts`, signed 2026-12-13): `accepts` is kept. Two of its rules are
   withdrawn, and the binding is now per transport and attachment (H1, H2):
   - "a replacement socket for the same peer keeps it";
   - "an applied answer from the same peer without `accepts` leaves the record as it is".
+
+  Its general rule for new host → client types moves to `signaling.md` §Messages.
 - **Its third erratum** (`attachment_id`, drafted on `amend/111-erratum-3`, never merged): the
-  envelope field is kept (R1, R7, R4–R6), and so is its "ignore before DTLS" client rule (C10).
-  Its delivery rule now also forbids buffering, and it adds H11's rule for reports queued at a
-  disconnect.
+  envelope field is kept (R1, R7, R2, R5, R6), and so is its "ignore before DTLS" client rule
+  (C10). Its delivery rule now also checks at write time and forbids buffering. H11 adds the rule
+  for reports queued at a disconnect.
 - **The pointers** to amendment 111 in `signaling.md` §Messages and §Mid-session reconnection now
   point here.
 - **The correcting draft** `amend/111-cut` stays unmerged as the fallback of record.
