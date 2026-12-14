@@ -12786,8 +12786,11 @@ an explicit `vulkan` is never rewritten. The control plane reads the flag from t
 accepted report. The agent applies the same rule when it checks `resolved_settings`; when the two
 disagree (for example an agent with this amendment and a control plane without it), the agent
 rejects the offer as `resolved_mismatch` (`agent-api.md` `config_policy_state`, `failed`) before
-any restart, the host stays on its last verified
-configuration, and the rejection is reported with a reason an admin can read.
+any restart, and the host stays on its last verified configuration. The rejection is
+recorded on the attempt as `resolved_mismatch` and shown in its remedy, admission follows the
+existing sequence-0 `failed` rule, and the agent logs which GPU's exclusion caused it. A change
+of `vulkan_encode_excluded` on the selected GPU is a relevant device fact: it supersedes a
+waiting approval like any other change below.
 Automatic render-node resolution chooses only that one probed accessible
 node. Explicit `render_node` must match the selected probed node when paired
 with Automatic encoder. A deployment choice still uses only its reported
