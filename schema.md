@@ -3181,7 +3181,11 @@ Migration 0089 creates internal
 CASCADE, connection_incarnation UUID NOT NULL, gpus JSONB NOT NULL CHECK
 (jsonb_typeof(gpus)='array'), readiness JSONB NOT NULL CHECK
 (jsonb_typeof(readiness)='array'), received_at TIMESTAMPTZ NOT NULL DEFAULT
-now())`. A write accepts one validated capacity report's GPU and readiness
+now())`. *(Amendment 112, accreleus/quasar#1793. Signed off 2026-12-14 (delegated sign-off, reported to the owner).)*
+`gpus` holds each GPU object as the control plane's capacity projection serialises it.
+Amendment 112 adds `vulkan_encode_excluded` to that projection, so the flag rides in the
+existing JSONB with no column or migration; an object from an older agent, or written by a
+control plane without this amendment, lacks it, which reads as `false`. A write accepts one validated capacity report's GPU and readiness
 arrays in a host-locked transaction only if its authenticated socket's
 connection incarnation matches the journal gate. Authentication sets that
 connection on the gate as it enters `pending`, before the first capacity

@@ -12777,7 +12777,20 @@ Codec-probe IDs with a suffix do not qualify; missing or renamed media-floor
 checks leave Automatic unresolved. Missing driver identity
 leaves Automatic unresolved. Multiple eligible GPUs are ambiguous unless an
 explicit render node selects exactly one of them. Existing encoder preference maps NVIDIA
-and AMD to `vulkan`, Intel to `va`; an unrecognized vendor is unresolved.
+and AMD to `vulkan`, Intel to `va`; an unrecognized vendor is unresolved. *(Amendment 112,
+accreleus/quasar#1793. Signed off 2026-12-14 (delegated sign-off, reported to the owner).)* A selected GPU reported with
+`vulkan_encode_excluded: true` (`agent-api.md` `capacity.gpus[]`) maps instead to its vendor's
+hardware encoder: NVIDIA to `nvenc`, AMD to `va`. This applies only to the **automatic** choice:
+an explicit `vulkan` is never rewritten. The control plane reads the flag from the same
+`host_hardware_evidence` projection as the rest of this resolution, so it follows the latest
+accepted report. The agent applies the same rule when it checks `resolved_settings`; when the two
+disagree (for example an agent with this amendment and a control plane without it), the agent
+rejects the offer as `resolved_mismatch` (`agent-api.md` `config_policy_state`, `failed`) before
+any restart, and the host stays on its last verified configuration. The rejection is
+recorded on the attempt as `resolved_mismatch` and shown in its remedy, admission follows the
+existing sequence-0 `failed` rule, and the agent logs which GPU's exclusion caused it. A change
+of `vulkan_encode_excluded` on the selected GPU is a relevant device fact: it supersedes a
+waiting approval like any other change below.
 Automatic render-node resolution chooses only that one probed accessible
 node. Explicit `render_node` must match the selected probed node when paired
 with Automatic encoder. A deployment choice still uses only its reported

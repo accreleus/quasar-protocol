@@ -912,6 +912,15 @@ does. Like `render_node`, it is replaced wholesale with the `gpus` set, so a rep
 carrying one clears the stored value rather than keeping a fingerprint of software nothing is
 running.
 
+`gpus[].vulkan_encode_excluded` *(NEW, amendment 112, accreleus/quasar#1793, optional, additive;
+Signed off 2026-12-14 (delegated sign-off, reported to the owner).)* — `true` when the agent excludes Vulkan video encode on this GPU because of the
+driver loaded now (its own compatibility table, for example NVIDIA 620.70.06, accreleus/quasar#1783).
+Absent means `false`. The value is **per GPU** and reflects the driver the agent sees at the time of
+the report, so it may change across an agent restart (a driver upgrade or downgrade). The agent is
+the only source of the table: a consumer never derives exclusion from `driver_identity` or keeps a
+driver list of its own, and the control plane resolves an Automatic encoder (`control-api.md`
+§RH05 Automatic) from the latest accepted report, never from a stored earlier copy.
+
 `gpus[].codecs` *(NEW, amendment 12, #296, optional, additive)* — the **GPU codec set**: the wire
 codecs this GPU can encode, a subset of `["h264", "h265", "av1"]` in the same vocabulary as the
 host-level `codecs`. A *usable* GPU is one with `encode_slots_total > 0`. `h264` is always present on a usable GPU; it is the floor. A GPU with zero slots (a render-node pin reports every other GPU that way) may omit `codecs` or report `[]`; the control plane never places on it and the host-level union ignores it. A codec above the
