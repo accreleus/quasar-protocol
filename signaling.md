@@ -575,9 +575,11 @@ Two bounded recovery paths are defined:
 >   control plane and host only (`agent-api.md` §Signaling relay). No close code or API route.
 > - **Invariants.** A client that never sent `accepts` on its current attachment never receives
 >   `transport_failed`, in any version mix. No sequence makes a client rebuild more than once per
->   host transport failure; the failures of one generation's transports count as one. Losing any
->   single message leaves the client no worse than amendment 110. The host needs no knowledge of
->   browser sockets beyond the attachment id it was handed.
+>   host transport failure; the failures of one generation's transports count as one. Losing
+>   `transport_failed` preserves all amendment 110 detection branches and retry accounting within
+>   the episode deadline; a message lost inside a report-triggered rebuild reaches the bounded
+>   replacement recovery (C17, C15). The host needs no knowledge of browser sockets beyond the
+>   attachment id it was handed.
 > - **In short.**
 >   - The host reports a failed transport once, and only to the attachment whose declaring
 >     answer it last applied to that transport, after that transport's DTLS was established.
