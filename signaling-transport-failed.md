@@ -49,8 +49,9 @@ plane and host. No close code or API route changes.
     does not refuse the video m-line (port 0 or `a=inactive`). After an adoption, the adopting
     viewer's first such answer selects it.
   - A WebTransport client taking the media clears the selection, and so does an adoption.
-  - When the WebTransport client that is the media owner closes or leaves, nothing is selected:
-    a WebRTC tail stays unowned until an answer selects it. A WebTransport client that never took
+  - When a WebTransport client that is the media owner (it took the media, H9, and no answer has
+    selected a WebRTC owner since, H13) closes or leaves, nothing is selected: a WebRTC tail stays
+    unowned until an answer selects it. A WebTransport client that never took
     the media changes no selection when it closes.
   - The owner's transports are its current video transport and its current audio transport.
 - **Retired (client).** A peer connection or socket the client stopped using because it chose a
@@ -90,8 +91,9 @@ Each invariant is a property of the tables in §2. Each names the test that chec
     this amendment.
   - *Reference row:* the lab's video-only 4-tuple drop (the video peer connection's path dropped,
     audio untouched; the row amendment 110's measurement used). It must pass three ways:
-    - a declaring browser starts its rebuild once the report reaches it, one message trip after
-      the host's ICE failure and before its own detection (C15) would fire, and video returns;
+    - a declaring browser starts its rebuild no later than its own detection (C15) would start
+      it, and starts it on the report when the report reaches it first (one message trip after
+      the host's ICE failure); video returns;
     - with the report dropped, the browser rebuilds through C15 no later than amendment 110 alone
       would;
     - audio media during the drop neither ends the episode nor resets its attempts.
@@ -132,7 +134,7 @@ Per `pc`: the restart gate (rows G), and `seq` and `ans` (rows O). Per session: 
 | H11 | any | A control-plane connection ends. | — | `bind := none` wherever it names that connection. | Those bindings, and every report not yet written to that connection. |
 | H12 | `failed` | Any further ICE change on `T`. | — | Nothing: `T` never leaves `failed`. | — |
 | H13 | any | The host applies the first answer on a video transport (after an adoption, the adopting viewer's first answer), and the answer does not refuse the video m-line. | Amendment 54's takeover of a WebTransport client, if one is connected. | The selected owner is that peer. | — |
-| H14 | A WebTransport client is the media owner (H9) | That WebTransport client closes or leaves. | — | Nothing is selected. A WebRTC tail stays unowned until H13. | — |
+| H14 | A WebTransport client is the media owner: it took the media (H9), and no answer has selected a WebRTC owner since (H13). | That WebTransport client closes or leaves. | — | Nothing is selected. A WebRTC tail stays unowned until H13. | — |
 
 **The restart gate (per `pc`; H8, G9 and G10 reset it).** The gate built for
 accreleus/quasar#1774, with its existing resets. A host released before it makes a new offer for
@@ -390,8 +392,8 @@ These restate §2 by actor.
   - Such a rebuild replaces a video peer connection that still works. The client keeps that
     connection open until the rebuild's video answer has been sent, or the rebuild ends (C11b,
     C14), then closes it (C7). Closing it earlier ends the host's input association, and
-    amendment 92's grace (about 11 s) would then bound the rebuild whatever `E` says. Once the host has replaced the transport
-    (amendment 27), the old peer leaving does not end the session.
+    amendment 92's grace (about 11 s) would then bound the rebuild whatever `E` says. Once the
+    host has replaced the transport (amendment 27), the old peer leaving does not end the session.
 - **A rebuild in progress** (C11, C11b, C17).
   - Once the client chooses a rebuild, it sends no signaling for the retired peer connections on
     any socket, and ignores everything that arrives for them or on a retired socket.
@@ -430,9 +432,12 @@ These restate §2 by actor.
     - twice the time C15 takes to fire, plus the audio wait (10 s), plus the time of two
       rebuilds. A single message lost inside a rebuild, the one the audio wait started included,
       leaves the rebuild's peer connections without media, and C15 then fires again on them,
-      counted from C17 (§6 L3, L4). The first rebuild's time up to C17 counts too.
+      counted from C17 (§6 L3, L4). (The first rebuild counts only up to C17, so this is an upper
+      bound.)
 
-    A client whose own detection would put that past 120 s shortens its detection.
+    A client documents the time its detection (C15) takes to fire and the time it allows one
+    rebuild. If the second case would then pass 120 s, it MUST shorten its detection until both
+    cases fit.
   - Starting a rebuild, sending an answer, reaching DTLS, replacing a socket and renegotiating do
     not reset or extend it.
   - When `E` passes, the client cancels pending work, stops recovering and reports the failure.
