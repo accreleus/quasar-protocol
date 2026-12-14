@@ -204,7 +204,7 @@ Per `pc`: the restart gate (rows G), and `seq` and `ans` (rows O). Per session: 
 | H9 | any | A WebTransport client becomes the media owner (amendment 54). | — | The selection is cleared. `bind := none` on every WebRTC transport of the session. D3. | Those bindings, and any report not yet written. |
 | H10 | any | A runtime is adopted (amendment 39). | As amendment 39. | The selection is cleared. `bind := none` on its transports. G10, D3. | Those bindings, and any report not yet written. |
 | H11 | any | A control-plane connection ends. | — | `bind := none` wherever it names that connection. | Those bindings, and every report not yet written to that connection. |
-| H12 | `failed` | Any further ICE change on `T` (including an ICE restart that returns `T`'s ICE to `connected` or `completed` while `T` is not routed under its class, D3), or video-delivery receipt evidence returning on `T` (a receiver report for the sent video received after the failure). | — | While `T` is not routed under its class (D3), nothing changes: `T` stays `failed`, for the report and the idle deadline alike, and a running deadline stays running (D2). On a class (a) transport (D3), once `T` has established ICE and DTLS and video-delivery receipt evidence returns (a receiver report for the sent video received after the failure, so `T` becomes routed under class (a)), `failed := false` whether or not a deadline runs, and D3 clears any running deadline, so a later ICE failure of `T` is H4 again (D1; a later evidence loss also re-arms D1 from detection). On a class (b) transport (D3), once `T`'s ICE has failed it never leaves `failed` while it stays class (b), so an ICE change back to `connected` or `completed` alone never clears `failed` or a running deadline — only a successor transport, H9, H10, or promotion to class (a) on `T`'s second receiver report (after which it may clear on evidence under class (a)) clears the deadline. | — |
+| H12 | `failed` | Any further ICE change on `T` (including an ICE restart that returns `T`'s ICE to `connected` or `completed` while `T` is not routed under its class, D3), or video-delivery receipt evidence returning on `T` (a receiver report for the sent video received after the failure). | — | While `T` is not routed under its class (D3), nothing changes: `T` stays `failed`, for the report and the idle deadline alike, and a running deadline stays running (D2). On a class (a) transport (D3), once `T` has established ICE and DTLS and video-delivery receipt evidence returns (a receiver report for the sent video received after the failure, so `T` becomes routed under class (a)), `failed := false` whether or not a deadline runs, and D3 clears any running deadline, so a later ICE failure of `T` is H4 again (D1; a later evidence loss also re-arms D1 from detection). On a class (b) transport (D3), once `T`'s ICE has failed it never leaves `failed` while it stays class (b), so an ICE change back to `connected` or `completed` alone never clears `failed` or a running deadline — only a successor transport, H9, H10, or promotion to class (a) on the first receiver report on `T` that advances on an earlier one (after which it may clear on evidence under class (a)) clears the deadline. | — |
 | H13 | any | Per video transport: the host applies the first answer on that video transport that does not refuse the video m-line (including a takeover's or rebuild's successor transport, and after an adoption the adopting viewer's first such answer). | Amendment 54's takeover of a WebTransport client, if one is connected. | The selected owner is that peer. | — |
 | H14 | A WebTransport client is the media owner: it took the media (H9), and no answer has selected a WebRTC owner since (H13). | That WebTransport client closes or leaves. | — | Nothing is selected. A WebRTC tail stays unowned until H13. | — |
 
@@ -247,7 +247,7 @@ description that is still answerable stays so.
 |---|---|---|---|---|---|
 | D1 | no deadline; idle window above 0 | The selected owner's current video transport reaches ICE `failed`, or — if it is a class (a) transport (D3) — video-delivery evidence (D3: RTCP receiver reports for the sent video advancing within the detection window) stops for longer than that window while the host is sending video on that transport and its ICE reads `connected` or `completed` (when the host is sending no video on that transport, no evidence is expected, so none is lost; a class (b) transport is never reaped for lack of receiver reports, D3). | — | deadline := `now` + the idle window (§PeerConnection loss, 120 s by default), where `now` is the instant the host detects the loss on whichever branch detects first: on the evidence-loss branch, the detection window passing with no new receipt evidence; on the other branch, the ICE failure. A later indication does not move a running deadline (D2). | — |
 | D2 | deadline | Another failure, continued loss of delivery evidence, an ICE state change that leaves the transport not routed under its class (H12, D3), a signaling attach, an offer, an answer, a transport retired, an event from a retired transport, or an amendment 92 rejoin. | — | Deadline kept. | — |
-| D3 | deadline | Any of: the selected owner's current video transport has established ICE and DTLS and is **routed** under its transport class below; a WebTransport client becomes the media owner (H9); the runtime is adopted (H10). Transport classes for a video transport: **(a)** a transport on which, since it became current, an RTCP receiver report for the sent video has advanced on an earlier one (so at least two have been seen and an interval has been observed) follows the evidence rule — it is routed only while receiver reports for the sent video advance within the detection window `max(floor, 2 × max(last observed RR interval, the host's configured RTCP interval))` (`floor` is host-documented; informative: 30 s from accreleus/quasar#1781; ICE, DTLS or connection state alone is never evidence); after a loss is detected on it (an ICE failure, or the evidence branch of D1), it is routed again only once a receiver report for the sent video received after that detection advances (H12), and becoming routed under class (a) also clears `failed` whether or not a deadline runs (H12) so a later ICE failure or evidence loss re-arms D1 from detection; **(b)** any other transport (since it became current, no receiver report for the sent video has advanced on an earlier one: none, or a single report) is routed while ICE and DTLS are connected, video is kept, and the host is sending — **only while its ICE has never failed (H12)** (an ICE failure on it is handled as an ICE failure, D1, and once its ICE has failed it never leaves `failed` while class (b), so only a successor transport, H9, H10, or promotion to (a) clears the deadline; a peer that never sends receiver reports, or has sent only one, is never reaped for lack of them). The second receiver report for the sent video (the first that advances on an earlier one) moves a transport from **(b)** to **(a)** permanently, including after an ICE failure (after which it may clear `failed` and the deadline on evidence under class (a)). Only the selected owner's current video transport clears a deadline, and the host cannot tell a rebuild's new transport from another viewer's takeover (both are new peers, amendment 27), so a class **(b)** transport that becomes the selected owner's current video transport (from its first applied answer, H13) clears a running deadline under **(b)**'s test whenever its own ICE has never failed. *(A successor transport is sent video from its first answer, so receipt evidence follows once the peer sends receiver reports.)* | — | Deadline cleared (on a class (a) transport that became routed under (a), H12 sets `failed := false` whether or not a deadline runs). | — |
+| D3 | deadline | Any of: the selected owner's current video transport has established ICE and DTLS and is **routed** under its transport class below; a WebTransport client becomes the media owner (H9); the runtime is adopted (H10). Transport classes for a video transport: **(a)** a transport on which, since it became current, an RTCP receiver report for the sent video has advanced on an earlier one (so at least two have been seen and an interval has been observed) follows the evidence rule — it is routed only while receiver reports for the sent video advance within the detection window `max(floor, 2 × max(last observed RR interval, the host's configured RTCP interval))` (`floor` is host-documented; informative: 30 s from accreleus/quasar#1781; ICE, DTLS or connection state alone is never evidence); after a loss is detected on it (an ICE failure, or the evidence branch of D1), it is routed again only once a receiver report for the sent video received after that detection advances (H12), and becoming routed under class (a) also clears `failed` whether or not a deadline runs (H12) so a later ICE failure or evidence loss re-arms D1 from detection; **(b)** any other transport (since it became current, no receiver report for the sent video has advanced on an earlier one: none, a single report, or only reports that do not advance) is routed while ICE and DTLS are connected, video is kept, and the host is sending — **only while its ICE has never failed (H12)** (an ICE failure on it is handled as an ICE failure, D1, and once its ICE has failed it never leaves `failed` while class (b), so only a successor transport, H9, H10, or promotion to (a) clears the deadline; a peer that never sends receiver reports, or has sent only one, is never reaped for lack of them). The first receiver report for the sent video that advances on an earlier one (the second at the earliest) moves a transport from **(b)** to **(a)** permanently, including after an ICE failure (after which it may clear `failed` and the deadline on evidence under class (a)). Only the selected owner's current video transport clears a deadline, and the host cannot tell a rebuild's new transport from another viewer's takeover (both are new peers, amendment 27), so a class **(b)** transport that becomes the selected owner's current video transport (from its first applied answer, H13) clears a running deadline under **(b)**'s test whenever its own ICE has never failed. *(A successor transport is sent video from its first answer, so receipt evidence follows once the peer sends receiver reports.)* | — | Deadline cleared (on a class (a) transport that became routed under (a), H12 sets `failed := false` whether or not a deadline runs). | — |
 | D4 | deadline | The deadline passes. | The session ends on the peer-loss idle path, with that path's `end_reason` and `state_detail`. | — | — |
 | D5 | any | A transport that is not the selected owner's fails or loses delivery evidence: an unused or unowned tail, a retired transport, or a WebRTC transport while WebTransport carries the media. | — | — | The event. |
 | D6 | any | The current `"input"` association ends. | Amendment 92: its stop-in-flight check and its rejoin grace, whether or not a deadline runs. | A rejoin keeps a running deadline. | — |
@@ -362,7 +362,7 @@ These restate §2 by actor.
   deadline from detection (H12, D1). On a class **(b)** transport, once its ICE has failed it
   never leaves `failed` while it remains class **(b)**, so an ICE return to `connected` or
   `completed` alone never clears `failed` or a running deadline; only a successor transport, H9,
-  H10, or promotion to class **(a)** on its second receiver report (after which it may clear on
+  H10, or promotion to class **(a)** on its first receiver report that advances on an earlier one (after which it may clear on
   evidence) clears the deadline (H12). It sends the report on
   the binding's connection, and never resends it or holds it for later. Until it is written, a
   report belongs to its transport, binding and connection. A retirement, a binding change or a
@@ -436,15 +436,15 @@ These restate §2 by actor.
       whether or not a deadline runs (H12) and clears any running deadline, so a later ICE failure
       or a new evidence loss re-arms the deadline from detection (D1).
     - **(b)** Any other transport (since it became current, no receiver report for the sent video has
-      advanced on an earlier one: none, or a single report) is routed while ICE and DTLS are
+      advanced on an earlier one: none, a single report, or only reports that do not advance) is routed while ICE and DTLS are
       connected, video is kept, and the host is sending — **only while its ICE has never failed
       (H12)**. An ICE failure on it is handled as an ICE failure (D1), and once its ICE has failed
       it never leaves `failed` while it remains class **(b)**, so an ICE return to `connected` or
       `completed` alone leaves the deadline running; after that, only a
       successor transport, H9, H10, or promotion to class **(a)** clears the deadline. A peer that
       never sends receiver reports, or has sent only one, is never reaped for lack of them.
-    - The second receiver report for the sent video (the first that advances on an earlier one)
-      moves a transport from **(b)** to **(a)** permanently, including after an ICE failure (after which it may clear `failed` and the
+    - The first receiver report for the sent video that advances on an earlier one (the second at
+      the earliest) moves a transport from **(b)** to **(a)** permanently, including after an ICE failure (after which it may clear `failed` and the
       deadline on receipt evidence under class **(a)**). Only the selected owner's current video
       transport clears a deadline, and the host cannot tell a rebuild's new transport from another
       viewer's takeover (both are new peers, amendment 27), so a class **(b)** transport that
@@ -452,12 +452,12 @@ These restate §2 by actor.
       clears a running deadline under **(b)**'s test whenever its own ICE has never failed. *(A
       successor transport is sent video from its first answer, so receipt evidence follows once the
       peer sends receiver reports.)*
-    - *(Informative — known limits: (1) A class **(b)** peer (fewer than two receiver reports, D3) whose ICE
+    - *(Informative — known limits: (1) A class **(b)** peer (no receiver report advancing on an earlier one, D3) whose ICE
       fails and then truly recovers in place is ended one idle window later unless its receiver
       reports promote it to class **(a)** (D3) or it rebuilds onto a successor transport; amendment 110 measured that a failed transport does
       not carry video again in place, so this rule fails safe, and clients rebuild onto a successor
       transport anyway. (2) A rebuilt class **(b)** transport that becomes the selected owner's
-      current transport, reads connected, carries no video and sends fewer than two receiver reports
+      current transport, reads connected, carries no video and stays class **(b)**
       clears a running
       deadline under **(b)**'s test and keeps the pre-0.6.8 behaviour. (3) A peer that has sent at
       least two receiver reports and then stops reporting while still receiving video is ended one
@@ -998,16 +998,16 @@ send nothing.)
   refined as in the unmerged correcting draft (`amend/111-cut`, r2): D1 starts the deadline at
   detection (`now + idle window`, on whichever branch detects first — ICE failure, or the
   detection window passing with no new receipt evidence; a later indication does not move a running
-  deadline, D2), D3 splits video transports into class **(a)** (at least two RTCP receiver reports
-  for the sent video seen since it became current, the second advancing on an earlier one: routed only while receiver reports advance within
+  deadline, D2), D3 splits video transports into class **(a)** (an RTCP receiver report
+  for the sent video that, since it became current, has advanced on an earlier one, so at least two have been seen: routed only while receiver reports advance within
   the detection window `max(floor, 2 × max(last observed RR interval, the host's configured RTCP interval))`, with
   host-documented `floor`, informative 30 s from accreleus/quasar#1781, and never ICE, DTLS or connection
   state alone; becoming routed under class (a) clears both any running deadline and `failed`, H12,
-  so a later ICE failure or evidence loss re-arms D1 from detection) and class **(b)** (fewer than two receiver
-  reports seen since it became current: routed while ICE and DTLS are connected, video is kept, and the host is
+  so a later ICE failure or evidence loss re-arms D1 from detection) and class **(b)** (any other: since it became current, no receiver
+  report for the sent video has advanced on an earlier one: routed while ICE and DTLS are connected, video is kept, and the host is
   sending — only while its ICE has never failed, H12; once its ICE has failed it never leaves
   `failed` while class (b), so after an ICE failure only a successor transport, H9, H10, or
-  promotion to class (a) on its second receiver report — which may then clear on evidence — clears
+  promotion to class (a) on its first receiver report that advances on an earlier one — which may then clear on evidence — clears
   the deadline; never reaped for lack of receiver reports; and because only the selected owner's
   current video transport clears a deadline and the host cannot tell a rebuild's new transport from
   another viewer's takeover, a class (b) transport that becomes the selected owner's current
@@ -1019,15 +1019,17 @@ send nothing.)
   promote it to class (a) or it rebuilds onto a successor transport (amendment 110 measured that a failed
   transport does not carry video again in place, so this fails safe and clients rebuild onto a
   successor transport anyway); (2) a rebuilt class (b) transport that becomes the selected
-  owner's current transport, reads connected, carries no video and sends fewer than two receiver
-  reports clears a running
+  owner's current transport, reads connected, carries no video and stays class (b)
+  clears a running
   deadline under (b)'s test and keeps the pre-0.6.8 behaviour; (3) a peer that has sent at least two
   receiver reports and then stops reporting while still receiving video is ended one detection
   window plus one idle window after its last report; a conformant RTP receiver does not do this.
   Revision 15 promotes a transport from class (b) to class (a) on its second receiver report for
   the sent video (the first that advances on an earlier one), not its first, because one report
   gives no observed interval and the window would fall to the floor; a transport with zero or one
-  report stays class (b), and known limit (3) is added. Its report rule changes:
+  report stays class (b), and known limit (3) is added. Revision 17 states that boundary everywhere as
+  D3's test (the first report that advances on an earlier one), so a repeated report never promotes.
+  The signed amendment's report rule changes:
   - The host no longer sends a report in reply to `restart_ice` (H7).
   - The host no longer sends a report once per transport to whatever socket is attached (H1–H6).
   - The 1 s burst that answered a request with nothing is withdrawn (G5).

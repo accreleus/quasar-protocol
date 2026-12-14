@@ -600,8 +600,8 @@ Two bounded recovery paths are defined:
 >     peer connection. It then rebuilds once, within one recovery deadline that runs across
 >     attempts and ends on media on the current video peer connection (or when the deadline passes,
 >     the session ends at the host, or the client is taken over).
->   - A failed video transport of the selected owner — or, on a class (a) transport (at least two
->     RTCP receiver reports for the sent video seen since it became current), loss of video-delivery
+>   - A failed video transport of the selected owner — or, on a class (a) transport (since it became
+>     current, an RTCP receiver report for the sent video has advanced on an earlier one), loss of video-delivery
 >     evidence for longer than the detection window
 >     `max(floor, 2 × max(last observed RR interval, the host's configured RTCP interval))`
 >     (host-documented `floor`; informative: 30 s from accreleus/quasar#1781) while the host is
@@ -611,13 +611,13 @@ Two bounded recovery paths are defined:
 >     current video transport of the selected owner (class (a): advancing receiver reports within
 >     the detection window (after a loss, only a report received after its detection counts), never
 >     ICE, DTLS or connection state alone — clearing both the deadline and `failed` (whether or not
->     a deadline runs) so a later ICE failure or evidence loss re-arms from detection; class (b), fewer than two
->     receiver reports seen since it became current: ICE and DTLS connected, video kept, host sending, only while its
+>     a deadline runs) so a later ICE failure or evidence loss re-arms from detection; class (b), no receiver report for the sent video
+>     advanced on an earlier one since it became current: ICE and DTLS connected, video kept, host sending, only while its
 >     ICE has never failed — once its ICE has failed it never leaves `failed` while class (b), so
 >     after an ICE failure only a successor transport, a WebTransport takeover, an adoption, or
->     promotion to class (a) on its second receiver report, which may then clear on evidence, clears
+>     promotion to class (a) on its first receiver report that advances on an earlier one, which may then clear on evidence, clears
 >     the deadline; never reaped for lack of receiver reports; and because the host cannot tell a
->     rebuild's new transport from another viewer's takeover, a transport with fewer than two receiver reports that
+>     rebuild's new transport from another viewer's takeover, a class (b) transport that
 >     becomes the selected owner's current transport from its first applied answer clears a running
 >     deadline under class (b) while its own ICE has never failed), a WebTransport takeover, or an
 >     adoption clears it. An audio-only failure starts none, and a host sending no video expects no
