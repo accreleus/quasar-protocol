@@ -498,7 +498,11 @@ Two bounded recovery paths are defined:
 >   The client's ICE state is `RTCPeerConnection.iceConnectionState` in a browser and
 >   `webrtcbin`'s `ice-connection-state` in GStreamer. In the first case below the aggregate
 >   connection state is not it: it also reads `failed` for DTLS, which the browser client
->   reports as its own failure.
+>   reports as its own failure. *(Refined by amendment 111, `signaling-transport-failed.md` C15
+>   and §7: for a browser the trigger is `iceConnectionState` `failed`, or `connectionState`
+>   `failed` while `iceConnectionState` is not `connected`/`completed` or while an ICE restart is
+>   pending; `connectionState` `failed` with ICE `connected`/`completed` and no restart pending
+>   remains a DTLS failure reported as the client's own failure with no rebuild.)*
 >   - **A stack whose ICE `failed` follows a sustained outage** (a browser, which reports
 >     `disconnected` first): the client takes `failed` as the host's ICE having failed.
 >     Browser timing varies and can come before the host's ICE fails; the rebuild still
@@ -555,7 +559,9 @@ Two bounded recovery paths are defined:
 >   for transient loss: ICE `disconnected`, a media stall the client detects itself, or an
 >   early `failed` inside the bound above. A stall whose `restart_ice` attempts are spent in
 >   silence may end in a rebuild (second erratum, above). At most one `restart_ice` per `pc`
->   is unanswered on a signaling socket.
+>   is unanswered on a signaling socket. *(Refined by amendment 111, `signaling-transport-failed.md`
+>   C4 and §7: a request with no offer and no error after 15 s is treated as lapsed, matching the
+>   host gate's 15 s lapse in G7, so the next request is not a second unanswered one.)*
 > - **Cost of not following it.** Measured with the native client in the lab
 >   (accreleus/quasar#1775): the host's ICE reached `failed` about 29 s into the measured
 >   30 s client network drops; recovery through a `restart_ice` back-off and then a rebuild took about 60 s, where
@@ -582,18 +588,25 @@ Two bounded recovery paths are defined:
 >   reaches the bounded replacement recovery (C17, C15). The host needs no knowledge of browser
 >   sockets beyond the attachment id it was handed.
 > - **In short.**
->   - The host reports a failed transport once, and only to the attachment whose declaring
->     answer it last applied to that transport, after that transport's DTLS was established.
+>   - The host reports a failed transport once, on ICE failure (never on delivery-evidence loss),
+>     and only to the attachment whose declaring answer it last applied to that transport, after
+>     that transport's DTLS was established.
 >   - The control plane delivers the report only to that socket while it is current, and never
 >     buffers it.
 >   - A client acts on it only on its current socket, once DTLS was established on its current
 >     peer connection. It then rebuilds once, within one recovery deadline that runs across
 >     attempts and ends on media on the current video peer connection (or when the deadline passes,
 >     the session ends at the host, or the client is taken over).
->   - A failed video transport of the selected owner starts the session's peer-loss idle window,
->     unless that window is disabled. An audio-only failure starts none.
+>   - A failed video transport of the selected owner — or loss of video-delivery evidence
+>     (advancing RTCP receiver reports for sent video) while ICE reads `connected` — starts the
+>     session's peer-loss idle window, unless that window is disabled; only restored video-delivery
+>     evidence on the current transport (never ICE, DTLS or connection state alone), a WebTransport
+>     takeover, or an adoption clears it. An audio-only failure starts none.
 >   - The restart gate and the control plane's drop of a redundant `restart_ice` are stated as
 >     one rule with one owner, the host.
+>   - Amendment 110's client rule is refined in two places: C15's browser trigger (`connectionState`
+>     `failed` while ICE is not `connected`/`completed` or while an ICE restart is pending; DTLS
+>     exclusion preserved) and C4's 15 s lapse of an unanswered `restart_ice`.
 >   - The state tables in that file are normative.
 
 Clients use bounded retry/backoff and expose cancellation. A terminal session returns `409
