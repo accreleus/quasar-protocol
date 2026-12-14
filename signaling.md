@@ -501,8 +501,10 @@ Two bounded recovery paths are defined:
 >   reports as its own failure. *(Refined by amendment 111, `signaling-transport-failed.md` C15
 >   and §7: for a browser the trigger is `iceConnectionState` `failed`, or `connectionState`
 >   `failed` while `iceConnectionState` is not `connected`/`completed` or while an ICE restart is
->   pending; `connectionState` `failed` with ICE `connected`/`completed` and no restart pending
->   remains a DTLS failure reported as the client's own failure with no rebuild.)*
+>   pending — where a lapsed (C4l) or error-answered (C5) `restart_ice` is not pending, and neither
+>   C17's replacement ladder nor any `restart_ice` it sent on that replacement counts as pending for
+>   C15; `connectionState` `failed` with ICE `connected`/`completed` and no restart pending remains a
+>   DTLS failure reported as the client's own failure with no rebuild.)*
 >   - **A stack whose ICE `failed` follows a sustained outage** (a browser, which reports
 >     `disconnected` first): the client takes `failed` as the host's ICE having failed.
 >     Browser timing varies and can come before the host's ICE fails; the rebuild still
@@ -560,8 +562,9 @@ Two bounded recovery paths are defined:
 >   early `failed` inside the bound above. A stall whose `restart_ice` attempts are spent in
 >   silence may end in a rebuild (second erratum, above). At most one `restart_ice` per `pc`
 >   is unanswered on a signaling socket. *(Refined by amendment 111, `signaling-transport-failed.md`
->   C4 and §7: a request with no offer and no error after 15 s is treated as lapsed, matching the
->   host gate's 15 s lapse in G7, so the next request is not a second unanswered one.)*
+>   C4l and §7: an independent 15 s timer after the write with no offer and no error lapses the
+>   request, matching the host gate's 15 s lapse in G7, so the next request is not a second
+>   unanswered one and the lapsed request is no longer pending for C15.)*
 > - **Cost of not following it.** Measured with the native client in the lab
 >   (accreleus/quasar#1775): the host's ICE reached `failed` about 29 s into the measured
 >   30 s client network drops; recovery through a `restart_ice` back-off and then a rebuild took about 60 s, where
@@ -598,15 +601,20 @@ Two bounded recovery paths are defined:
 >     attempts and ends on media on the current video peer connection (or when the deadline passes,
 >     the session ends at the host, or the client is taken over).
 >   - A failed video transport of the selected owner — or loss of video-delivery evidence
->     (advancing RTCP receiver reports for sent video) while ICE reads `connected` — starts the
->     session's peer-loss idle window, unless that window is disabled; only restored video-delivery
->     evidence on the current transport (never ICE, DTLS or connection state alone), a WebTransport
->     takeover, or an adoption clears it. An audio-only failure starts none.
+>     (advancing RTCP receiver reports for sent video within a bounded window of
+>     `max(floor, 2 × max(last observed RR interval, configured RTCP interval))`, host-documented
+>     `floor`) while the host is sending video on that transport and ICE reads `connected` — starts
+>     the session's peer-loss idle window, unless that window is disabled; only restored
+>     video-delivery evidence on the current transport (never ICE, DTLS or connection state alone), a
+>     WebTransport takeover, or an adoption clears it. An audio-only failure starts none, and a host
+>     sending no video expects no delivery evidence.
 >   - The restart gate and the control plane's drop of a redundant `restart_ice` are stated as
 >     one rule with one owner, the host.
 >   - Amendment 110's client rule is refined in two places: C15's browser trigger (`connectionState`
->     `failed` while ICE is not `connected`/`completed` or while an ICE restart is pending; DTLS
->     exclusion preserved) and C4's 15 s lapse of an unanswered `restart_ice`.
+>     `failed` while ICE is not `connected`/`completed` or while an ICE restart is pending — where a
+>     lapsed (C4l) or error-answered (C5) `restart_ice` is not pending, and C17's replacement ladder
+>     does not count; DTLS exclusion preserved) and C4l's independent 15 s timer lapse of an
+>     unanswered `restart_ice`.
 >   - The state tables in that file are normative.
 
 Clients use bounded retry/backoff and expose cancellation. A terminal session returns `409
