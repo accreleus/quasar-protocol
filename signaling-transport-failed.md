@@ -463,7 +463,7 @@ These restate §2 by actor.
       transport anyway. (2) A rebuilt class **(b)** transport that becomes the selected owner's
       current transport, reads connected, carries no video and stays class **(b)**
       clears a running
-      deadline under **(b)**'s test and keeps the pre-0.6.8 behaviour. (3) A class **(a)** peer (one of
+      deadline under **(b)**'s test and keeps the behaviour it had before this amendment. (3) A class **(a)** peer (one of
       its receiver reports has advanced on an earlier one) that then stops reporting while still receiving video is ended one
       detection window plus one idle window after its last report; a conformant RTP receiver does
       not do this.)*
@@ -1025,7 +1025,7 @@ send nothing.)
   successor transport anyway); (2) a rebuilt class (b) transport that becomes the selected
   owner's current transport, reads connected, carries no video and stays class (b)
   clears a running
-  deadline under (b)'s test and keeps the pre-0.6.8 behaviour; (3) a class (a) peer (one of its
+  deadline under (b)'s test and keeps the behaviour it had before this amendment; (3) a class (a) peer (one of its
   receiver reports has advanced on an earlier one) that then stops reporting while still receiving video is ended one detection
   window plus one idle window after its last report; a conformant RTP receiver does not do this.
   Revision 15 promotes a transport from class (b) to class (a) on its second receiver report for
@@ -1074,15 +1074,14 @@ send nothing.)
     lapse in G7), so the next request is not a second unanswered one and the lapsed request is no
     longer pending for C15.
 - **Stale `taken_over` scope (§0).** Revision 9 (r9) added "on a retired socket `X`" to the
-  coordinator's signed §0 sentence defining stale `taken_over`, as a deviation the coordinator
-  accepted: scoping staleness to retired sockets is what makes the term decidable by the client (a
+  signed §0 sentence defining stale `taken_over`, as an accepted deviation: scoping staleness to retired sockets is what makes the term decidable by the client (a
   `taken_over` on the current socket keeps amendment 54's existing rule under C14c and the base
   rule). Revision 10 adds the client's observable decision rule under §0; revision 11 extends it to
   retried attaches after C17 (C14b, C17c) and abandoned retry attempts (A13f) and adds the refusal
   exception and revive rule (A13g). Revision 12 narrows both to `takeover_rate_limited` for
   `"video"` alone (removing `takeover_abandoned`, because the agent displaces the other client
   before the apply finishes so `takeover_abandoned` does not mean the answer replaced nothing; as
-  two r12 deviations the coordinator accepted, §0 also states a second reason — amendment 42 sends
+  two accepted r12 deviations, §0 also states a second reason — amendment 42 sends
   `takeover_abandoned` for any answer on a replacement transport — and rewords the cost as
   continuing under amendments 27 and 42 and ending at `E` with a failure report under C14 only if
   the host keeps abandoning its answers, since a single abandon such as an SRD failure does not end
