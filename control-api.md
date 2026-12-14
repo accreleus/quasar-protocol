@@ -7672,6 +7672,24 @@ keys in the `schema.md` field dictionary are persisted (unknown keys are ignored
   once however many errors it raised. Absent on a PyroWave-only session and never posted by a
   WebRTC session. A client that predates the key omits it; an ingest that predates it drops it as
   unknown.
+- *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive; DRAFT, not signed)* **Evidence for the WebTransport and WebRTC loss and pacing work.** Six optional
+  numeric keys, each absent when the client cannot measure it; a client that predates them omits
+  them and an ingest that predates them drops them as unknown. None changes an existing key.
+  - **`wt_reorder_late_p99_ms`** (WebTransport only): the 99th percentile, over the datagrams that
+    filled a gap in the sample's window, of how long after the later datagram each one arrived, in
+    ms, uncapped. It is the lateness the client's reordering judgement reads. **`wt_reorder_late_samples`**
+    (integer) is how many datagrams that percentile was taken over; with `0` the p99 key is absent.
+  - **`wt_audio_arrival_p99_ms`** (WebTransport only): the 99th percentile, over the audio packets
+    that arrived in the sample's window, of each packet's arrival delay above the lowest in that
+    window, in ms. The delay is arrival time minus the packet's capture time, both as the client
+    sees them, so no clock offset is needed; it is queueing the path added to audio, not latency.
+    Absent before audio has arrived.
+  - **`total_freezes_duration`** (WebRTC only): cumulative seconds of video freeze for the page view,
+    the browser's `inbound-rtp` `totalFreezesDuration` for video, accumulated like `packets_lost`.
+  - **`nack_count`** (WebRTC only): cumulative NACKs the client sent for video, `inbound-rtp`
+    `nackCount`, accumulated the same way.
+  - **`retransmitted_packets_received`** (WebRTC only): cumulative video retransmissions received,
+    `inbound-rtp` `retransmittedPacketsReceived`, accumulated the same way.
 - *(UI-P6, additive)* `codec_mime_type` is an optional per-sample **string** carrying the
   `getStats()` codec `mimeType` the receiver is actually decoding. It is a sibling of the numeric
   `metrics` object, not a key inside it. The server normalises it to the wire codec vocabulary and
