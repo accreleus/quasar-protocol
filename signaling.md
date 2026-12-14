@@ -577,9 +577,10 @@ Two bounded recovery paths are defined:
 >   `transport_failed`, in any version mix. No sequence makes a client rebuild more than once per
 >   host transport failure; the failures of one generation's transports count as one. Losing
 >   `transport_failed` preserves all amendment 110 detection branches and retry accounting within
->   the episode deadline; a message lost inside a report-triggered rebuild reaches the bounded
->   replacement recovery (C17, C15). The host needs no knowledge of browser sockets beyond the
->   attachment id it was handed.
+>   the episode deadline, and on the video-only reference row a lost report still triggers the
+>   rebuild no later than amendment 110; a lost message that only a report-triggered rebuild sends
+>   reaches the bounded replacement recovery (C17, C15). The host needs no knowledge of browser
+>   sockets beyond the attachment id it was handed.
 > - **In short.**
 >   - The host reports a failed transport once, and only to the attachment whose declaring
 >     answer it last applied to that transport, after that transport's DTLS was established.
@@ -587,7 +588,8 @@ Two bounded recovery paths are defined:
 >     buffers it.
 >   - A client acts on it only on its current socket, once DTLS was established on its current
 >     peer connection. It then rebuilds once, within one recovery deadline that runs across
->     attempts and ends only on media on the current video peer connection.
+>     attempts and ends on media on the current video peer connection (or when the deadline passes,
+>     the session ends at the host, or the client is taken over).
 >   - A failed video transport of the selected owner starts the session's peer-loss idle window,
 >     unless that window is disabled. An audio-only failure starts none.
 >   - The restart gate and the control plane's drop of a redundant `restart_ice` are stated as
