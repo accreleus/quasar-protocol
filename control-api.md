@@ -7672,7 +7672,7 @@ keys in the `schema.md` field dictionary are persisted (unknown keys are ignored
   once however many errors it raised. Absent on a PyroWave-only session and never posted by a
   WebRTC session. A client that predates the key omits it; an ingest that predates it drops it as
   unknown.
-- *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off <date>)* **Evidence for the WebTransport and WebRTC loss and pacing work.** Six optional
+- *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off 2026-12-14 (delegated sign-off, reported to the owner))* **Evidence for the WebTransport and WebRTC loss and pacing work.** Six optional
   numeric keys, each absent when the client cannot measure it; a client that predates them omits
   them and an ingest that predates them drops them as unknown. None changes an existing key.
   The control plane keeps them once each has its metric-manifest entry
