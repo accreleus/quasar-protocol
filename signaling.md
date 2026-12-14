@@ -498,13 +498,13 @@ Two bounded recovery paths are defined:
 >   The client's ICE state is `RTCPeerConnection.iceConnectionState` in a browser and
 >   `webrtcbin`'s `ice-connection-state` in GStreamer. In the first case below the aggregate
 >   connection state is not it: it also reads `failed` for DTLS, which the browser client
->   reports as its own failure. *(Refined by amendment 111, `signaling-transport-failed.md` C15
->   and §7: for a browser the trigger is `iceConnectionState` `failed`, or `connectionState`
+>   reports as its own failure. *(Refined by amendment 111, `signaling-transport-failed.md` C15,
+>   C15b and §7: for a browser the trigger is `iceConnectionState` `failed`, or `connectionState`
 >   `failed` while `iceConnectionState` is not `connected`/`completed` or while an ICE restart is
 >   pending — where a lapsed (C4l) or error-answered (C5) `restart_ice` is not pending, and neither
 >   C17's replacement ladder nor any `restart_ice` it sent on that replacement counts as pending for
 >   C15; `connectionState` `failed` with ICE `connected`/`completed` and no restart pending remains a
->   DTLS failure reported as the client's own failure with no rebuild.)*
+>   DTLS failure reported as the client's own failure with no rebuild, C15b.)*
 >   - **A stack whose ICE `failed` follows a sustained outage** (a browser, which reports
 >     `disconnected` first): the client takes `failed` as the host's ICE having failed.
 >     Browser timing varies and can come before the host's ICE fails; the rebuild still
@@ -603,25 +603,31 @@ Two bounded recovery paths are defined:
 >   - A failed video transport of the selected owner — or, on a class (a) transport (at least one
 >     RTCP receiver report for the sent video seen since it became current), loss of video-delivery
 >     evidence for longer than the detection window
->     `max(floor, 2 × max(last observed RR interval, RTCP interval))` (host-documented `floor`;
->     informative: 30 s in the current agent) while the host is sending video on that transport and
->     ICE reads `connected` — starts the session's peer-loss idle window at detection (`now + idle
->     window`, on whichever branch detects first; a later indication does not move a running
->     deadline), unless that window is disabled. Only a routed current video transport of the
->     selected owner (class (a): advancing receiver reports within the detection window, never ICE,
->     DTLS or connection state alone; class (b), no receiver report ever seen: ICE and DTLS
->     connected, video kept, host sending — permanently moved to (a) on its first report, never
->     reaped for lack of receiver reports, and until then not clearing a deadline an (a) transport
->     started unless it is the selected owner's current transport), a WebTransport takeover, or an
+>     `max(floor, 2 × max(last observed RR interval, the host's configured RTCP interval))`
+>     (host-documented `floor`; informative: 30 s from accreleus/quasar#1781) while the host is
+>     sending video on that transport and ICE reads `connected` — starts the session's peer-loss
+>     idle window at detection (`now + idle window`, on whichever branch detects first; a later
+>     indication does not move a running deadline), unless that window is disabled. Only a routed
+>     current video transport of the selected owner (class (a): advancing receiver reports within
+>     the detection window, never ICE, DTLS or connection state alone — clearing both the deadline
+>     and `failed` so a later ICE failure or evidence loss re-arms from detection; class (b), no
+>     receiver report ever seen: ICE and DTLS connected, video kept, host sending, only while its
+>     ICE has never failed — once its ICE has failed it never leaves `failed` while class (b), so
+>     after an ICE failure only a successor transport, a WebTransport takeover, an adoption, or
+>     promotion to class (a) on its first receiver report, which may then clear on evidence, clears
+>     the deadline; never reaped for lack of receiver reports; and because the host cannot tell a
+>     rebuild's new transport from another viewer's takeover, a never-reporting transport that
+>     becomes the selected owner's current transport from its first applied answer clears a running
+>     deadline under class (b) while its own ICE has never failed), a WebTransport takeover, or an
 >     adoption clears it. An audio-only failure starts none, and a host sending no video expects no
 >     delivery evidence.
 >   - The restart gate and the control plane's drop of a redundant `restart_ice` are stated as
 >     one rule with one owner, the host.
->   - Amendment 110's client rule is refined in two places: C15's browser trigger (`connectionState`
->     `failed` while ICE is not `connected`/`completed` or while an ICE restart is pending — where a
->     lapsed (C4l) or error-answered (C5) `restart_ice` is not pending, and C17's replacement ladder
->     does not count; DTLS exclusion preserved) and C4l's independent 15 s timer lapse of an
->     unanswered `restart_ice`.
+>   - Amendment 110's client rule is refined in two places: C15/C15b's browser trigger
+>     (`connectionState` `failed` while ICE is not `connected`/`completed` or while an ICE restart
+>     is pending — where a lapsed (C4l) or error-answered (C5) `restart_ice` is not pending, and
+>     C17's replacement ladder does not count; DTLS exclusion preserved as C15b) and C4l's
+>     independent 15 s timer lapse of an unanswered `restart_ice`.
 >   - The state tables in that file are normative.
 
 Clients use bounded retry/backoff and expose cancellation. A terminal session returns `409
