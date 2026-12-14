@@ -49,10 +49,9 @@ Either direction (optional, diagnostics):
 
 *(Amendment 42: a host `error` may also carry `code` and `pc`; §Why a takeover gets no media.)*
 
-*(Amendment 111: the host may also send `transport_failed`, and an `offer` may carry
-`offer_seq`, which an `answer` may echo; §Mid-session reconnection. Its second erratum: an
-`answer` may carry `accepts`, and a new host → client type goes only to a peer that declared
-it.)*
+*(Amendment 111: the host may also send `transport_failed`, an `offer` may carry `offer_seq`,
+and an `answer` may echo it and carry `accepts`. A new host → client type goes only to an
+attachment that declared it. The rules are in `signaling-transport-failed.md`.)*
 
 ### `pc` field — separate audio/video PeerConnections (amendment, #304)
 
@@ -325,8 +324,8 @@ Two bounded recovery paths are defined:
 - **Transient media-path loss, signaling still connected.** The answerer sends
   `{ "type":"restart_ice", "pc":"video" }`. The host, as offerer, sends a new `offer` for that
   PC; the normal answer/trickle flow follows. Audio may be requested independently with
-  `pc:"audio"`. Duplicate requests are idempotent while negotiation is in progress *(amendment 111 says
-  when that ends and what a duplicate gets)*.
+  `pc:"audio"`. Duplicate requests are idempotent while negotiation is in progress *(amendment 111,
+  `signaling-transport-failed.md` rows G and R8, says when that ends and what a duplicate gets)*.
 
   *(Amendment 27, #535, signed off by the operator 2026-10-11: this said the host "performs an
   ICE restart". It does not.)* The
@@ -560,131 +559,29 @@ Two bounded recovery paths are defined:
 >   back-off outlasts those.
 
 > **Amendment 111 — the host reports a failed media transport; `restart_ice` offers are
-> bounded and answers name their offer (accreleus/quasar#1781, accreleus/quasar-protocol#93),
-> signed off by the owner 2026-12-13. Additive: one host → client message and one optional field. No close code, API route or
-> `agent-api.md` change. Erratum (accreleus/quasar#1781), signed off 2026-12-13 under the owner's delegation: which peer these
-> rules cover when the session's transport is WebTransport. Second erratum
-> (accreleus/quasar#1781), signed off 2026-12-13 under the owner's delegation: the host sends `transport_failed` only to a peer
-> that declared it.**
-> - **Why.** Amendment 110 has the client judge the host's ICE from its own side, because the
->   client cannot see it. A browser can stay `connected` through an outage that fails the
->   host's ICE, so the client finds out only from its own silence bound and its spent
->   `restart_ice` attempts. That took about 45 s in the lab, against about 1 s for the rebuild
->   itself. The host knows at once. Separately, the rule "idempotent while negotiation is in
->   progress" has no end for an offer that is never answered. It also does not say what a
->   duplicate request gets, and the host cannot tell which of its offers an answer is for:
->   amendment 27 keeps a transport's ICE credentials fixed, and an answer carries nothing
->   that names its offer.
-> - **`transport_failed` (host → client).**
->   ```json
->   { "type": "transport_failed", "pc": "video", "reason": "ice_failed" }
->   ```
->   `pc` follows §`pc` field (absent means `"video"`). `reason` is `ice_failed`. A client
->   reads an unknown `reason` as `ice_failed`, and adding a value needs an amendment. The host
->   sends it when the ICE agent of that `pc`'s transport reaches `failed` (consent expiry,
->   about 29 s without connectivity). It sends it once per transport, on the session's
->   signaling socket if one is attached. If none is attached, the message is lost, and the
->   next rule covers that case. The host also sends it in reply to every `restart_ice` for a
->   `pc` whose transport has failed, immediately before the `offer` that request gets as
->   today. So a client on a replacement socket learns it from its first `restart_ice`. The
->   host changes nothing else when its ICE fails. It does not tear down or replace the
->   transport by itself (amendment 110, "Why `restart_ice` cannot recover it"), and the
->   session stays `running`.
-> - **`accepts` (client → host)** *(second erratum, accreleus/quasar#1781, signed off 2026-12-13 under the owner's delegation)*.
->   Some deployed clients parse signaling into a closed set of types: an unknown `type` fails
->   the parse and ends the session, while an unknown field is ignored. So a client declares, per
->   peer, the newer host → client types it accepts, as an optional list on its `answer`:
->   ```json
->   { "type": "answer", "pc": "video", "offer_seq": 7, "accepts": ["transport_failed"], "sdp": "<SDP string>" }
->   ```
->   The host records the list for that `pc`'s peer when it applies the answer. Only an applied
->   answer records `accepts`: an answer the host drops (one with a superseded `offer_seq`, or a
->   duplicate once the transport is back in `stable`) records nothing. It sends
->   `transport_failed` for a `pc` only when that `pc`'s current peer declared it: both when the
->   ICE fails and in reply to `restart_ice`. The declaration belongs to the peer, not to the
->   signaling socket, so a replacement socket for the same peer keeps it. An applied answer from
->   the same peer without `accepts` leaves the record as it is. A new peer (amendment 27) starts
->   with none, so a rebuilt peer declares again with its new answer. A client SHOULD send the
->   list on every answer. With no declaration the host behaves as before this amendment for that
->   message only: it sends no `transport_failed`. The idle-window start, the bound on an
->   unanswered restart offer and `offer_seq` are unaffected. A host ignores a value it does not
->   know.
-> - **A new host → client type needs a declaration** *(second erratum)*. From this amendment
->   on, a host sends a new host → client message type only to a peer whose `accepts` lists it,
->   because deployed clients exist that fail on a type they do not know. An amendment that adds
->   such a type names it as an `accepts` value.
-> - **What the client does.** A `transport_failed` for `"video"` is the condition amendment
->   110 asks the client to judge, now stated by the host: the client takes the host's ICE as
->   failed at once, without waiting for its own state or silence bound, and follows amendment
->   110's rule (no further `restart_ice` on that peer connection; the PeerConnection-loss path
->   at once, every `pc` rebuilt, one attach at a time). A `transport_failed` for `"audio"`
->   alone means `restart_ice` cannot bring audio back. The client SHOULD rebuild in the same
->   way, and MAY first wait until the video peer connection is idle (no input for a few
->   seconds), since a rebuild interrupts video for about a second. An `offer` that arrives for
->   a `pc` the client is replacing is not answered.
-> - **The session if nobody rebuilds.** A failed transport on the video `pc` starts the
->   host's idle window for a peer whose connections were lost without being closed
->   (§PeerConnection loss, 120 s by default), if it is not already running. If no new peer
->   attaches within it, the session ends on that path, with that path's `end_reason` and
->   `state_detail`, unchanged. A rebuild inside the window is served as amendment 27
->   describes.
-> - **The bound on an unanswered restart offer** (#93, items 1 and 2). While an offer the host
->   made in reply to `restart_ice` for a `pc` waits for its answer, negotiation for that `pc`
->   is in progress, for at most **15 s** from when that offer was sent. A further
->   `restart_ice` for that `pc` in that time makes no new offer:
->   - within **1 s** of the offer it is the same burst and gets nothing;
->   - after that, it gets the outstanding offer again, byte for byte, with the same
->     `offer_seq` (the host's local description has not changed). A request that came in over
->     a replacement socket that never saw the offer is served this way.
->
->   After 15 s the offer lapses. If a request joined it in the meantime, the host makes one
->   new offer when it lapses; otherwise the next request gets one. A client sends at most one
->   `restart_ice` per `pc` that is unanswered on a signaling socket (amendment 110), and waits
->   at least 15 s before it repeats one on the same socket.
-> - **`offer_seq` (#93, item 3).** Every `offer` the host sends MAY carry `offer_seq`, a
->   positive integer per `pc` that increases with each new offer on that `pc` for the
->   session's life on the host. It increases across a transport replaced under amendment 27,
->   and a re-sent outstanding offer keeps its number.
->   ```json
->   { "type": "offer", "pc": "video", "offer_seq": 7, "sdp": "<SDP string>" }
->   { "type": "answer", "pc": "video", "offer_seq": 7, "sdp": "<SDP string>" }
->   ```
->   A client that answers an offer that carried `offer_seq` SHOULD echo it in the `answer`.
->   The host applies an answer whose `offer_seq` is that of the `pc`'s outstanding offer under
->   the existing rules, including amendment 27's new-peer test. An answer with any other
->   `offer_seq` answers a superseded offer: the host drops it, sends nothing, does not count it
->   toward amendment 27's bounds, and does not treat it as a new peer. An answer without the
->   field is handled exactly as before: it is applied to whatever offer the transport holds,
->   and dropped as a duplicate once the transport is back in `stable`.
-> - **The control plane** relays `transport_failed` and `offer_seq` as it relays any other
->   frame and does not interpret them. An `offer` still opens a negotiation in its per-socket
->   record, and an `answer` still closes it. `transport_failed` neither opens nor closes one.
->   It relays `accepts` the same way *(second erratum)*.
->   It MAY log or count a `transport_failed` as session health. Surfacing it in the API or the
->   admin views is left to a later amendment.
-> - **WebTransport sessions.** While WebTransport carries the media, amendment 54 governs its
->   loss, and ICE failure on an unused WebRTC tail does not start the session's peer-loss idle
->   window. A client that falls back closes WebTransport before opening signaling
->   (`transport-webtransport.md` §Takeover). Its WebRTC peer follows the normal offer and
->   recovery rules, including amendments 110 and 111, under the same session id. *(Erratum,
->   accreleus/quasar#1781, signed off 2026-12-13 under the owner's delegation: this bullet read "WebTransport sessions are not
->   affected: their media transport has no ICE, and its loss is the WebTransport fallback's
->   concern (amendment 54)." Read literally, that exempted a client that fell back: the
->   session's `transport` stays `webtransport` after a fallback.)*
-> - **A client written before this amendment** sends no `accepts`, so the host never sends it
->   `transport_failed` *(second erratum: this read "ignores `transport_failed`, as it ignores any
->   message type it does not know", which is not true of every deployed client)*. It ignores
->   `offer_seq`, because it reads only the fields it knows. It recovers as amendment 110 says,
->   later, through its own silence bound or a spent back-off. The idle-window start is the one behaviour such a client sees: a
->   client that never rebuilds loses a session whose video transport has failed after the
->   idle window, where it used to keep a frozen session `running` indefinitely.
-> - **A host written before this amendment** never sends `transport_failed` or `offer_seq`.
->   The client judges the host's ICE as amendment 110 says, and sends answers without
->   `offer_seq` because the offer had none. If a client sends `offer_seq` or `accepts` anyway,
->   the host ignores the unknown field and applies the answer as today.
-> - **Unchanged:** every existing message shape, the close codes, the token lifecycle,
->   amendment 27's transport replacement and bounds, amendment 92's grace, and amendment
->   110's client rule. This amendment adds an earlier, stated trigger for that rule.
+> bounded and answers name their offer (accreleus/quasar#1781, accreleus/quasar-protocol#93).
+> Signed off by the owner 2026-12-13, with three errata. Consolidated text (DRAFT, not signed):
+> signed off `<DATE>` by `<SIGNER>`. The whole amendment is now `signaling-transport-failed.md`,
+> which replaces the text that stood here and its errata (its §7 lists what changed).**
+> - **What it adds.** A host → client `transport_failed`. An `accepts` list and an `offer_seq` echo
+>   on `answer`, and `offer_seq` on `offer`. An `attachment_id` on the relay envelope, between
+>   control plane and host only (`agent-api.md` §Signaling relay). No close code or API route.
+> - **Invariants.** A client that never sent `accepts` on its current attachment never receives
+>   `transport_failed`, in any version mix. No sequence makes a client rebuild more than once per
+>   host transport failure. Losing any single message leaves the client no worse than amendment
+>   110. The host needs no knowledge of browser sockets beyond the attachment id it was handed.
+> - **In short.**
+>   - The host reports a failed transport once, and only to the attachment whose declaring
+>     answer it last applied to that transport, after that transport's DTLS was established.
+>   - The control plane delivers the report only to that socket while it is current, and never
+>     buffers it.
+>   - A client acts on it only on its current socket, once DTLS was established on its current
+>     peer connection. It then rebuilds once, within one recovery deadline that runs across
+>     attempts.
+>   - A failed video transport starts the session's peer-loss idle window.
+>   - The restart gate and the control plane's drop of a redundant `restart_ice` are stated as
+>     one rule with one owner, the host.
+>   - The state tables in that file are normative.
 
 Clients use bounded retry/backoff and expose cancellation. A terminal session returns `409
 session_not_reconnectable`; an unavailable host remains distinguishable through close code 4500.

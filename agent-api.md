@@ -3279,7 +3279,27 @@ A `signaling` envelope wraps the signaling message (`offer`/`answer`/`ice`/`rest
 { "type": "signaling", "session_id": "<uuid>", "msg": { "type": "ice", "candidate": { "candidate": "...", "sdpMid": "0", "sdpMLineIndex": 0 } } }
 ```
 The inner `msg` is exactly what `signaling.md` defines — the relay adds only the `session_id`
-routing tag. Input events and clock-sync (`input.md`) ride the WebRTC DataChannel directly
+routing tag, and on some frames the `attachment_id` below.
+
+*(Amendment 111, accreleus/quasar#1781; consolidated text DRAFT, not signed: signed off `<DATE>`
+by `<SIGNER>`.)* The control plane mints an opaque `attachment_id` for each client signaling
+WebSocket it accepts. It puts that id on the envelope of every `answer` it relays from that
+socket. The node records the id with an answer it applies. A `transport_failed` the node sends
+carries the id of the attachment it is for. The control plane delivers a frame that carries an
+`attachment_id` only to the socket the id names, and only while that socket is the session's
+current one. It never buffers such a frame, and it drops a `transport_failed` without one. When
+its connection to the control plane ends, the node drops every recorded id, together with any
+report not yet written to that connection. The id never reaches the client, is not a secret and
+grants nothing. A node or control plane that does not know the field ignores it. The rows are in
+`signaling-transport-failed.md` (§2.1 H1–H11, §2.2 R1–R12).
+```json
+// control -> node
+{ "type": "signaling", "session_id": "<uuid>", "attachment_id": "<opaque>", "msg": { "type": "answer", "pc": "video", "sdp": "..." } }
+// node -> control
+{ "type": "signaling", "session_id": "<uuid>", "attachment_id": "<opaque>", "msg": { "type": "transport_failed", "pc": "video", "reason": "ice_failed" } }
+```
+
+Input events and clock-sync (`input.md`) ride the WebRTC DataChannel directly
 peer-to-peer (browser ↔ node `webrtcbin`); they do **not** traverse this relay.
 
 When a replacement signaling WebSocket attaches to an already-running session, the node emits

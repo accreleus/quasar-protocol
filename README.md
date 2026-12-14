@@ -6,6 +6,8 @@ Phase 0 uses plain JSON for everything to stay debuggable. A compact binary inpu
 
 ## Phase 0 contracts
 - `signaling.md` — WebRTC signaling handshake (WebSocket, browser <-> host). **Extended by P1-D** with the authenticated, control-plane-relayed layer (same message shapes).
+- `signaling-transport-failed.md` — amendment 111 of `signaling.md`: the host reports a failed
+  media transport, with the state tables for host, relay and client.
 - `input.md` — input events (DataChannel, browser -> host) + clock-sync for latency measurement
 
 ## Later contracts
