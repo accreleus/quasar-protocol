@@ -612,12 +612,12 @@ Two bounded recovery paths are defined:
 >     the detection window (after a loss, only a report received after its detection counts), never
 >     ICE, DTLS or connection state alone — clearing both the deadline and `failed` (whether or not
 >     a deadline runs) so a later ICE failure or evidence loss re-arms from detection; class (b), fewer than two
->     receiver reports seen: ICE and DTLS connected, video kept, host sending, only while its
+>     receiver reports seen since it became current: ICE and DTLS connected, video kept, host sending, only while its
 >     ICE has never failed — once its ICE has failed it never leaves `failed` while class (b), so
 >     after an ICE failure only a successor transport, a WebTransport takeover, an adoption, or
 >     promotion to class (a) on its second receiver report, which may then clear on evidence, clears
 >     the deadline; never reaped for lack of receiver reports; and because the host cannot tell a
->     rebuild's new transport from another viewer's takeover, a never-reporting transport that
+>     rebuild's new transport from another viewer's takeover, a transport with fewer than two receiver reports that
 >     becomes the selected owner's current transport from its first applied answer clears a running
 >     deadline under class (b) while its own ICE has never failed), a WebTransport takeover, or an
 >     adoption clears it. An audio-only failure starts none, and a host sending no video expects no
