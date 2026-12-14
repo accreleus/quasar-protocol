@@ -806,10 +806,7 @@ the agent's env): the control plane stores the latest map and returns it as `eff
 `GET /v1/admin/hosts/{id}/settings` (`control-api.md`). Restart-class knobs are reported as
 **latched** (the values the process is actually using), so a pending-restart discrepancy is
 visible by comparing `effective` against `resolved`. Absent ⇒ `effective` is null.
-*(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive; DRAFT, not signed)* The map also carries **`wt_audio_pacing`** and **`wt_capacity`**, the WebTransport sender
-the process latched at start (`QUASAR_WT_AUDIO_PACING`, `QUASAR_WT_CAPACITY`), as the agent resolved
-them: `on`, `keyed` or `off`, and `legacy` or `v2`. An unrecognised configured value is reported as
-the value the agent fell back to, so the map says which sender is running. An older agent omits them.
+*(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off <date>)* The map also carries **`wt_audio_pacing`** (`on`, `keyed` or `off`) and **`wt_capacity`** (`legacy` or `v2`): the WebTransport sender settings the process latched at start from `QUASAR_WT_AUDIO_PACING` and `QUASAR_WT_CAPACITY`. These two are not catalog knobs: no override sets them and `resolved` has no value for them. So, unlike the rest of the map, they are reported as the agent resolved them, not as configured: an unset, synonymous (`1`, `true`, `0`, `false`) or unrecognised value is reported as the value the agent uses. They are not in `deployment_settings`. They name the settings, not each session's sender: whether a session uses the keyed or paced sender also depends on its encoder, codec, ABR mode and client. An older agent omits them.
 
 `deployment_settings` *(RH05, optional for older agents)* is a separate,
 catalog-typed map of the agent's **pre-policy deployment baseline**. An agent
@@ -1638,12 +1635,13 @@ kept distinct and reconciled in `session_metrics.source`, `schema.md`.)
   WebTransport session whose `hello_ack.fec` named a scheme**, `0` for a window that sent no
   repair; absent otherwise (WebRTC, FEC not negotiated, an older agent), meaning "no FEC", never
   zero. Signal-only for the control plane. Stored verbatim into the metrics JSONB.
-- **`encoder_forced_keyframes`** *(integer, optional; Amendment 113, accreleus/quasar#1694, #1446, #1755, additive; DRAFT, not signed)* — cumulative for the
-  session: keyframes the encoder produced off its GOP schedule, whatever asked for them (a client's
+- **`encoder_forced_keyframes`** *(integer, optional; Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off <date>)* — cumulative for the
+  session: keyframes the encoder produced off its GOP schedule (the encoder's own, counted from its last keyframe), whatever asked for them (a client's
   keyframe request, a bitrate write on an encoder that restarts its GOP on one, a resolution step).
   A keyframe due on the schedule is not counted, even when a request arrived for it. Absent on an
-  encoder that cannot tell the two apart and on an older agent, meaning "not measured", never zero.
-  Signal-only for the control plane. Stored verbatim into the metrics JSONB.
+  encoder that cannot tell the two apart, on a PyroWave session (every frame is intra), and on an older agent, meaning "not measured", never zero.
+  Signal-only for the control plane. Stored verbatim into the metrics JSONB (a cumulative
+  metric-manifest entry, source agent); a control plane that predates it drops it.
 - **(approved 2026-08-19) host-stage latency probe keys** — eleven optional numeric
   fields, emitted only while the node-agent's host-stage latency probe is enabled
   (`QUASAR_LATENCY_PROBE=1`, or the `latency_probe` host setting — Live class). All

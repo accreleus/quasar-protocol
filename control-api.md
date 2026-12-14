@@ -7672,24 +7672,43 @@ keys in the `schema.md` field dictionary are persisted (unknown keys are ignored
   once however many errors it raised. Absent on a PyroWave-only session and never posted by a
   WebRTC session. A client that predates the key omits it; an ingest that predates it drops it as
   unknown.
-- *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive; DRAFT, not signed)* **Evidence for the WebTransport and WebRTC loss and pacing work.** Six optional
+- *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off <date>)* **Evidence for the WebTransport and WebRTC loss and pacing work.** Six optional
   numeric keys, each absent when the client cannot measure it; a client that predates them omits
   them and an ingest that predates them drops them as unknown. None changes an existing key.
+  The control plane keeps them once each has its metric-manifest entry
+  (`docs/session-trace/metrics.json`; that entry is what puts a key on the browser ingest
+  allow-list): `wt_reorder_late_p99_ms` a 1 s p99 with `wt_reorder_late_samples` as its `n_key`,
+  `wt_audio_arrival_p99_ms` a 1 s p99, and the three WebRTC keys cumulative.
   - **`wt_reorder_late_p99_ms`** (WebTransport only): the 99th percentile, over the datagrams that
-    filled a gap in the sample's window, of how long after the later datagram each one arrived, in
-    ms, uncapped. It is the lateness the client's reordering judgement reads. **`wt_reorder_late_samples`**
-    (integer) is how many datagrams that percentile was taken over; with `0` the p99 key is absent.
+    reached the page and filled a gap in that window, of how long after the datagram that opened the
+    gap each one arrived (the lateness of `transport-webtransport.md` §Loss recovery rule 5), in ms.
+    It is not limited by the NACK hold budget, but it is at most 150 ms, the longest hold rule 5
+    allows: a gap still open then is read as lost, and a later fill is not measured. It may read up
+    to 5 ms under the true value (the web client posts the lower edge of the 5 ms step the
+    percentile falls in, so 0 means under 5 ms). It is the lateness the client's reordering
+    judgement reads. Both reorder keys describe the one-second reorder window the client closed most
+    recently before the sample, the window its judgement reads; each window is posted on one sample
+    at most, and a sample after which no window closed omits both keys.
+    **`wt_reorder_late_samples`** (integer) is how many datagrams filled a gap in that window; with
+    fewer than 8 the p99 key is absent (too few for a percentile, and the judgement reads none either).
   - **`wt_audio_arrival_p99_ms`** (WebTransport only): the 99th percentile, over the audio packets
-    that arrived in the sample's window, of each packet's arrival delay above the lowest in that
-    window, in ms. The delay is arrival time minus the packet's capture time, both as the client
-    sees them, so no clock offset is needed; it is queueing the path added to audio, not latency.
-    Absent before audio has arrived.
-  - **`total_freezes_duration`** (WebRTC only): cumulative seconds of video freeze for the page view,
-    the browser's `inbound-rtp` `totalFreezesDuration` for video, accumulated like `packets_lost`.
-  - **`nack_count`** (WebRTC only): cumulative NACKs the client sent for video, `inbound-rtp`
-    `nackCount`, accumulated the same way.
+    that first arrived in the sample's window, of how much later each arrived than the quickest
+    audio packet on this connection: its arrival time minus its `capture_us`, both as the client
+    sees them, less the lowest such difference any audio packet on this connection has had. The two
+    clocks' constant offset cancels, so no offset is needed. What is left is the queueing the path
+    added to audio, including a queue that stood through the whole window; it is not latency. Each
+    packet counts once, at the first of its copies to arrive (`0x02`, or its `0x06` repeat). A
+    reconnect starts a new floor, and on a long connection the value moves by the drift between the
+    agent's and the client's clocks. Absent for a window in which no audio packet arrived.
+  - **`total_freezes_duration_ms`** (WebRTC only): cumulative ms of video freeze for the page view,
+    the browser's `inbound-rtp` `totalFreezesDuration` for video (seconds) × 1000, summed over the
+    page view's peer connections so a replaced one never resets it.
+  - **`nack_count`** (WebRTC only): cumulative NACK feedback packets the client sent for video (each
+    may ask for several media packets), `inbound-rtp` `nackCount`, summed over the page view's peer
+    connections so a replaced one never resets it.
   - **`retransmitted_packets_received`** (WebRTC only): cumulative video retransmissions received,
-    `inbound-rtp` `retransmittedPacketsReceived`, accumulated the same way.
+    `inbound-rtp` `retransmittedPacketsReceived`, summed the same way. The browser reports it only
+    while RTX is negotiated.
 - *(UI-P6, additive)* `codec_mime_type` is an optional per-sample **string** carrying the
   `getStats()` codec `mimeType` the receiver is actually decoding. It is a sibling of the numeric
   `metrics` object, not a key inside it. The server normalises it to the wire codec vocabulary and
