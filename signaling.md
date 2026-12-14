@@ -609,8 +609,9 @@ Two bounded recovery paths are defined:
 >     idle window at detection (`now + idle window`, on whichever branch detects first; a later
 >     indication does not move a running deadline), unless that window is disabled. Only a routed
 >     current video transport of the selected owner (class (a): advancing receiver reports within
->     the detection window, never ICE, DTLS or connection state alone — clearing both the deadline
->     and `failed` so a later ICE failure or evidence loss re-arms from detection; class (b), no
+>     the detection window (after a loss, only a report received after its detection counts), never
+>     ICE, DTLS or connection state alone — clearing both the deadline and `failed` (whether or not
+>     a deadline runs) so a later ICE failure or evidence loss re-arms from detection; class (b), no
 >     receiver report ever seen: ICE and DTLS connected, video kept, host sending, only while its
 >     ICE has never failed — once its ICE has failed it never leaves `failed` while class (b), so
 >     after an ICE failure only a successor transport, a WebTransport takeover, an adoption, or
