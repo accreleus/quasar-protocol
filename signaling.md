@@ -605,7 +605,7 @@ Two bounded recovery paths are defined:
 >     evidence for longer than the detection window
 >     `max(floor, 2 × max(last observed RR interval, the host's configured RTCP interval))`
 >     (host-documented `floor`; informative: 30 s from accreleus/quasar#1781) while the host is
->     sending video on that transport and ICE reads `connected` — starts the session's peer-loss
+>     sending video on that transport and ICE reads `connected` or `completed` — starts the session's peer-loss
 >     idle window at detection (`now + idle window`, on whichever branch detects first; a later
 >     indication does not move a running deadline), unless that window is disabled. Only a routed
 >     current video transport of the selected owner (class (a): advancing receiver reports within
