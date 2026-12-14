@@ -109,7 +109,8 @@ plane and host. No close code or API route changes.
     residual: an amendment-42 refusal names no answer. This rule credits it to the right answer
     only because the host sends it before any later offer for that `pc` (O1, O3) and the relay
     keeps the order of a session's host frames (R1, R3); a host or relay that reordered them could
-    credit it to a later answer. Follow-up in accreleus/quasar-protocol#103.)* The dropped
+    credit it to a later answer and, if that answer was applied, end this client after it displaced
+    the other one, leaving nobody holding. Follow-up in accreleus/quasar-protocol#103.)* The dropped
     `taken_over` is revived and acted on as not stale (C14d;
     C11b while a later rebuild is `replacing`) only when, for **every** rebuild that counts for it
     under the rule above and has written an answer, the last answer its video peer connection wrote
@@ -1074,7 +1075,8 @@ send nothing.)
   amendment; someone always holds it; informative residual: an amendment-42 refusal names no
   answer and is credited to the right one only because the host sends it before any later offer
   for that `pc` and the relay keeps a session's host-frame order; a reordering host or relay could
-  credit it to a later answer, accreleus/quasar-protocol#103).
+  credit it to a later answer and, if that answer was applied, end this client after it displaced
+  the other one, leaving nobody holding, accreleus/quasar-protocol#103).
 - **The pointers** to amendment 111 in `signaling.md` §Messages and §Mid-session reconnection now
   point here.
 - **The correcting draft** `amend/111-cut` stays unmerged as the fallback of record.
