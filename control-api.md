@@ -12723,8 +12723,9 @@ or meaning changes.
 For each restart group, `approval_preview` supplies a server-derived reviewed
 candidate: availability/remedy, desired revision, content digest, exact resolved
 values, the sorted prerequisite facts and digest, the current
-`approval_boot_incarnation`, a server-issued `approval_review_id`, and any
-review warnings (amendment 114, below). A
+`approval_boot_incarnation`, and a server-issued `approval_review_id`. It may
+also carry review warnings, which are not part of the candidate (amendment 114,
+below). A
 candidate is unavailable until complete authenticated current-connection
 journal inventory reconciles.
 The inventory's active snapshot for this restart group is persisted only as
@@ -12854,7 +12855,7 @@ failure." A warning also never changes `available`, `remedy`, the prerequisites,
 digest or the review ID, and approving a candidate that carries one is allowed.
 `remedy` keeps its one meaning: why a candidate is unavailable or waiting. A warning is
 derived from current evidence on each read and is not part of the reviewed candidate:
-its appearing or disappearing supersedes no approval. Amendment 112's rule that a
+its appearing or disappearing by itself supersedes no approval. Amendment 112's rule that a
 change of `vulkan_encode_excluded` supersedes a waiting approval applies to an
 Automatic choice. Each warning has:
 - **`code`** (string): an open set. A client shows `message` for a code it does not
@@ -12867,15 +12868,19 @@ One code is defined:
   **explicit** choice or a **deployment** choice (its resolved value is the agent's
   reported `capacity.deployment_settings` baseline, above), and a GPU it can encode on is
   reported with `vulkan_encode_excluded: true` (amendment 112). The GPUs it can encode on
-  are the GPU whose `render_node` the candidate's resolved render node names, or, with no
-  resolved render node, every reported GPU with `encode_slots_total > 0`. The flag comes
+  follow from the candidate's resolved render node: a value equal to a reported GPU's
+  `render_node` means that GPU; `software` means none; an empty value, or one that equals
+  no reported GPU's `render_node` (such as a `/dev/dri/renderD*` path), means every
+  reported GPU with `encode_slots_total > 0`. A candidate whose encoder or render node is
+  unresolved (for example `baseline_unavailable` or `upgrade_required`) carries no
+  warning. The flag comes
   from the same `host_hardware_evidence` projection as Automatic resolution; without that
   evidence there is no warning. There is one warning per such GPU. The choice is not
   rewritten. Each warning carries **`gpu_index`**, that GPU's `capacity.gpus[].index`, and
   **`recommended`**, the encoder the automatic choice would use there (amendment 112:
   NVIDIA `nvenc`, AMD `va`), as a value of the existing `Encoder` enum. An automatic
   choice never carries it, because the automatic choice already maps such a GPU away from
-  `vulkan`. "Selected GPU" stays a term of Automatic resolution only.
+  `vulkan`.
 
 An older client ignores the field and behaves as today. An older server omits it, so
 a newer client shows no warning.
