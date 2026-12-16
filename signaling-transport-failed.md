@@ -1095,9 +1095,13 @@ and whether H5 sends `transport_failed`.
   (§2.1, §3).
   Revision 22 (wording only; no rule change) adds known limit (5) for `told` kept across class (a)
   recovery (H12), expands known limit (4) to note both notify-race directions and repeated ICE
-  failures while `failed` stays set (plus a matching C.5 row), and aligns §0, H6, H8, H12, D3, §3,
-  A4, Appendix C (including C.5's invariant column), §7 and the `signaling.md` summary with
-  revision 21's observation-order wording.
+  failures while `failed` stays set (plus a matching C.5 row 5), and words out what revision 21
+  already implied: §0 (the recorded bit is not revised for that failure; H12 clears it), H6 (the
+  bit is unchanged), H8 and §3 (a retired transport's late events change nothing on its
+  successor), H12 (a further ICE failure while `failed` is set changes nothing), D3 and §3 (the
+  bit is cleared with `failed`), A4 (the H5 condition is the recorded bit), Appendix C's intro
+  (C.1–C.4) and C.5's invariant column. The `signaling.md` summary states observation order and
+  "once per attachment".
   The signed amendment's report rule changes:
   - The host no longer sends a report in reply to `restart_ice` (H7).
   - The host no longer sends a report once per transport to whatever socket is attached (H1–H6).

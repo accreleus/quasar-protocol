@@ -591,9 +591,9 @@ Two bounded recovery paths are defined:
 >   reaches the bounded replacement recovery (C17, C15). The host needs no knowledge of browser
 >   sockets beyond the attachment id it was handed.
 > - **In short.**
->   - The host reports a failed transport once, on an ICE failure the host observed after that
->     transport's DTLS completed (never on delivery-evidence loss), and only to the attachment
->     whose declaring answer it last applied to that transport.
+>   - The host reports a failed transport once per attachment, on an ICE failure the host observed
+>     after it had observed that transport's DTLS complete (never on delivery-evidence loss), and
+>     only to the attachment whose declaring answer it last applied to that transport.
 >   - The control plane delivers the report only to that socket while it is current, and never
 >     buffers it.
 >   - A client acts on it only on its current socket, once DTLS was established on its current
