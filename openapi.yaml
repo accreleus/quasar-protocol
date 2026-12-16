@@ -7339,6 +7339,22 @@ components:
         approval_boot_incarnation: { type: string, format: uuid, description: Persisted token for the current process boot. }
         approval_review_id: { type: string, format: uuid, description: Present even when unavailable but grants nothing then. Stable during a live waiting/offered grant; all restart-group IDs on the host rotate when an approval exits approved or offered for cancel_pending or a terminal state or exits cancel_pending for a terminal state, an accepted restart attempt reaches a terminal outcome, an unresolved disruptive admission hold resolves, connection/journal authority changes, or complete authenticated reconciliation opens disruptive availability. Fresh UUIDs are never reused for this host/group in this boot. }
         remedy: { type: [string, "null"] }
+        warnings:
+          type: array
+          description: "Amendment 114, signed off 2026-12-16. Advice shown before approval. Absent or empty means no warning. A warning is never a failure and never changes available, remedy, the prerequisites, their digest or the review ID."
+          items: { $ref: "#/components/schemas/HostPolicyReviewWarning" }
+    HostPolicyReviewWarning:
+      type: object
+      description: "Amendment 114, signed off 2026-12-16. code is an open set: a client shows message for an unknown code and ignores its other fields. Code-specific fields appear only on their code."
+      required: [code, message]
+      properties:
+        code: { type: string, description: "Open set. Defined: vulkan_encode_excluded (an explicit or deployment vulkan that can encode on a GPU reported with vulkan_encode_excluded, amendment 112; one warning per such GPU)." }
+        message: { type: string }
+        gpu_index: { type: integer, minimum: 0, description: "vulkan_encode_excluded only: the GPU's capacity.gpus[].index." }
+        recommended:
+          description: "vulkan_encode_excluded only: the encoder the automatic choice would use on that GPU."
+          allOf: [ { $ref: "#/components/schemas/Encoder" } ]
+      additionalProperties: true
     IdleApplyRequest:
       type: object
       additionalProperties: false
