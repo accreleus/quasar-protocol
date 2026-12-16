@@ -41,8 +41,10 @@ plane and host. No close code or API route changes.
   applied to `T`. It is kept only if that answer's `accepts` lists `transport_failed`.
 - **DTLS established.**
   - On `T` (host): its DTLS handshake has completed. A report needs that to have happened before
-    `T`'s ICE failed. When the host observes the two out of order, it uses the order in which
-    they happened.
+    `T`'s ICE failed. A DTLS completion on `T` observed while `T`'s ICE state is `failed` counts as
+    having completed before the ICE failure (DTLS cannot complete over a path whose ICE has failed).
+    A DTLS completion observed when `T`'s ICE state is not `failed` counts in observation order: if
+    `failed` is already set, it completed after the failure and H5 does not hold for that failure.
   - On a peer connection `P` (client): its DTLS handshake has completed at least once.
 - **Selected owner (host).** The WebRTC peer the session's media goes to.
   - Per video transport, the host selects the owner when it applies the first answer on that video
@@ -198,7 +200,7 @@ Per `pc`: the restart gate (rows G), and `seq` and `ans` (rows O). Per session: 
 | H3 | any | An answer that is not applied (§0). | What the existing rules send: a re-offer (G8), amendment 27's further offer (G0), `takeover_rate_limited`, or nothing. | Nothing in `bind` or `told`. | The answer's `accepts` and `attachment_id`. |
 | H4 | `failed` false | `T`'s ICE reaches `failed`. | A report, if H5 now holds. | `failed := true`. Then D1, D7 or D8. | — |
 | H5 | `T` is current and one of the selected owner's transports; `failed` (ICE failure under H4 only, never D1 evidence loss); DTLS completed before the ICE failure; `bind = (A, C)` with `C` up; `A` not in `told` | Condition, checked after H1, H4 and H6. | `transport_failed` for this `pc`, with `A` on the envelope, on `C`. | `told := told ∪ {A}`. The report stays tied to `T`, `A` and `C` until it is written: H1, H2 and H8–H11 discard it unwritten. | — |
-| H6 | `dtls` false | `T`'s DTLS completes. | A report, if H5 now holds, judged on the order the two events happened in, not the order the host observed them. | `dtls := true`. | — |
+| H6 | `dtls` false | `T`'s DTLS completes. | A report, if H5 now holds, with the order of the two events judged as §0 "DTLS established" states. | `dtls := true`. | — |
 | H7 | any | `restart_ice` for this `pc`. | Rows G only. Never a report. | — | — |
 | H8 | any | `T` is retired (§0). | What the cause sends: for a successor, its first offer (G0). | The successor starts with `bind` none, `told` empty and every flag false. O2. | All of `T`'s state, and any report for `T` not yet written. |
 | H9 | any | A WebTransport client becomes the media owner (amendment 54). | — | The selection is cleared. `bind := none` on every WebRTC transport of the session. D3. | Those bindings, and any report not yet written. |
@@ -232,7 +234,7 @@ transport's answerable offer, or none.
 
 | # | State | Event | Sent | Recorded | Dropped |
 |---|---|---|---|---|---|
-| O1 | any | A new offer is created (G0, G1, G7, G8, G9). | It carries `offer_seq` = `seq` + 1. | At creation: `seq := seq + 1`, `ans := seq`. | The previous `ans`. |
+| O1 | any | A new offer is created (G0, G1, G7, G8, G9). | It carries `offer_seq` = `seq` + 1. | At creation: `seq := seq + 1`, `ans := seq`. `seq` never resets for the runtime's life: not when a transport is retired (O2 clears only `ans`) and not across an adoption. | The previous `ans`. |
 | O2 | any | `T` is retired (H8). | — | `ans := none`, before the successor's first offer is created. | — |
 | O3 | any | An answer arrives whose `offer_seq` is not `ans`. | — | Not applied (H3). It is not a new peer and does not count toward amendment 27's bound. | The answer. |
 | O4 | any | An answer arrives whose `offer_seq` is `ans`. | — | The existing SDP and peer checks decide (amendment 27). | — |
@@ -347,7 +349,7 @@ These restate §2 by actor.
 - **The report** (H4–H6, H12). The host sends one report per transport per attachment, when every
   condition holds:
   - the transport is current and one of the selected owner's;
-  - its DTLS completed before its ICE failed, judged on the order the two events happened in;
+  - its DTLS completed before its ICE failed, as §0 "DTLS established" judges that order;
   - its ICE has failed;
   - its binding names a connection that is still up;
   - no report for this transport has gone to that attachment.
@@ -1038,6 +1040,12 @@ send nothing.)
   Revision 19 adds that a transport whose statistics the host cannot read is not routed in either
   class, and that this alone starts no deadline and clears none; on a class (a) transport a
   detection window that passes with them unreadable is still an evidence loss (D3, D1).
+  Revision 20 replaces the unobservable event-order test for DTLS against ICE failure with an
+  observable rule (§0 "DTLS established", H6, §3) — DTLS completion observed while ICE is `failed`
+  counts as before the failure, and otherwise counts in observation order against sticky `failed`
+  (H12) — because the host sees only notification order and ICE can recover before DTLS completes;
+  it also states in O1 that `seq` never resets for the runtime's life, neither on transport
+  retirement (O2 clears only `ans`) nor across an adoption.
   The signed amendment's report rule changes:
   - The host no longer sends a report in reply to `restart_ice` (H7).
   - The host no longer sends a report once per transport to whatever socket is attached (H1–H6).
