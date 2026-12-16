@@ -12829,29 +12829,6 @@ recorded on the attempt as `resolved_mismatch` and shown in its remedy, admissio
 existing sequence-0 `failed` rule, and the agent logs which GPU's exclusion caused it. A change
 of `vulkan_encode_excluded` on the selected GPU is a relevant device fact: it supersedes a
 waiting approval like any other change below.
-*(Amendment 114, accreleus/quasar#1808, optional, additive. DRAFT, not signed.)*
-**Review warnings.** `approval_preview` may carry **`warnings[]`**: advice the admin
-sees before approving. Absent or empty means no warning. As for the `warnings[]` on
-the admin write responses (A4 above): "A warning is never a failure." A warning also
-never changes `available`, `remedy`, the prerequisites, their digest or the review ID,
-and approving a candidate that carries one is allowed. `remedy` keeps its one meaning:
-why a candidate is unavailable or waiting. Each warning has:
-- **`code`** (string): an open set. A client shows `message` for a code it does not
-  know and otherwise ignores the warning's other fields.
-- **`message`** (string): server text for the admin.
-- the fields its code defines, and no others.
-
-One code is defined:
-- **`vulkan_encode_excluded`**: the candidate resolves the encoder to `vulkan` from an
-  **explicit** choice on a selected GPU reported with `vulkan_encode_excluded: true`
-  (amendment 112). The choice is not rewritten. It carries **`gpu_index`**, that GPU's
-  `capacity.gpus[].index`, and **`recommended`**, the encoder the automatic choice
-  would use there (amendment 112: NVIDIA `nvenc`, AMD `va`), as a value of the
-  existing `Encoder` enum. An automatic choice never carries it, because the automatic
-  choice already maps such a GPU away from `vulkan`.
-
-An older client ignores the field and behaves as today. An older server omits it, so
-a newer client shows no warning.
 Automatic render-node resolution chooses only that one probed accessible
 node. Explicit `render_node` must match the selected probed node when paired
 with Automatic encoder. A deployment choice still uses only its reported
@@ -12867,6 +12844,41 @@ rejection of an offered grant likewise settles as `revoked_unstarted` only
 after durable nonacceptance proof. Existing media probes run at startup and
 on relevant device, driver, settings or failure triggers; an unchanged
 passing result does not churn waiting approval.
+
+*(Amendment 114, accreleus/quasar#1808, optional, additive. DRAFT, not signed.)*
+
+**Review warnings.** `approval_preview` may carry **`warnings[]`**: advice the admin
+sees before approving. Absent or empty means no warning. As for the `warnings[]` on
+the admin write responses (the UI-P4 amendment's A4, above): "A warning is never a
+failure." A warning also never changes `available`, `remedy`, the prerequisites, their
+digest or the review ID, and approving a candidate that carries one is allowed.
+`remedy` keeps its one meaning: why a candidate is unavailable or waiting. A warning is
+derived from current evidence on each read and is not part of the reviewed candidate:
+its appearing or disappearing supersedes no approval. Amendment 112's rule that a
+change of `vulkan_encode_excluded` supersedes a waiting approval applies to an
+Automatic choice. Each warning has:
+- **`code`** (string): an open set. A client shows `message` for a code it does not
+  know and otherwise ignores the warning's other fields.
+- **`message`** (string): server text for the admin.
+- the fields its code defines, and no others.
+
+One code is defined:
+- **`vulkan_encode_excluded`**: the candidate resolves the encoder to `vulkan` from an
+  **explicit** choice or a **deployment** choice (its resolved value is the agent's
+  reported `capacity.deployment_settings` baseline, above), and a GPU it can encode on is
+  reported with `vulkan_encode_excluded: true` (amendment 112). The GPUs it can encode on
+  are the GPU whose `render_node` the candidate's resolved render node names, or, with no
+  resolved render node, every reported GPU with `encode_slots_total > 0`. The flag comes
+  from the same `host_hardware_evidence` projection as Automatic resolution; without that
+  evidence there is no warning. There is one warning per such GPU. The choice is not
+  rewritten. Each warning carries **`gpu_index`**, that GPU's `capacity.gpus[].index`, and
+  **`recommended`**, the encoder the automatic choice would use there (amendment 112:
+  NVIDIA `nvenc`, AMD `va`), as a value of the existing `Encoder` enum. An automatic
+  choice never carries it, because the automatic choice already maps such a GPU away from
+  `vulkan`. "Selected GPU" stays a term of Automatic resolution only.
+
+An older client ignores the field and behaves as today. An older server omits it, so
+a newer client shows no warning.
 
 `PATCH /v1/admin/hosts/{id}/policy` takes
 `{"expected_revision":"12","changes":{"gop":{"source":"explicit","value":90}}}`.
