@@ -7341,11 +7341,11 @@ components:
         remedy: { type: [string, "null"] }
         warnings:
           type: array
-          description: "Amendment 114 (DRAFT, not signed). Advice shown before approval. Absent or empty means no warning. A warning is never a failure and never changes available, remedy, the prerequisites, their digest or the review ID."
+          description: "Amendment 114, signed off 2026-12-16. Advice shown before approval. Absent or empty means no warning. A warning is never a failure and never changes available, remedy, the prerequisites, their digest or the review ID."
           items: { $ref: "#/components/schemas/HostPolicyReviewWarning" }
     HostPolicyReviewWarning:
       type: object
-      description: "Amendment 114 (DRAFT, not signed). code is an open set: a client shows message for an unknown code and ignores its other fields. Code-specific fields appear only on their code."
+      description: "Amendment 114, signed off 2026-12-16. code is an open set: a client shows message for an unknown code and ignores its other fields. Code-specific fields appear only on their code."
       required: [code, message]
       properties:
         code: { type: string, description: "Open set. Defined: vulkan_encode_excluded (an explicit or deployment vulkan that can encode on a GPU reported with vulkan_encode_excluded, amendment 112; one warning per such GPU)." }

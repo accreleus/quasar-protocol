@@ -12846,7 +12846,7 @@ after durable nonacceptance proof. Existing media probes run at startup and
 on relevant device, driver, settings or failure triggers; an unchanged
 passing result does not churn waiting approval.
 
-*(Amendment 114, accreleus/quasar#1808, optional, additive. DRAFT, not signed.)*
+*(Amendment 114, accreleus/quasar#1808, optional, additive, signed off 2026-12-16 (delegated sign-off, reported to the owner))*
 
 **Review warnings.** `approval_preview` may carry **`warnings[]`**: advice the admin
 sees before approving. Absent or empty means no warning. As for the `warnings[]` on
