@@ -42,7 +42,7 @@ plane and host. No close code or API route changes.
 - **DTLS established.**
   - On `T` (host): its DTLS handshake has completed. A report needs the host to have observed that
     completion before it observed `T`'s ICE failure. The host records this when the failure is
-    observed (H4) and does not revise it.
+    observed (H4) and does not revise it for that failure (H12 clears it with `failed`).
   - On a peer connection `P` (client): its DTLS handshake has completed at least once.
 - **Selected owner (host).** The WebRTC peer the session's media goes to.
   - Per video transport, the host selects the owner when it applies the first answer on that video
@@ -198,13 +198,13 @@ Per `pc`: the restart gate (rows G), and `seq` and `ans` (rows O). Per session: 
 | H3 | any | An answer that is not applied (§0). | What the existing rules send: a re-offer (G8), amendment 27's further offer (G0), `takeover_rate_limited`, or nothing. | Nothing in `bind` or `told`. | The answer's `accepts` and `attachment_id`. |
 | H4 | `failed` false | `T`'s ICE reaches `failed`. | A report, if H5 now holds. | `failed := true`, `dtls_before_failed := dtls` (the value of `dtls` as observed at that moment). Then D1, D7 or D8. | — |
 | H5 | `T` is current and one of the selected owner's transports; `failed` (ICE failure under H4 only, never D1 evidence loss); `dtls_before_failed` is true; `bind = (A, C)` with `C` up; `A` not in `told` | Condition, checked after H1 and H4 (H1's re-check reads `dtls_before_failed`, never `failed` ∧ `dtls`). | `transport_failed` for this `pc`, with `A` on the envelope, on `C`. | `told := told ∪ {A}`. The report stays tied to `T`, `A` and `C` until it is written: H1, H2 and H8–H11 discard it unwritten. | — |
-| H6 | `dtls` false | `T`'s DTLS completes. | — (never a report: if `failed` is already set, no report is sent for that failure, §0 "DTLS established"). | `dtls := true`. If `failed` is already set, `dtls_before_failed` is unchanged. | — |
+| H6 | `dtls` false | `T`'s DTLS completes. | — (never a report: if `failed` is already set, no report is sent for that failure, §0 "DTLS established"). | `dtls := true`. `dtls_before_failed` is unchanged (H4 records it, H12 clears it). | — |
 | H7 | any | `restart_ice` for this `pc`. | Rows G only. Never a report. | — | — |
-| H8 | any | `T` is retired (§0). | What the cause sends: for a successor, its first offer (G0). | The successor starts with `bind` none, `told` empty and every flag false. O2. | All of `T`'s state, and any report for `T` not yet written. |
+| H8 | any | `T` is retired (§0). | What the cause sends: for a successor, its first offer (G0). | The successor starts with `bind` none, `told` empty and every flag false. O2. | All of `T`'s state, any report for `T` not yet written, and any later ICE or DTLS event from `T`, which changes nothing on the successor (D2, D5). |
 | H9 | any | A WebTransport client becomes the media owner (amendment 54). | — | The selection is cleared. `bind := none` on every WebRTC transport of the session. D3. | Those bindings, and any report not yet written. |
 | H10 | any | A runtime is adopted (amendment 39). | As amendment 39. | The selection is cleared. `bind := none` on its transports. G10, D3. | Those bindings, and any report not yet written. |
 | H11 | any | A control-plane connection ends. | — | `bind := none` wherever it names that connection. | Those bindings, and every report not yet written to that connection. |
-| H12 | `failed` | Any further ICE change on `T` (including an ICE restart that returns `T`'s ICE to `connected` or `completed` while `T` is not routed under its class, D3), or video-delivery receipt evidence returning on `T` (a receiver report for the sent video received after the failure). | — | While `T` is not routed under its class (D3), nothing changes: `T` stays `failed`, for the report and the idle deadline alike, and a running deadline stays running (D2). On a class (a) transport (D3), once `T` has established ICE and DTLS and video-delivery receipt evidence returns (a receiver report for the sent video received after the failure, so `T` becomes routed under class (a)), `failed := false` and `dtls_before_failed := false` whether or not a deadline runs, and D3 clears any running deadline, so a later ICE failure of `T` is H4 again, recording `dtls_before_failed` afresh from the then-current `dtls` (D1; a later evidence loss also re-arms D1 from detection). On a class (b) transport (D3), once `T`'s ICE has failed it never leaves `failed` while it stays class (b), so an ICE change back to `connected` or `completed` alone never clears `failed` or a running deadline — only a successor transport, H9, H10, or promotion to class (a) on the first receiver report on `T` that advances on an earlier one (after which it may clear on evidence under class (a)) clears the deadline. | — |
+| H12 | `failed` | Any further ICE change on `T` (including an ICE restart that returns `T`'s ICE to `connected` or `completed` while `T` is not routed under its class, D3), or video-delivery receipt evidence returning on `T` (a receiver report for the sent video received after the failure). | — | While `T` is not routed under its class (D3), nothing changes (a further ICE failure while `failed` is set does not re-enter H4 and changes neither `failed` nor `dtls_before_failed`): `T` stays `failed`, for the report and the idle deadline alike, and a running deadline stays running (D2). On a class (a) transport (D3), once `T` has established ICE and DTLS and video-delivery receipt evidence returns (a receiver report for the sent video received after the failure, so `T` becomes routed under class (a)), `failed := false` and `dtls_before_failed := false` whether or not a deadline runs, and D3 clears any running deadline, so a later ICE failure of `T` is H4 again, recording `dtls_before_failed` afresh from the then-current `dtls` (D1; a later evidence loss also re-arms D1 from detection). On a class (b) transport (D3), once `T`'s ICE has failed it never leaves `failed` while it stays class (b), so an ICE change back to `connected` or `completed` alone never clears `failed` or a running deadline — only a successor transport, H9, H10, or promotion to class (a) on the first receiver report on `T` that advances on an earlier one (after which it may clear on evidence under class (a)) clears the deadline. | — |
 | H13 | any | Per video transport: the host applies the first answer on that video transport that does not refuse the video m-line (including a takeover's or rebuild's successor transport, and after an adoption the adopting viewer's first such answer). | Amendment 54's takeover of a WebTransport client, if one is connected. | The selected owner is that peer. | — |
 | H14 | A WebTransport client is the media owner: it took the media (H9), and no answer has selected a WebRTC owner since (H13). | That WebTransport client closes or leaves. | — | Nothing is selected. A WebRTC tail stays unowned until H13. | — |
 
@@ -247,7 +247,7 @@ description that is still answerable stays so.
 |---|---|---|---|---|---|
 | D1 | no deadline; idle window above 0 | The selected owner's current video transport reaches ICE `failed`, or — if it is a class (a) transport (D3) — video-delivery evidence (D3: RTCP receiver reports for the sent video advancing within the detection window) stops for longer than that window while the host is sending video on that transport and its ICE reads `connected` or `completed` (when the host is sending no video on that transport, no evidence is expected, so none is lost; a class (b) transport is never reaped for lack of receiver reports, D3). | — | deadline := `now` + the idle window (§PeerConnection loss, 120 s by default), where `now` is the instant the host detects the loss on whichever branch detects first: on the evidence-loss branch, the detection window passing with no new receipt evidence; on the other branch, the ICE failure. A later indication does not move a running deadline (D2). | — |
 | D2 | deadline | Another failure, continued loss of delivery evidence, an ICE state change that leaves the transport not routed under its class (H12, D3), a signaling attach, an offer, an answer, a transport retired, an event from a retired transport, or an amendment 92 rejoin. | — | Deadline kept. | — |
-| D3 | deadline | Any of: the selected owner's current video transport has established ICE and DTLS and is **routed** under its transport class below; a WebTransport client becomes the media owner (H9); the runtime is adopted (H10). Transport classes for a video transport: **(a)** a transport on which, since it became current, an RTCP receiver report for the sent video has advanced on an earlier one (so at least two have been seen and an interval has been observed) follows the evidence rule — it is routed only while receiver reports for the sent video advance within the detection window `max(floor, 2 × max(last observed RR interval, the host's configured RTCP interval))` (`floor` is host-documented; informative: 30 s from accreleus/quasar#1781; ICE, DTLS or connection state alone is never evidence); after a loss is detected on it (an ICE failure, or the evidence branch of D1), it is routed again only once a receiver report for the sent video received after that detection advances (H12), and becoming routed under class (a) also clears `failed` and `dtls_before_failed` whether or not a deadline runs (H12) so a later ICE failure or evidence loss re-arms D1 from detection; **(b)** any other transport (since it became current, no receiver report for the sent video has advanced on an earlier one: none, a single report, or only reports that do not advance) is routed while ICE and DTLS are connected, video is kept, and the host is sending — **only while its ICE has never failed (H12)** (an ICE failure on it is handled as an ICE failure, D1, and once its ICE has failed it never leaves `failed` while class (b), so only a successor transport, H9, H10, or promotion to (a) clears the deadline; a peer that never sends receiver reports, has sent only one, or has sent only reports that do not advance is never reaped for lack of them). The first receiver report for the sent video that advances on an earlier one (the second at the earliest) moves a transport from **(b)** to **(a)** permanently, including after an ICE failure (after which it may clear `failed` and the deadline on evidence under class (a)). A transport whose statistics the host cannot read is not routed, in either class, while they stay unreadable; that alone starts no deadline and clears none. The host reads no receipt evidence while they stay unreadable, so on a class **(a)** transport a detection window that passes that way is an evidence loss (D1) *(informative: a statistics read that fails, times out or is still in flight)*. Only the selected owner's current video transport clears a deadline, and the host cannot tell a rebuild's new transport from another viewer's takeover (both are new peers, amendment 27), so a class **(b)** transport that becomes the selected owner's current video transport (from its first applied answer, H13) clears a running deadline under **(b)**'s test whenever its own ICE has never failed. *(A successor transport is sent video from its first answer, so receipt evidence follows once the peer sends receiver reports.)* | — | Deadline cleared (on a class (a) transport that became routed under (a), H12 sets `failed := false` and `dtls_before_failed := false` whether or not a deadline runs). | — |
+| D3 | deadline | Any of: the selected owner's current video transport has established ICE and DTLS and is **routed** under its transport class below; a WebTransport client becomes the media owner (H9); the runtime is adopted (H10). Transport classes for a video transport: **(a)** a transport on which, since it became current, an RTCP receiver report for the sent video has advanced on an earlier one (so at least two have been seen and an interval has been observed) follows the evidence rule — it is routed only while receiver reports for the sent video advance within the detection window `max(floor, 2 × max(last observed RR interval, the host's configured RTCP interval))` (`floor` is host-documented; informative: 30 s from accreleus/quasar#1781; ICE, DTLS or connection state alone is never evidence); after a loss is detected on it (an ICE failure, or the evidence branch of D1), it is routed again only once a receiver report for the sent video received after that detection advances (H12), and becoming routed under class (a) also clears `failed` and `dtls_before_failed` whether or not a deadline runs (H12) so a later ICE failure or evidence loss re-arms D1 from detection; **(b)** any other transport (since it became current, no receiver report for the sent video has advanced on an earlier one: none, a single report, or only reports that do not advance) is routed while ICE and DTLS are connected, video is kept, and the host is sending — **only while its ICE has never failed (H12)** (an ICE failure on it is handled as an ICE failure, D1, and once its ICE has failed it never leaves `failed` while class (b), so only a successor transport, H9, H10, or promotion to (a) clears the deadline; a peer that never sends receiver reports, has sent only one, or has sent only reports that do not advance is never reaped for lack of them). The first receiver report for the sent video that advances on an earlier one (the second at the earliest) moves a transport from **(b)** to **(a)** permanently, including after an ICE failure (after which it may clear `failed`, `dtls_before_failed` and the deadline on evidence under class (a)). A transport whose statistics the host cannot read is not routed, in either class, while they stay unreadable; that alone starts no deadline and clears none. The host reads no receipt evidence while they stay unreadable, so on a class **(a)** transport a detection window that passes that way is an evidence loss (D1) *(informative: a statistics read that fails, times out or is still in flight)*. Only the selected owner's current video transport clears a deadline, and the host cannot tell a rebuild's new transport from another viewer's takeover (both are new peers, amendment 27), so a class **(b)** transport that becomes the selected owner's current video transport (from its first applied answer, H13) clears a running deadline under **(b)**'s test whenever its own ICE has never failed. *(A successor transport is sent video from its first answer, so receipt evidence follows once the peer sends receiver reports.)* | — | Deadline cleared (on a class (a) transport that became routed under (a), H12 sets `failed := false` and `dtls_before_failed := false` whether or not a deadline runs). | — |
 | D4 | deadline | The deadline passes. | The session ends on the peer-loss idle path, with that path's `end_reason` and `state_detail`. | — | — |
 | D5 | any | A transport that is not the selected owner's fails or loses delivery evidence: an unused or unowned tail, a retired transport, or a WebRTC transport while WebTransport carries the media. | — | — | The event. |
 | D6 | any | The current `"input"` association ends. | Amendment 92: its stop-in-flight check and its rejoin grace, whether or not a deadline runs. | A rejoin keeps a running deadline. | — |
@@ -339,7 +339,8 @@ These restate §2 by actor.
   connection that is still up. A completion that comes later than that changes nothing. Nothing
   carries over:
   - Every applied answer replaces the binding. An answer without `accepts` clears it.
-  - A retired transport (amendment 27, a restream or an adoption) takes its binding with it.
+  - A retired transport (amendment 27, a restream or an adoption) takes its binding with it. Any
+    late ICE or DTLS event from a retired transport changes nothing on its successor (H8).
   - An in-place takeover before DTLS starts on the transport (amendment 27, same certificate)
     applies the taker's own answer. The taker is bound only by what it declares.
   - A WebTransport client taking the media, an adoption, and the end of a control-plane
@@ -355,7 +356,8 @@ These restate §2 by actor.
 
   The host checks these when the binding is made (H1, reading `dtls_before_failed`, never `failed`
   ∧ `dtls`) and when the ICE fails (H4); observing DTLS completion when `failed` is already set
-  does not revise `dtls_before_failed` and sends no report for that failure (H6). A report is
+  does not revise `dtls_before_failed` and sends no report for that failure (H6; known limit (4)
+  below). A report is
   triggered only by an ICE failure (H4), never by delivery-evidence loss (D1). An ICE restart that
   returns a failed transport's ICE to `connected` or `completed` leaves
   `failed` set and any running deadline running while the transport is not routed under its class
@@ -449,7 +451,7 @@ These restate §2 by actor.
       never sends receiver reports, has sent only one, or has sent only reports that do not advance is
       never reaped for lack of them.
     - The first receiver report for the sent video that advances on an earlier one (the second at
-      the earliest) moves a transport from **(b)** to **(a)** permanently, including after an ICE failure (after which it may clear `failed` and the
+      the earliest) moves a transport from **(b)** to **(a)** permanently, including after an ICE failure (after which it may clear `failed`, `dtls_before_failed` and the
       deadline on receipt evidence under class **(a)**). Only the selected owner's current video
       transport clears a deadline, and the host cannot tell a rebuild's new transport from another
       viewer's takeover (both are new peers, amendment 27), so a class **(b)** transport that
@@ -474,9 +476,16 @@ These restate §2 by actor.
       detection window plus one idle window after its last report; a conformant RTP receiver does
       not do this. (4) When the host observes a transport's DTLS completion after its ICE failure (a
       late notification, or a handshake that finished over a path whose ICE the host had already
-      seen fail), no report is sent for that failure (H4, H6), and the client recovers by its own
-      detection (C15); this is the fail-safe choice, because a missing report costs seconds while a
-      wrong report rebuilds a working connection.)*
+      seen fail), no report is sent for that failure, nor for a later ICE failure of that transport
+      while `failed` stays set (H4, H6, H12), and the client is left to its own detection (C15; a
+      report would not help a client whose own DTLS has not completed, C10). Conversely, a DTLS
+      completion the host observes before an ICE failure it observes late counts as before it, and
+      the report is sent: it still follows an observed ICE failure, and a client whose own DTLS has
+      not completed drops it (C10). This is the fail-safe choice, because a missing report costs
+      seconds while a wrong report rebuilds a working connection. (5) Because H12 leaves `told` set,
+      after a report to attachment `A` was recorded but lost (for example discarded unwritten under
+      H11, or dropped under R6 or C10) and the transport recovered to routed under class **(a)** and
+      failed again, no second report goes to `A`; the client recovers by its own detection (C15).)*
   - When it passes, the session ends on the peer-loss idle path, unchanged.
   - Every end of the current input association follows amendment 92, whether or not a deadline
     runs.
@@ -810,7 +819,7 @@ legacy native client ends its session on an unknown type; a legacy web client ig
 | A1 | First attach. The first offer is written before the client's first request is read. | declaring | h G0, O1 (first offer, unasked) · r R4 (buffered) · c opens `S` · r R1 (mint `A`, flush, `awaiting`) · c C3, if it requests on open · r R8 drops it · c C5, C1, C2 · r R7 (`A`) · h O4, H1 (`bind (A, C)`), H13, H6. Later: h H4, D1, H5 · r R5 · c C7. | I1, I2 |
 | A2 | First attach. The client's request reaches the host before the first offer leaves. | declaring | c opens `S` · r R1 (nothing buffered) · c C3 · r R9 · h G2 (absorbed) · h G0, O1 · r R3 · c C5, C1, C2 · r R7 · h H1, H13, H6. | I1, I2 |
 | A3 | First attach, either ordering. | legacy web, legacy native | As A1 or A2 up to the answer, then h H2. Later h H4: H5 fails, nothing is sent. c: its own detection. | I1 |
-| A4 | Same-peer re-attach with renegotiation (a media recovery in flight). | declaring | c: old socket `A` closes · c C6 (`restart := idle`; `S := B`) · r R1 (mint `B`, `A` displaced) · c C3 · r R8 or R9. If R8 suppresses the request, the offer already written to the socket serves it. Continue at C1 and C2 without a host G row for that request. If R9 forwards the request, follow the applicable G row. (Here: h G1, G3 or G5 · r R3 · c C5, C1, C2.) Then r R7 (`B`) · h O4, H1 (`bind (B, C)` on `T`: same peer, applied). If `T` already failed after DTLS: H5 at once · r R5 · c C7, the one rebuild. A report to `A` written earlier was dropped by R6, or lost on the dying socket before the client acted on it; one it did act on retired `P` (C7), so `P` never answers on `B`. | I2, I3 |
+| A4 | Same-peer re-attach with renegotiation (a media recovery in flight). | declaring | c: old socket `A` closes · c C6 (`restart := idle`; `S := B`) · r R1 (mint `B`, `A` displaced) · c C3 · r R8 or R9. If R8 suppresses the request, the offer already written to the socket serves it. Continue at C1 and C2 without a host G row for that request. If R9 forwards the request, follow the applicable G row. (Here: h G1, G3 or G5 · r R3 · c C5, C1, C2.) Then r R7 (`B`) · h O4, H1 (`bind (B, C)` on `T`: same peer, applied). If the host recorded `dtls_before_failed` at `T`'s failure (H4): H5 at once · r R5 · c C7, the one rebuild. A report to `A` written earlier was dropped by R6, or lost on the dying socket before the client acted on it; one it did act on retired `P` (C7), so `P` never answers on `B`. | I2, I3 |
 | A5 | Same-peer re-attach without renegotiation. | declaring | c C6, no request · r R1 (`B`) · no answer on `B`, so no R7 · h: `bind` stays `(A, C)` · h H4, H5 to `A` · r R6 (`A` is not current) · c C15 decides. | I1, I3, I4 |
 | A6 | Same-peer re-attach, either kind. | legacy web, legacy native | h H2 earlier: never bound. Nothing new. | I1 |
 | A7 | Takeover by another peer after DTLS (amendment 27). | taker `X` declaring; displaced `W` declaring | `X` opens `B` · r R1 (`A` displaced: `4410` to `W`, which ends) · `X` C3 · r R8 or R9. If R8 suppresses the request, the offer already written to the socket serves it. Continue at C1 and C2 without a host G row for that request. If R9 forwards the request, follow the applicable G row. (Here: h G1, G3 or G5 · r R3 · `X` C5, C1, C2.) Then r R7 (`B`) · h O4: a new peer (DTLS started on `T`, another ufrag) · H3, H8 (`T` retired with `bind (A, C)` and any unwritten report), O2 · h G0, O1 for `T'` (amendment 27's further offer) · r R3 · `X` C1, C2 · r R7 (`B`) · h O4, H1 (`bind (B, C)` on `T'`), H13 (per transport: `T'` re-selects `X`), H6. | I1, I2, I4 |
@@ -883,7 +892,7 @@ the rebuild under C17c (dropped by C11 on any retired or abandoned socket, and l
 loss unchanged on any other current socket); when the local deadline `E` passes while `replacing`,
 C14 clears `replacing` and abandons the handshake so C17 cannot fire. Because the full Cartesian
 product has four socket kinds × five signals, it is presented as four tables sharing the same rows.
-Every cell names the §2.3 row (or base rule) that handles it, or states why it is unreachable.
+Every cell of C.1–C.4 names the §2.3 row (or base rule) that handles it, or states why it is unreachable.
 
 Base rules cited below come from `signaling.md` unless noted:
 - `4410`: §WebSocket close codes (2026-08-25), amendment 27, §Signaling loss (2026-09-08), amendment 54.
@@ -1013,10 +1022,11 @@ and whether H5 sends `transport_failed`.
 
 | Observed sequence on `T` | State after (`failed`, `dtls`, `dtls_before_failed`) | Report (`transport_failed`) | Rows | Invariant test |
 |---|---|---|---|---|
-| DTLS completes, then ICE reaches `failed` | `true`, `true`, `true` | Sent once to `(A, C)` (`told := told ∪ {A}`) | H6, H4, H5 | I2 |
-| ICE reaches `failed`, then DTLS completes | `true`, `true`, `false` | None (client recovers via C15; §3 known limit (4)) | H4, H6 | I2, I3 |
-| ICE reaches `failed`, `T` recovers, DTLS completes, `T` becomes routed under class (a), then ICE reaches `failed` again | `true`, `true`, `true` | Sent once to `(A, C)` on the second failure (`told := told ∪ {A}`) | H4, H6, H12/D3, H4, H5 | I2 |
-| ICE reaches `failed`, then DTLS completes, then a later declaring answer is applied on `T` (e.g. A4) | `true`, `true`, `false` | None (H1's re-check of H5 reads `dtls_before_failed`, never `failed` ∧ `dtls`) | H4, H6, H1, H5 | I2 |
+| DTLS completes, then ICE reaches `failed` | `true`, `true`, `true` | Sent once to `(A, C)` (`told := told ∪ {A}`) | H6, H4, H5 | I2; I3 (reference row, first way) |
+| ICE reaches `failed`, then DTLS completes | `true`, `true`, `false` | None (client is left to C15; §3 known limit (4)) | H4, H6 | I2, I3 |
+| ICE reaches `failed`, `T` recovers, DTLS completes, `T` becomes routed under class (a), then ICE reaches `failed` again | `true`, `true`, `true` | Sent once to `(A, C)` on the second failure (`told := told ∪ {A}`) | H4, H6, H12/D3, H4, H5 | I2 (bounds the rebuild only; no invariant test checks that this report is sent) |
+| ICE reaches `failed`, then DTLS completes, then a later declaring answer is applied on `T` (e.g. A4) | `true`, `true`, `false` | None (H1's re-check of H5 reads `dtls_before_failed`, never `failed` ∧ `dtls`) | H4, H6, H1, H5 | I2, I3 (as row 2; no invariant test checks that no report is sent) |
+| ICE reaches `failed`, `T` recovers, DTLS completes, then ICE reaches `failed` again before `T` is routed under class (a) (or `T` is class (b)) | `true`, `true`, `false` | None (H4 does not re-enter while `failed` stays set; client is left to C15; §3 known limit (4)) | H4, H6, H12 | I2, I3 (as row 2; no invariant test checks that no report is sent) |
 
 ## 7. History: what this replaces
 
@@ -1054,9 +1064,16 @@ and whether H5 sends `transport_failed`.
   window plus one idle window after its last report; a conformant RTP receiver does not do this;
   (4) when the host observes a transport's DTLS completion after its ICE failure (a late
   notification, or a handshake that finished over a path whose ICE the host had already seen fail),
-  no report is sent for that failure (H4, H6) and the client recovers by its own detection (C15) —
-  the fail-safe choice, since a missing report costs seconds while a wrong report rebuilds a
-  working connection.
+  no report is sent for that failure, nor for a later ICE failure of that transport while `failed`
+  stays set (H4, H6, H12), and the client is left to its own detection (C15; a report would not help
+  a client whose own DTLS has not completed, C10) — conversely, a DTLS completion the host observes
+  before an ICE failure it observes late counts as before it and the report is sent (it still
+  follows an observed ICE failure, and a client whose own DTLS has not completed drops it, C10) —
+  the fail-safe choice, since a missing report costs seconds while a wrong report rebuilds a working
+  connection; (5) because H12 leaves `told` set, after a report to attachment `A` was recorded but
+  lost (for example discarded unwritten under H11, or dropped under R6 or C10) and the transport
+  recovered to routed under class (a) and failed again, no second report goes to `A`, and the client
+  recovers by its own detection (C15).
   Revision 15 promotes a transport from class (b) to class (a) on its second receiver report for
   the sent video (the first that advances on an earlier one), not its first, because one report
   gives no observed interval and the window would fall to the floor; a transport with zero or one
@@ -1072,10 +1089,15 @@ and whether H5 sends `transport_failed`.
   finishing after ICE failure or before an ICE-state update is observed) and replaces it with
   observation order recorded in a per-transport `dtls_before_failed` flag (§0 "DTLS established",
   §2.1, H4–H6, H12, §3, Appendix C.5): H4 captures `dtls_before_failed := dtls`, H5 checks
-  `dtls_before_failed` (including on H1 re-checks, never `failed` ∧ `dtls`), H6 sends no report
-  when `failed` is already set, and H12 clears `dtls_before_failed` whenever it clears `failed`;
-  it also adds known limit (4) for late DTLS notifications (fail-safe via C15) and renames `seq`
-  to the runtime's counter (§2.1, §3).
+  `dtls_before_failed` (including on H1 re-checks, never `failed` ∧ `dtls`), H6 never sends a
+  report, and H12 clears `dtls_before_failed` whenever it clears `failed`; it also adds known limit
+  (4) for late DTLS notifications (fail-safe via C15) and describes `seq` as the runtime's counter
+  (§2.1, §3).
+  Revision 22 (wording only; no rule change) adds known limit (5) for `told` kept across class (a)
+  recovery (H12), expands known limit (4) to note both notify-race directions and repeated ICE
+  failures while `failed` stays set (plus a matching C.5 row), and aligns §0, H6, H8, H12, D3, §3,
+  A4, Appendix C (including C.5's invariant column), §7 and the `signaling.md` summary with
+  revision 21's observation-order wording.
   The signed amendment's report rule changes:
   - The host no longer sends a report in reply to `restart_ice` (H7).
   - The host no longer sends a report once per transport to whatever socket is attached (H1–H6).
