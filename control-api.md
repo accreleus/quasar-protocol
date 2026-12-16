@@ -7633,12 +7633,13 @@ keys in the `schema.md` field dictionary are persisted (unknown keys are ignored
   stable; not RVFC-qualified), and **`wt_keyframe_requests`**, the `keyframe_request` messages it
   sent in the window. A WebRTC session posts neither. It also posts `…/trace/clock` from the
   control stream's `pong` (`tw`), with the same min-RTT estimate.
-- *(Amendment 66, accreleus/quasar#1317 and #1318, additive; number taken at landing)* **WebTransport display cushion
-  and audio dropouts.** A WebTransport client may hold decoded video frames for a **display cushion** sized from
-  how late frames arrive *(erratum, accreleus/quasar#1790; wording only, DRAFT, not signed)*: the 98th percentile,
-  over a rolling window of a few seconds, of each frame's transit time above the fastest recent one, not counting
-  the extra time a keyframe's size takes. `playout_target_ms` carries the cushion in force (it was always `0` on that
-  transport; it stays `0` on a clean link and never exceeds three frame intervals or 50 ms), and the new
+- *(Amendment 66, accreleus/quasar#1317 and #1318, additive; number taken at landing; erratum
+  accreleus/quasar#1790, wording only, DRAFT, not signed)* **WebTransport display cushion and audio
+  dropouts.** A WebTransport client may hold decoded video frames for a **display cushion** sized from how late
+  frames arrive: the 98th percentile, over a rolling window of a few seconds, of each frame's transit time above
+  the fastest recent one. Keyframes, and the frame decoded right after each, are left out of that window, so a
+  keyframe's size does not count as lateness. `playout_target_ms` carries the cushion in force (it was always `0`
+  on that transport; it stays `0` on a clean link and never exceeds three frame intervals or 50 ms), and the new
   **`wt_arrival_jitter_ms`** carries the smoothed frame-arrival jitter, in ms, as telemetry; the cushion does not
   follow it. Two keys report audio dropouts on **both**
   transports, cumulative for the page view, absent until audio has been measured: **`audio_concealed_samples`**
