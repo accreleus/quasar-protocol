@@ -7633,11 +7633,15 @@ keys in the `schema.md` field dictionary are persisted (unknown keys are ignored
   stable; not RVFC-qualified), and **`wt_keyframe_requests`**, the `keyframe_request` messages it
   sent in the window. A WebRTC session posts neither. It also posts `…/trace/clock` from the
   control stream's `pong` (`tw`), with the same min-RTT estimate.
-- *(Amendment 66, accreleus/quasar#1317 and #1318, additive; number taken at landing)* **WebTransport display cushion
-  and audio dropouts.** A WebTransport client may hold decoded video frames for a **display cushion** that follows
-  its measured frame-arrival jitter: `playout_target_ms` carries the cushion in force (it was always `0` on that
-  transport; it stays `0` on a clean link and never exceeds three frame intervals or 50 ms), and the new
-  **`wt_arrival_jitter_ms`** carries the smoothed arrival jitter behind it. Two keys report audio dropouts on **both**
+- *(Amendment 66, accreleus/quasar#1317 and #1318, additive; number taken at landing; erratum
+  accreleus/quasar#1790, wording only, signed off 2026-12-19 by the owner)* **WebTransport display cushion and audio
+  dropouts.** A WebTransport client may hold decoded video frames for a **display cushion** sized from how late
+  frames arrive: the 98th percentile, over a rolling window of a few seconds, of each frame's transit time above
+  the fastest recent one. Keyframes, and the frame decoded right after each, are left out of that window, so a
+  keyframe's size does not count as lateness. `playout_target_ms` carries the cushion in force (it was always `0`
+  on that transport; it stays `0` on a clean link and never exceeds three frame intervals or 50 ms), and the new
+  **`wt_arrival_jitter_ms`** carries the smoothed frame-arrival jitter, in ms, as telemetry; the cushion does not
+  follow it. Two keys report audio dropouts on **both**
   transports, cumulative for the page view, absent until audio has been measured: **`audio_concealed_samples`**
   (sample frames played that the stream did not supply; 48000 is one second) and **`audio_concealment_events`**
   (separate dropouts). WebRTC posts the browser's `inbound-rtp` `concealedSamples` and `concealmentEvents`;
@@ -12723,7 +12727,9 @@ or meaning changes.
 For each restart group, `approval_preview` supplies a server-derived reviewed
 candidate: availability/remedy, desired revision, content digest, exact resolved
 values, the sorted prerequisite facts and digest, the current
-`approval_boot_incarnation`, and a server-issued `approval_review_id`. A
+`approval_boot_incarnation`, and a server-issued `approval_review_id`. It may
+also carry review warnings, which are not part of the candidate (amendment 114,
+below). A
 candidate is unavailable until complete authenticated current-connection
 journal inventory reconciles.
 The inventory's active snapshot for this restart group is persisted only as
@@ -12843,6 +12849,45 @@ rejection of an offered grant likewise settles as `revoked_unstarted` only
 after durable nonacceptance proof. Existing media probes run at startup and
 on relevant device, driver, settings or failure triggers; an unchanged
 passing result does not churn waiting approval.
+
+*(Amendment 114, accreleus/quasar#1808, optional, additive, signed off 2026-12-16 (delegated sign-off, reported to the owner))*
+
+**Review warnings.** `approval_preview` may carry **`warnings[]`**: advice the admin
+sees before approving. Absent or empty means no warning. As for the `warnings[]` on
+the admin write responses (the UI-P4 amendment's A4, above): "A warning is never a
+failure." A warning also never changes `available`, `remedy`, the prerequisites, their
+digest or the review ID, and approving a candidate that carries one is allowed.
+`remedy` keeps its one meaning: why a candidate is unavailable or waiting. A warning is
+derived from current evidence on each read and is not part of the reviewed candidate:
+its appearing or disappearing by itself supersedes no approval. Amendment 112's rule that a
+change of `vulkan_encode_excluded` supersedes a waiting approval applies to an
+Automatic choice. Each warning has:
+- **`code`** (string): an open set. A client shows `message` for a code it does not
+  know and otherwise ignores the warning's other fields.
+- **`message`** (string): server text for the admin.
+- the fields its code defines, and no others.
+
+One code is defined:
+- **`vulkan_encode_excluded`**: the candidate resolves the encoder to `vulkan` from an
+  **explicit** choice or a **deployment** choice (its resolved value is the agent's
+  reported `capacity.deployment_settings` baseline, above), and a GPU it can encode on is
+  reported with `vulkan_encode_excluded: true` (amendment 112). The GPUs it can encode on
+  follow from the candidate's resolved render node: a value equal to a reported GPU's
+  `render_node` means that GPU; `software` means none; an empty value, or one that equals
+  no reported GPU's `render_node` (such as a `/dev/dri/renderD*` path), means every
+  reported GPU with `encode_slots_total > 0`. A candidate whose encoder or render node is
+  unresolved (for example `baseline_unavailable` or `upgrade_required`) carries no
+  warning. The flag comes
+  from the same `host_hardware_evidence` projection as Automatic resolution; without that
+  evidence there is no warning. There is one warning per such GPU. The choice is not
+  rewritten. Each warning carries **`gpu_index`**, that GPU's `capacity.gpus[].index`, and
+  **`recommended`**, the encoder the automatic choice would use there (amendment 112:
+  NVIDIA `nvenc`, AMD `va`), as a value of the existing `Encoder` enum. An automatic
+  choice never carries it, because the automatic choice already maps such a GPU away from
+  `vulkan`.
+
+An older client ignores the field and behaves as today. An older server omits it, so
+a newer client shows no warning.
 
 `PATCH /v1/admin/hosts/{id}/policy` takes
 `{"expected_revision":"12","changes":{"gop":{"source":"explicit","value":90}}}`.
