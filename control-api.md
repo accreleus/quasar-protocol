@@ -7634,7 +7634,7 @@ keys in the `schema.md` field dictionary are persisted (unknown keys are ignored
   sent in the window. A WebRTC session posts neither. It also posts `…/trace/clock` from the
   control stream's `pong` (`tw`), with the same min-RTT estimate.
 - *(Amendment 66, accreleus/quasar#1317 and #1318, additive; number taken at landing; erratum
-  accreleus/quasar#1790, wording only, DRAFT, not signed)* **WebTransport display cushion and audio
+  accreleus/quasar#1790, wording only, signed off 2026-12-19 by the owner)* **WebTransport display cushion and audio
   dropouts.** A WebTransport client may hold decoded video frames for a **display cushion** sized from how late
   frames arrive: the 98th percentile, over a rolling window of a few seconds, of each frame's transit time above
   the fastest recent one. Keyframes, and the frame decoded right after each, are left out of that window, so a
