@@ -1,6 +1,6 @@
 # Amendment 111, consolidated: the host reports a failed media transport
 
-**Status: DRAFT, not signed.** Signed off `<DATE>` by `<SIGNER>`.
+**Status: signed off 2026-12-19 by the owner.**
 accreleus/quasar#1781, accreleus/quasar-protocol#93.
 
 This file is part of `signaling.md` (amendment 111) and of `agent-api.md` §Signaling relay. It

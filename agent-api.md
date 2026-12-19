@@ -3298,8 +3298,8 @@ A `signaling` envelope wraps the signaling message (`offer`/`answer`/`ice`/`rest
 The inner `msg` is exactly what `signaling.md` defines — the relay adds only the `session_id`
 routing tag, and on some frames the `attachment_id` below.
 
-*(Amendment 111, accreleus/quasar#1781; consolidated text DRAFT, not signed: signed off `<DATE>`
-by `<SIGNER>`.)* The control plane mints an opaque `attachment_id` for each client signaling
+*(Amendment 111, accreleus/quasar#1781; consolidated text signed off
+2026-12-19 by the owner.)* The control plane mints an opaque `attachment_id` for each client signaling
 WebSocket it accepts. It never reuses one within a session; it need not be unguessable or unique
 across sessions. It puts that id on the envelope of every `answer` it relays from that socket.
 The node records the id, with the control-plane connection that carried it, only once it has

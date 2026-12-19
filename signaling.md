@@ -576,8 +576,8 @@ Two bounded recovery paths are defined:
 
 > **Amendment 111 — the host reports a failed media transport; `restart_ice` offers are
 > bounded and answers name their offer (accreleus/quasar#1781, accreleus/quasar-protocol#93).
-> Signed off by the owner 2026-12-13, with three errata. Consolidated text (DRAFT, not signed):
-> signed off `<DATE>` by `<SIGNER>`. The whole amendment is now `signaling-transport-failed.md`,
+> Signed off by the owner 2026-12-13, with three errata. Consolidated text signed off
+> 2026-12-19 by the owner. The whole amendment is now `signaling-transport-failed.md`,
 > which replaces the text that stood here and its errata (its §7 lists what changed).**
 > - **What it adds.** A host → client `transport_failed`. An `accepts` list and an `offer_seq` echo
 >   on `answer`, and `offer_seq` on `offer`. An `attachment_id` on the relay envelope, between
