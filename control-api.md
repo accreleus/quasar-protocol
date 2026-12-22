@@ -9237,16 +9237,18 @@ so and a filesystem did not.
 **Two optional job fields, one optional report field.**
 - **`home_container_path`** (job, string): where the scanned home is mounted in the provider
   app's container, the app's and its runtime preset's values merged as at launch (the
-  `effective_home_container_path` of amendment 82). Absolute, at most 4096 bytes. **Absent ⇒ the
-  agent scans exactly as before**: it reads no `libraryfolders.vdf` and no mount.
+  `effective_home_container_path` of amendment 82). Absolute, at most 4096 bytes; a value that
+  is not is treated as absent. **Absent ⇒ the agent scans exactly as before**: it reads no
+  `libraryfolders.vdf` and no mount.
 - **`scan_mounts`** (job, array of `{ "source", "destination" }`): the provider app's declared
-  mounts, the runtime preset's first, then the app's own (the launch order). At most 16 items;
-  `source` is an absolute host path and `destination` an absolute container path, each at most
-  4096 bytes. Omitted when empty. It leaves out an entry that does not parse or whose
-  paths are not absolute, and every mount the control plane adds at dispatch (the managed home, a
-  shared Steam library, compatibility tools). **It is sent only while the scanned user holds the
-  provider app's entitlement** (`subject_type` `all`, or `user` for that user).
-- **`incomplete`** (report, boolean, default `false`), below.
+  mounts, the runtime preset's first, then the app's own (the launch order), the first 16 of
+  them. `source` is an absolute host path and `destination` an absolute container path, each at
+  most 4096 bytes. Omitted when empty. It leaves out an entry that does not parse or whose paths
+  are not absolute, and every mount the control plane adds at dispatch (the managed home, a
+  shared Steam library, compatibility tools). **It is sent only while the scanned user is
+  entitled to the provider app, by the same test as the tile list (amendment 22).**
+- **`incomplete`** (report, boolean), below. Omitted when false, as `entries` and `error` are, so
+  a report with nothing to flag is byte for byte today's.
 
 ```json
 { "scan_id": "…", "root_path": "/mnt/user/appdata/quasar/homes/…",
@@ -9256,47 +9258,64 @@ so and a filesystem did not.
   "scan_mounts": [ { "source": "/mnt/games/steam-library", "destination": "/games" } ] }
 ```
 
-Both job fields are the provider app's, not the user's. Whether `scan_mounts` is sent depends on
-the user's entitlement, which tells the agent nothing about who the user is, so §The agent never
-learns a user still holds.
+Both job fields are the provider app's, not the user's. Whether `scan_mounts` is sent reflects
+the scanned user's entitlement to the provider app, which tells the agent nothing about who the
+user is, so §The agent never learns a user still holds.
 
-**The agent checks every mount itself.** It re-checks each `source` against its own mount policy
-(`QUASAR_APP_MOUNT_ALLOW`), the verdict a session's mount would get, and it refuses a source
-under its homes root (another user's home) or its template root, which that policy alone would
-admit. A refused mount is not read. An admitted mount is read **read-only**, even where its allow
-entry permits writing, **for that scan only**, through an isolated helper that binds the declared
-source (the same source a session gets) and nothing else. A mount that no mapped folder falls in
-is not bound.
+**The agent checks every mount itself.** An item past 16, or one whose paths are not absolute or
+are longer than 4096 bytes, is skipped. The agent re-checks each `source` against its own mount
+policy (`QUASAR_APP_MOUNT_ALLOW`), the verdict a session's mount would get, and **refuses a
+source equal to, under or containing its homes root or its template root**, which that policy
+alone would admit. A refused mount is not read. An admitted mount is read **read-only**, even
+where its allow entry permits writing, **for that scan only**, through an isolated helper that
+binds the declared source and nothing else. The engine resolves that source as it does for a
+session, and the helper runs as the session's user (`QUASAR_APP_PUID:PGID` where set), so it
+cannot read what the session could not. It binds at most 8 mounts per scan, the first 8 that a
+mapped folder falls in; a mount that no mapped folder falls in is not bound.
 
-**Mapping.** Each `path` in the home's `libraryfolders.vdf` (at most 32, read by the manifest
-rules: a regular file, never through a symlink, at most `max_manifest_bytes`) is looked for at
-`<path>/steamapps`, and each relative root at `home_container_path/<relative root>`. That container
-path maps to the longest of `home_container_path` and the `destination`s that contains it, by
-whole path components (`/games` does not contain `/gamesX/lib`). The remainder is walked below
-`root_path` by the rules of `relative_roots` when it maps to the home, and inside that mount's
-source, never outside it, when it maps to a mount. **Not read:** a path that is not absolute, has
-a `.` or `..` component or a NUL, or is longer than 4096 bytes; a path with a symlink at any
-component; a path that maps to nothing; a destination two mounts share.
+**The vdf.** For each relative root the agent reads `libraryfolders.vdf` in it, then
+`config/libraryfolders.vdf` beside it in the same Steam directory (for
+`.local/share/Steam/steamapps`, that is `.local/share/Steam/config/libraryfolders.vdf`), each by
+the relative-root rules and the manifest rules (a regular file, at most `max_manifest_bytes`). It
+takes each folder's `path`, the first 32 across all the files together.
+
+**Mapping.** Each vdf `path` is looked for at `<path>/steamapps`, and each relative root at
+`home_container_path/<relative root>`. That container path maps to the longest of
+`home_container_path` and the `destination`s that contains it, by whole path components
+(`/games` does not contain `/gamesX/lib`). The remainder is read like one relative root, its
+`appmanifest_*.acf` files only and no depth search: below `root_path` when it maps to the home,
+and inside that mount's source, never outside it, when it maps to a mount. **Not read:** a path
+that is not absolute, has a `.` or `..` component or a NUL, or is longer than 4096 bytes; a
+remainder with a symlink at any component below `root_path` or the mount's source; a path that
+maps to nothing; a destination two declared mounts share, or one equal to
+`home_container_path`.
 
 **Order.** The home walk comes first and is unchanged (`relative_roots`, then the depth search),
 then the vdf folders under the home, then the folders under mounts, all within the one
 `max_entries`. A folder already walked is not walked again and an appid seen earlier keeps its
 first entry, so a setup with no further folder reports byte for byte what it reported before.
 
-**Problems never fail the scan.** A vdf, folder or mount that cannot be used is skipped and
-counted in the agent's log, with no path; none of it reaches `error`.
+**What this amendment adds never fails the scan.** A vdf, mapped folder or scan mount that
+cannot be used is skipped and counted in the agent's log, with no path; none of it reaches
+`error`. Running out of time during these added reads ends them and sets `incomplete`. The home
+walk's own failures, an unreadable relative root or a timeout, stay `ok: false` exactly as
+today.
 
 **`incomplete: true`** says something that should have been readable was not: a
-`libraryfolders.vdf` that exists but cannot be used, a mapped folder that exists but cannot be
-read, or an admitted mount the helper could not read. The control plane reconciles it like a
+`libraryfolders.vdf` or a mapped folder that exists but cannot be read or used, an admitted
+mount the helper could not read, or the deadline. It is never set by what the walk skips
+quietly today, a vdf or mapped folder that is absent or refused for a symlink, nor by
+configuration: a path that maps to nothing, a malformed path or mount item, a refused mount, or
+anything past a cap. So narrowing the allow list does withdraw what only that mount held (by
+amendment 25's two scans). The control plane reconciles and logs an `incomplete` report like a
 report at `max_entries`: what it lists is observed and granted; nothing it omits is marked
-missing, pruned or revoked, and no mark is confirmed or cleared. A path that maps to nothing, a
-refused mount or a malformed path is configuration, not a passing fault, and does not set it, so
-narrowing the allow list does withdraw what only that mount held (by amendment 25's two scans).
+missing, pruned or revoked, and no mark on a game it omits is confirmed or cleared; a game it
+lists clears its mark, as in any report. An empty `incomplete` report over a known library
+takes amendment 25's empty-report rule first.
 
 **Entitlement.** A game found through a scan mount is granted to the scanned user exactly as one
 found in their home. It is visible and launchable only while the user also holds the provider
-app's entitlement.
+app's entitlement (amendment 22).
 
 **What does not change.** `share_steam_library`, its dispatch mount and its scans are unchanged.
 Nothing new removes a stale tile. No host path reaches a non-admin: both job fields go to the
@@ -9304,7 +9323,9 @@ agent only, and the report carries no path.
 
 **Compatibility.** An older agent ignores both job fields, scans as before and never sends
 `incomplete`. An older control plane sends neither job field, so a newer agent scans exactly as
-before and never sets `incomplete`; an older control plane would ignore it.
+before and never sets `incomplete`; an older control plane would ignore it. A host moved back to
+an older agent stops reading mounts, so what only a mount held is withdrawn after amendment 25's
+two scans.
 
 ### The agent never learns a user
 
