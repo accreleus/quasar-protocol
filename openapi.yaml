@@ -11042,9 +11042,9 @@ components:
             In-home paths to glob for appmanifest_*.acf, today the flatpak/deb
             (.local/share/Steam/steamapps) and classic (.steam/steam/steamapps) layouts, which are
             usually symlinks to each other and are de-duplicated by resolved path. libraryfolders.vdf
-            is deliberately NOT consulted: it records CONTAINER-side paths, meaningless to a
-            host-side scanner, so translating it would be guesswork - libraries on other disks are
-            an accepted limitation instead.
+            is read only when home_container_path is sent (amendment 115). Its container-side paths
+            are mapped back through home_container_path and scan_mounts; a path that maps to neither
+            is skipped and counted in the agent log.
         max_entries: { type: integer, description: "Cap on manifests per scan (512 today)." }
         max_manifest_bytes:
           type: integer
@@ -11052,6 +11052,30 @@ components:
           description: >-
             Per-file read cap (1 MiB today). Both bounds are CONTROL-PLANE-OWNED rather than agent
             constants, so they can be tightened without an agent release.
+        home_container_path:
+          type: string
+          maxLength: 4096
+          description: >-
+            Amendment 115, optional. The absolute container path where the scanned home is mounted
+            in the provider app's container (the app and runtime preset values merged as at launch).
+            ABSENT MEANS THE SCAN IS EXACTLY AS BEFORE: no libraryfolders.vdf and no mount is read.
+        scan_mounts:
+          type: array
+          maxItems: 16
+          description: >-
+            Amendment 115, optional, omitted when empty. The provider app's declared mounts, runtime
+            preset first, then the app's own; never a mount added at dispatch (home, shared Steam
+            library, compatibility tools). Sent only while the scanned user holds the provider app's
+            entitlement. The agent re-checks each source against its own mount policy, refuses a
+            source under its homes root or template root, and reads an admitted one read-only, for
+            that scan only, through an isolated helper; inside it only mapped library folders are
+            walked, and a .. component, a symlink at any component or an unmapped path is not read.
+          items:
+            type: object
+            required: [source, destination]
+            properties:
+              source: { type: string, maxLength: 4096, description: "Absolute host path." }
+              destination: { type: string, maxLength: 4096, description: "Absolute container path." }
     LibraryScanPendingResponse:
       type: object
       required: [scans]
@@ -11129,6 +11153,14 @@ components:
             Omitted when empty. An absent entries on an ok:true report is a legitimate "this user has
             nothing installed" and is reconciled as such when the home has no known library; over a
             known library it removes nothing (amendment 25).
+        incomplete:
+          type: boolean
+          default: false
+          description: >-
+            Amendment 115. true on an ok:true report says a libraryfolders.vdf that exists, a mapped
+            folder that exists or an admitted scan mount could not be read. Reconciled like a report
+            at max_entries: what it lists is observed and granted; nothing it omits is marked
+            missing, pruned or revoked. A path that maps to nothing or a refused mount does not set it.
     LibraryScanAccepted:
       type: object
       required: [accepted]

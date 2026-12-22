@@ -9068,6 +9068,11 @@ would not have been raised. Only the exact string `"true"` opts in, so a typo (`
 > migration): one route, `POST /v1/admin/library/scan`, plus the on-enable janitor nudge on
 > `PATCH /v1/admin/settings` and the agent's 60s poll cadence. **`agent-api.md` is still
 > byte-identical.** See the amendment block above.*
+>
+> *Extended by **amendment 115** (additive, requires sign-off, no migration): two optional fields
+> on the scan job and one on the report, so a scan also reads `libraryfolders.vdf` and the
+> provider app's declared mounts. **`agent-api.md` is still byte-identical.** See §Library folders
+> and scan mounts.*
 
 Discovery is the job that turns *"this user has Portal 2 installed under their Steam home"* into a
 derived tile plus a `granted_by='provider'` entitlement, and back again when they uninstall it.
@@ -9137,6 +9142,9 @@ configured homes root before walking it**. A path outside that root is refused a
 error, never walked: the agent does not trust the control plane with a filesystem path any more
 than it would trust a client.
 
+A job may also carry `home_container_path` and `scan_mounts` *(amendment 115, §Library folders and
+scan mounts, below)*.
+
 #### `POST /v1/agent/library/scan-report`
 Body:
 
@@ -9153,7 +9161,8 @@ whatever entries did arrive" would make a partial walk indistinguishable from a 
 their library. `entries` and `error` are both optional on the wire (the agent omits whichever is
 empty); an absent `entries` on an `ok: true` report is a legitimate "this user has nothing
 installed" and is reconciled as such. *(Amendment 25, below: over a known library an empty
-report removes nothing.)*
+report removes nothing.)* An `ok: true` report may carry `incomplete: true` *(amendment 115,
+below)*.
 
 Response is `{ "accepted": true }`. `404 not_found` for a scan the calling host does not own —
 **indistinguishable from one that does not exist, deliberately**, since a `403` would confirm the
@@ -9218,10 +9227,90 @@ so and a filesystem did not.
 > 0102); `openapi.yaml` changes only the two descriptions that stated the one-scan prune; no
 > path, field, status or schema changes.
 
+### Library folders and scan mounts *(Amendment 115, accreleus/quasar#1822, additive. DRAFT, not signed.)*
+
+> **A scan reads `libraryfolders.vdf` and the provider app's declared mounts, so games in a
+> second Steam library are found.** Additive, requires sign-off. No migration, no new route,
+> status code or error code; **`agent-api.md` and `schema.md` are unchanged.** A scan whose job
+> has no `home_container_path` is exactly today's scan.
+
+**Two optional job fields, one optional report field.**
+- **`home_container_path`** (job, string): where the scanned home is mounted in the provider
+  app's container, the app's and its runtime preset's values merged as at launch (the
+  `effective_home_container_path` of amendment 82). Absolute, at most 4096 bytes. **Absent ⇒ the
+  agent scans exactly as before**: it reads no `libraryfolders.vdf` and no mount.
+- **`scan_mounts`** (job, array of `{ "source", "destination" }`): the provider app's declared
+  mounts, the runtime preset's first, then the app's own (the launch order). At most 16 items;
+  `source` is an absolute host path and `destination` an absolute container path, each at most
+  4096 bytes. Omitted when empty. It leaves out an entry that does not parse or whose
+  paths are not absolute, and every mount the control plane adds at dispatch (the managed home, a
+  shared Steam library, compatibility tools). **It is sent only while the scanned user holds the
+  provider app's entitlement** (`subject_type` `all`, or `user` for that user).
+- **`incomplete`** (report, boolean, default `false`), below.
+
+```json
+{ "scan_id": "…", "root_path": "/mnt/user/appdata/quasar/homes/…",
+  "relative_roots": [".local/share/Steam/steamapps", ".steam/steam/steamapps"],
+  "max_entries": 512, "max_manifest_bytes": 1048576,
+  "home_container_path": "/home/quasar",
+  "scan_mounts": [ { "source": "/mnt/games/steam-library", "destination": "/games" } ] }
+```
+
+Both job fields are the provider app's, not the user's. Whether `scan_mounts` is sent depends on
+the user's entitlement, which tells the agent nothing about who the user is, so §The agent never
+learns a user still holds.
+
+**The agent checks every mount itself.** It re-checks each `source` against its own mount policy
+(`QUASAR_APP_MOUNT_ALLOW`), the verdict a session's mount would get, and it refuses a source
+under its homes root (another user's home) or its template root, which that policy alone would
+admit. A refused mount is not read. An admitted mount is read **read-only**, even where its allow
+entry permits writing, **for that scan only**, through an isolated helper that binds the declared
+source (the same source a session gets) and nothing else. A mount that no mapped folder falls in
+is not bound.
+
+**Mapping.** Each `path` in the home's `libraryfolders.vdf` (at most 32, read by the manifest
+rules: a regular file, never through a symlink, at most `max_manifest_bytes`) is looked for at
+`<path>/steamapps`, and each relative root at `home_container_path/<relative root>`. That container
+path maps to the longest of `home_container_path` and the `destination`s that contains it, by
+whole path components (`/games` does not contain `/gamesX/lib`). The remainder is walked below
+`root_path` by the rules of `relative_roots` when it maps to the home, and inside that mount's
+source, never outside it, when it maps to a mount. **Not read:** a path that is not absolute, has
+a `.` or `..` component or a NUL, or is longer than 4096 bytes; a path with a symlink at any
+component; a path that maps to nothing; a destination two mounts share.
+
+**Order.** The home walk comes first and is unchanged (`relative_roots`, then the depth search),
+then the vdf folders under the home, then the folders under mounts, all within the one
+`max_entries`. A folder already walked is not walked again and an appid seen earlier keeps its
+first entry, so a setup with no further folder reports byte for byte what it reported before.
+
+**Problems never fail the scan.** A vdf, folder or mount that cannot be used is skipped and
+counted in the agent's log, with no path; none of it reaches `error`.
+
+**`incomplete: true`** says something that should have been readable was not: a
+`libraryfolders.vdf` that exists but cannot be used, a mapped folder that exists but cannot be
+read, or an admitted mount the helper could not read. The control plane reconciles it like a
+report at `max_entries`: what it lists is observed and granted; nothing it omits is marked
+missing, pruned or revoked, and no mark is confirmed or cleared. A path that maps to nothing, a
+refused mount or a malformed path is configuration, not a passing fault, and does not set it, so
+narrowing the allow list does withdraw what only that mount held (by amendment 25's two scans).
+
+**Entitlement.** A game found through a scan mount is granted to the scanned user exactly as one
+found in their home. It is visible and launchable only while the user also holds the provider
+app's entitlement.
+
+**What does not change.** `share_steam_library`, its dispatch mount and its scans are unchanged.
+Nothing new removes a stale tile. No host path reaches a non-admin: both job fields go to the
+agent only, and the report carries no path.
+
+**Compatibility.** An older agent ignores both job fields, scans as before and never sends
+`incomplete`. An older control plane sends neither job field, so a newer agent scans exactly as
+before and never sets `incomplete`; an older control plane would ignore it.
+
 ### The agent never learns a user
 
 **There is no user id, no username and no user-derived field anywhere in either direction.** The
-job is a scan id, an opaque path and two bounds; the report is a scan id, a flag and a list of
+job is a scan id, an opaque path and two bounds (amendment 115 adds the provider app's home
+path and mounts, neither of them the user's); the report is a scan id, a flag and a list of
 installed titles. The `scan_id → (user, app, host)` mapping lives in `library_scans` and is
 resolved on receipt.
 
