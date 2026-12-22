@@ -9227,7 +9227,7 @@ so and a filesystem did not.
 > 0102); `openapi.yaml` changes only the two descriptions that stated the one-scan prune; no
 > path, field, status or schema changes.
 
-### Library folders and scan mounts *(Amendment 115, accreleus/quasar#1822, additive. DRAFT, not signed.)*
+### Library folders and scan mounts *(Amendment 115, accreleus/quasar#1822, additive, signed 2026-12-22 by the coordinator (Claude Fable 5.2) under the owner's delegation.)*
 
 > **A scan reads `libraryfolders.vdf` and the provider app's declared mounts, so games in a
 > second Steam library are found.** Additive, requires sign-off. No migration, no new route,
