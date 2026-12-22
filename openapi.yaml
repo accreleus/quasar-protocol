@@ -11061,8 +11061,7 @@ components:
             Amendment 115, optional. The absolute container path where the scanned home is mounted
             in the provider app's container (the app and runtime preset values merged as at launch).
             ABSENT MEANS THE SCAN IS EXACTLY AS BEFORE: no libraryfolders.vdf and no mount is read.
-            A value that is not absolute is treated as absent (the agent also refuses more than 4096
-            bytes).
+            A value that is not absolute is treated as absent, and so is one longer than 4096 bytes.
         scan_mounts:
           type: array
           maxItems: 16
@@ -11070,10 +11069,11 @@ components:
             Amendment 115, optional, omitted when empty. The provider app's declared mounts, runtime
             preset first, then the app's own, the first 16; never a mount added at dispatch (home,
             shared Steam library, compatibility tools). Sent only while the scanned user is entitled
-            to the provider app (amendment 22's test). The agent re-checks each source against its
+            to the provider app, by the entitlement predicate (§6.3). The agent re-checks each source against its
             own mount policy, refuses a source equal to, under or containing its homes root or
-            template root, and reads an admitted one read-only, for that scan only, through an
-            isolated helper running as the session's user; inside it only mapped library folders
+            template root (as written and as resolved, compared on the resolved path; resolution
+            only ever refuses), and reads an admitted one read-only, for that scan only, through an
+            isolated helper running as the owner of root_path, never as root; inside it only mapped library folders
             are read, and a .. component, a symlink at any component of the remainder or an
             unmapped path is not read.
           items:

@@ -9246,7 +9246,8 @@ so and a filesystem did not.
   most 4096 bytes. Omitted when empty. It leaves out an entry that does not parse or whose paths
   are not absolute, and every mount the control plane adds at dispatch (the managed home, a
   shared Steam library, compatibility tools). **It is sent only while the scanned user is
-  entitled to the provider app, by the same test as the tile list (amendment 22).**
+  entitled to the provider app, by the entitlement predicate (§6.3).** The provider app's
+  `enabled` flag plays no part.
 - **`incomplete`** (report, boolean), below. Omitted when false, as `entries` and `error` are, so
   a report with nothing to flag is byte for byte today's.
 
@@ -9266,18 +9267,22 @@ user is, so §The agent never learns a user still holds.
 are longer than 4096 bytes, is skipped. The agent re-checks each `source` against its own mount
 policy (`QUASAR_APP_MOUNT_ALLOW`), the verdict a session's mount would get, and **refuses a
 source equal to, under or containing its homes root or its template root**, which that policy
-alone would admit. A refused mount is not read. An admitted mount is read **read-only**, even
+alone would admit. That holds for the source as written and for what it resolves to, compared on
+the resolved path as the mount policy compares; resolution only ever refuses, and never admits a
+source the literal check refused. A refused mount is not read. An admitted mount is read **read-only**, even
 where its allow entry permits writing, **for that scan only**, through an isolated helper that
 binds the declared source and nothing else. The engine resolves that source as it does for a
-session, and the helper runs as the session's user (`QUASAR_APP_PUID:PGID` where set), so it
-cannot read what the session could not. It binds at most 8 mounts per scan, the first 8 that a
-mapped folder falls in; a mount that no mapped folder falls in is not bound.
+session. The helper runs as the owner (uid:gid) of the scanned home's `root_path`, never as
+root, which is the session's identity, so it cannot read what the session could not. It binds at
+most 8 mounts per scan, the first 8 in `scan_mounts` order that a mapped folder falls in; a mount that no mapped folder falls in is not bound.
 
 **The vdf.** For each relative root the agent reads `libraryfolders.vdf` in it, then
 `config/libraryfolders.vdf` beside it in the same Steam directory (for
 `.local/share/Steam/steamapps`, that is `.local/share/Steam/config/libraryfolders.vdf`), each by
-the relative-root rules and the manifest rules (a regular file, at most `max_manifest_bytes`). It
-takes each folder's `path`, the first 32 across all the files together.
+the relative-root rules and the manifest rules (a regular file, never a symlink, at most
+`max_manifest_bytes`; checked with `symlink_metadata`, not `metadata`). A symlinked
+`libraryfolders.vdf` is the same quiet skip as an absent one. It takes each folder's `path`, the
+first 32 distinct paths across all the files together.
 
 **Mapping.** Each vdf `path` is looked for at `<path>/steamapps`, and each relative root at
 `home_container_path/<relative root>`. That container path maps to the longest of
@@ -9315,7 +9320,9 @@ takes amendment 25's empty-report rule first.
 
 **Entitlement.** A game found through a scan mount is granted to the scanned user exactly as one
 found in their home. It is visible and launchable only while the user also holds the provider
-app's entitlement (amendment 22).
+app's entitlement (amendment 22). While the user is not entitled, no mount is read, so what only
+a mount held is withdrawn after amendment 25's two scans and found again by the first scan after
+access returns, an exception to amendment 22.
 
 **What does not change.** `share_steam_library`, its dispatch mount and its scans are unchanged.
 Nothing new removes a stale tile. No host path reaches a non-admin: both job fields go to the
@@ -9324,8 +9331,8 @@ agent only, and the report carries no path.
 **Compatibility.** An older agent ignores both job fields, scans as before and never sends
 `incomplete`. An older control plane sends neither job field, so a newer agent scans exactly as
 before and never sets `incomplete`; an older control plane would ignore it. A host moved back to
-an older agent stops reading mounts, so what only a mount held is withdrawn after amendment 25's
-two scans.
+an older agent, or an instance moved back to an older control plane, stops reading the vdf and
+mounts, so what only a vdf folder or a mount held is withdrawn after amendment 25's two scans.
 
 ### The agent never learns a user
 
