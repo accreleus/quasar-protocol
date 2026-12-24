@@ -4889,7 +4889,7 @@ new `revision`. A client therefore never sees two different envelopes with one `
   (agent connections, display cache, metrics fallback) second. A change to in-process state that
   alters the envelope takes the same lock and bumps the row's `revision` (a one-column write)
   before any envelope that reflects it is served.
-- *(Amendment 108 erratum, DRAFT, not signed.)* When the control plane process starts, it has lost
+- *(Amendment 108 erratum, signed off 2026-12-25 under the owner's delegation.)* When the control plane process starts, it has lost
   its in-process state, so it bumps the `revision` of every non-terminal session before it serves
   that session's first envelope; a terminal session's envelope is built from its row alone, so its
   `revision` is not bumped.
@@ -7678,7 +7678,7 @@ keys in the `schema.md` field dictionary are persisted (unknown keys are ignored
   once however many errors it raised. Absent on a PyroWave-only session and never posted by a
   WebRTC session. A client that predates the key omits it; an ingest that predates it drops it as
   unknown.
-- *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off 2026-12-14 (delegated sign-off, reported to the owner); erratum accreleus/quasar#1446, DRAFT, not signed)* **Evidence for the WebTransport and WebRTC loss and pacing work.** Six optional
+- *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off 2026-12-14 (delegated sign-off, reported to the owner); erratum accreleus/quasar#1446, signed off 2026-12-25 under the owner's delegation)* **Evidence for the WebTransport and WebRTC loss and pacing work.** Six optional
   numeric keys, each absent when the client cannot measure it; a client that predates them omits
   them and an ingest that predates them drops them as unknown. None changes an existing key.
   The control plane keeps them once each has its metric-manifest entry
