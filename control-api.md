@@ -4888,9 +4888,10 @@ new `revision`. A client therefore never sees two different envelopes with one `
   (agent connections, display cache, metrics fallback) second. A change to in-process state that
   alters the envelope takes the same lock and bumps the row's `revision` (a one-column write)
   before any envelope that reflects it is served.
-- When the control plane process starts, it has lost its in-process state, so it bumps a
-  session's `revision` before it serves that session's first envelope (any session, live or not,
-  since an envelope can include in-process state such as the `app_launch_state` fallback).
+- *(Amendment 108 erratum, DRAFT, not signed.)* When the control plane process starts, it has lost
+  its in-process state, so it bumps the `revision` of every non-terminal session before it serves
+  that session's first envelope; a terminal session's envelope is built from its row alone, so its
+  `revision` is not bumped.
 - One control-plane process serves an installation at a time (it holds a database lock for its
   lifetime and exits if it loses it), so two processes never derive one session.
 
