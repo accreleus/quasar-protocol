@@ -7677,7 +7677,7 @@ keys in the `schema.md` field dictionary are persisted (unknown keys are ignored
   once however many errors it raised. Absent on a PyroWave-only session and never posted by a
   WebRTC session. A client that predates the key omits it; an ingest that predates it drops it as
   unknown.
-- *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off 2026-12-14 (delegated sign-off, reported to the owner))* **Evidence for the WebTransport and WebRTC loss and pacing work.** Six optional
+- *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off 2026-12-14 (delegated sign-off, reported to the owner); erratum accreleus/quasar#1446, DRAFT, not signed)* **Evidence for the WebTransport and WebRTC loss and pacing work.** Six optional
   numeric keys, each absent when the client cannot measure it; a client that predates them omits
   them and an ingest that predates them drops them as unknown. None changes an existing key.
   The control plane keeps them once each has its metric-manifest entry
@@ -7687,7 +7687,8 @@ keys in the `schema.md` field dictionary are persisted (unknown keys are ignored
   - **`wt_reorder_late_p99_ms`** (WebTransport only): the 99th percentile, over the datagrams that
     reached the page and filled a gap in that window, of how long after the datagram that opened the
     gap each one arrived (the lateness of `transport-webtransport.md` §Loss recovery rule 5), in ms.
-    It is not limited by the NACK hold budget, but it is at most 150 ms, the longest hold rule 5
+    In a second with fewer than 100 fills it is the second-largest fill, so a single late datagram
+    does not set it. It is not limited by the NACK hold budget, but it is at most 150 ms, the longest hold rule 5
     allows: a gap still open then is read as lost, and a later fill is not measured. It may read up
     to 5 ms under the true value (the web client posts the lower edge of the 5 ms step the
     percentile falls in, so 0 means under 5 ms). It is the lateness the client's reordering
