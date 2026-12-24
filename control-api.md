@@ -2016,8 +2016,9 @@ one is the owner's, so neither is signed in.
   replaces it. So the pairing screen copies its bearer token into memory at start and uses that
   copy for every call on the pairing, for the pairing's whole life. On `404` it says the pairing
   is no longer available (it may have expired and been cleaned up, or been started in another
-  session) and offers to start a new one. *(Amendment 107, accreleus/quasar#1753: a `404` also
-  follows the pairing sweep, so "started in another session" alone was wrong.)*
+  session) and offers to start a new one. *(Amendment 107, accreleus/quasar#1753; approved by the
+  release lead under the low-risk rule; confirmed 2026-12-25 by the owner: a `404` also follows
+  the pairing sweep, so "started in another session" alone was wrong.)*
 - `409 conflict` when `PUBLIC_BASE_URL` is set and not `https` (§The QR payload).
 - `qr` is the only place the secret appears. The screen draws the QR code from `qr.url` and
   keeps it client-side. No later read returns it.
