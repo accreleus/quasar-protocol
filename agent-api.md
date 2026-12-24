@@ -353,7 +353,8 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 
 > **Amendment 106 — Hot Loading adopts across transports (accreleus/quasar#1214), additive,
 > drafted 2026-12-04 as amendment 104, renumbered 2026-12-06, owner sign-off required before
-> merge, two review seats.** One optional `register` capability, `adopt_restream_transport_v1`
+> merge (signed off 2026-12-13 under the owner's delegation; confirmed 2026-12-25 by the owner),
+> two review seats.** One optional `register` capability, `adopt_restream_transport_v1`
 > (§`register`). An agent that advertises it adopts a parked or held runtime whatever the adopting
 > session's `transport`, and at `session_start` gives the runtime the media tail that transport
 > needs, as one more step of amendment 59's restream (§`session_assign`, `adopt_session_id`, step

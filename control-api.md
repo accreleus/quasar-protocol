@@ -2016,8 +2016,9 @@ one is the owner's, so neither is signed in.
   replaces it. So the pairing screen copies its bearer token into memory at start and uses that
   copy for every call on the pairing, for the pairing's whole life. On `404` it says the pairing
   is no longer available (it may have expired and been cleaned up, or been started in another
-  session) and offers to start a new one. *(Amendment 107, accreleus/quasar#1753: a `404` also
-  follows the pairing sweep, so "started in another session" alone was wrong.)*
+  session) and offers to start a new one. *(Amendment 107, accreleus/quasar#1753; approved by the
+  release lead under the low-risk rule; confirmed 2026-12-25 by the owner: a `404` also follows
+  the pairing sweep, so "started in another session" alone was wrong.)*
 - `409 conflict` when `PUBLIC_BASE_URL` is set and not `https` (§The QR payload).
 - `qr` is the only place the secret appears. The screen draws the QR code from `qr.url` and
   keeps it client-side. No later read returns it.
@@ -4888,9 +4889,10 @@ new `revision`. A client therefore never sees two different envelopes with one `
   (agent connections, display cache, metrics fallback) second. A change to in-process state that
   alters the envelope takes the same lock and bumps the row's `revision` (a one-column write)
   before any envelope that reflects it is served.
-- When the control plane process starts, it has lost its in-process state, so it bumps a
-  session's `revision` before it serves that session's first envelope (any session, live or not,
-  since an envelope can include in-process state such as the `app_launch_state` fallback).
+- *(Amendment 108 erratum, signed off 2026-12-25 under the owner's delegation.)* When the control plane process starts, it has lost
+  its in-process state, so it bumps the `revision` of every non-terminal session before it serves
+  that session's first envelope; a terminal session's envelope is built from its row alone, so its
+  `revision` is not bumped.
 - One control-plane process serves an installation at a time (it holds a database lock for its
   lifetime and exits if it loses it), so two processes never derive one session.
 
@@ -7676,7 +7678,7 @@ keys in the `schema.md` field dictionary are persisted (unknown keys are ignored
   once however many errors it raised. Absent on a PyroWave-only session and never posted by a
   WebRTC session. A client that predates the key omits it; an ingest that predates it drops it as
   unknown.
-- *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off 2026-12-14 (delegated sign-off, reported to the owner))* **Evidence for the WebTransport and WebRTC loss and pacing work.** Six optional
+- *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off 2026-12-14 (delegated sign-off, reported to the owner); erratum accreleus/quasar#1446, signed off 2026-12-25 under the owner's delegation)* **Evidence for the WebTransport and WebRTC loss and pacing work.** Six optional
   numeric keys, each absent when the client cannot measure it; a client that predates them omits
   them and an ingest that predates them drops them as unknown. None changes an existing key.
   The control plane keeps them once each has its metric-manifest entry
@@ -7686,7 +7688,8 @@ keys in the `schema.md` field dictionary are persisted (unknown keys are ignored
   - **`wt_reorder_late_p99_ms`** (WebTransport only): the 99th percentile, over the datagrams that
     reached the page and filled a gap in that window, of how long after the datagram that opened the
     gap each one arrived (the lateness of `transport-webtransport.md` §Loss recovery rule 5), in ms.
-    It is not limited by the NACK hold budget, but it is at most 150 ms, the longest hold rule 5
+    In a second with fewer than 100 fills it is the second-largest fill, so a single late datagram
+    does not set it. It is not limited by the NACK hold budget, but it is at most 150 ms, the longest hold rule 5
     allows: a gap still open then is read as lost, and a later fill is not measured. It may read up
     to 5 ms under the true value (the web client posts the lower edge of the 5 ms step the
     percentile falls in, so 0 means under 5 ms). It is the lateness the client's reordering
