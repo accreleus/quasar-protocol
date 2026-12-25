@@ -7079,7 +7079,7 @@ SHARE`) on every `compat_tools` row it reads: the launch's per-game mapping's to
 the GE rows it puts in `mount`; that transaction also writes the session's `compat_tool_names` and
 `compat_mapping_revision`. A claim evaluates it inside its scheduling transaction, under the same
 locks (§Hot Loading below), and keeps the parked session's names.
-*(Amendment 141, DRAFT, not signed, accreleus/quasar#1908.)* A claim whose game maps to a GE tool
+*(Amendment 141, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1908.)* A claim whose game maps to a GE tool
 evaluates it again just before the assign, in such a transaction, and writes neither column. The
 copied names are an exception to what `force-remove` promises above: when the agent declines the
 adoption and builds the session fresh, that session can mount a tool its `compat_tool_names` does
@@ -7457,7 +7457,7 @@ no `compat_tools` and records nothing, and what follows depends on the game's pe
 mapping named a GE tool ends `failed` as above, and `error_message` says the host's agent is too old.
 Any other launch starts with no `compat_tools`.
 
-*(Amendment 141, DRAFT, not signed, accreleus/quasar#1908: a behaviour change; a take-over used to go on in these cases.)*
+*(Amendment 141, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1908: a behaviour change; a take-over used to go on in these cases.)*
 The GE cases of both paragraphs cover an adoption too (§Hot Loading). The agent uses an adoption's
 `compat_tools` only if it builds the session fresh, which the control plane cannot know when it
 sends the assign. So in these cases a take-over whose mapping named a GE tool is refused even when
