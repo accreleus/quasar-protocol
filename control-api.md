@@ -7334,11 +7334,17 @@ runtime has ended (`agent-api.md` §`session_assign`, `adopt_session_id`). So th
 the parked id to the play session in the same write that stores the play session's first
 non-terminal report. If the parked runtime's own cleanup proof arrives first while the play
 session is live (the agent tore it down to build fresh), the hold passes to the play session
-instead of clearing, so the home is never unheld in between. Until one of those, only the parked
-runtime's own proof clears the hold. A play session that ends before the agent adopted (its
+instead of clearing, so the home is never unheld in between.
+*(Amendment 127, DRAFT, not signed, accreleus/quasar#1654.)* It passes in the same way to a play
+session that ended without reaching `running` and still owes its own cleanup proof
+(`sessions.adopter_stop_pending`, `schema.md`): the agent may still be building or stopping an app
+under the play id. Then only the play session's own proof clears the hold, and the cleanup
+reconcile repeats its `session_stop` until that proof arrives. While the hold is on the parked id
+and no play session takes it over in one of these ways, only the parked runtime's own proof clears
+the hold. A play session that ends before the agent adopted (its
 assign lost, refused or unacknowledged, its start refused or unacknowledged, a stop, a reap,
 a control-plane restart) therefore leaves the hold on the parked id, and the agent's proof for
-the play id clears nothing. An assign failure sends a best-effort stop to the parked id. The heartbeat's
+the play id clears no hold there. An assign failure sends a best-effort stop to the parked id. The heartbeat's
 orphan stop and the cleanup reconcile also stop that runtime once no live session adopts it.
 Meanwhile a launch is answered as one held by a released runtime (§Park on exit), the 2 minutes
 counting from the play session's end.
