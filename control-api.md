@@ -14015,6 +14015,14 @@ administrator approves the candidate under the rules above.
 - This amendment changes nothing for a group without an `automatic` choice; the
   deployment-baseline rules above still apply to it.
 
+*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865.)* **A recorded application does not
+outrank the host's verified snapshot.** A restored database can record as applied a
+configuration the host has since left at the same revision. When the current connection's
+**verified** active snapshot of an `applied` restart group has another digest than
+`applied_digest`, the record suppresses nothing: the current candidate is served for approval
+as above, also when its digest equals `applied_digest`, and also for a group without an
+`automatic` choice. A seeded snapshot proves neither, and nothing is offered on it.
+
 *(Amendment 114, accreleus/quasar#1808, optional, additive, signed off 2026-12-16 (delegated sign-off, reported to the owner))*
 
 **Review warnings.** `approval_preview` may carry **`warnings[]`**: advice the admin
@@ -14421,7 +14429,8 @@ content, and every started attempt the database knows is in the journal. An abse
 means execution did not start, and no old approval is replayed. Accepted history is one more
 way an entry is accounted for; it is exact, final and recorded.
 
-`GET /v1/admin/hosts/{id}/journal-review` is an admin read. It answers `200`:
+`GET /v1/admin/hosts/{id}/journal-review` is an admin read; `state` and `entries` come from
+one snapshot. It answers `200`:
 
 ```json
 {
@@ -14450,9 +14459,11 @@ whole review not acceptable. The rules for `uncertain` attempts (amendment 51) a
 nothing here releases one. A malformed host ID is `400 validation_failed`; an unknown host is
 `404 not_found`.
 
-`POST /v1/admin/hosts/{id}/journal-review/accept-restored` is admin only. The body is exactly
+`POST /v1/admin/hosts/{id}/journal-review/accept-restored` is admin only. The body is
 `{"acknowledge":"database_restored","review":"<the token read>"}`: the administrator states
-that this database was restored from an earlier backup and names the list they reviewed. Any
+that this database was restored from an earlier backup and names the list they reviewed. The
+two values are matched exactly; member names are matched without regard to letter case, as on
+the other routes. Any
 other body, a missing or different `acknowledge`, a `review` that is not 64 lowercase hex
 characters, an unknown field, trailing data or a malformed host ID is `400 validation_failed`.
 An unknown host is `404 not_found`. On a host whose gate is not `quarantined` and that has no
@@ -14469,11 +14480,12 @@ On success, in one transaction that first locks the host row, the control plane:
 2. returns the journal gate to `pending` with no owning connection and the reconciliation
    hold's reason to `journal_reconciliation`, which is the state a control-plane boot leaves;
 3. writes one `admin_activity` row, `host.journal.accept_restored` (severity `info`, target the
-   host, actor the admin, details `{"acknowledge":"database_restored","review":"<token>",
+   host's ID as the database spells it, actor the admin, details `{"acknowledge":"database_restored","review":"<token>",
    "attempt_ids":[...]}`). If the row cannot be written, nothing is accepted. A list too long
    for the audit row is cut and marked `details_truncated`; the table keeps every ID.
 
-It answers `200` with the review as it now reads (gate `pending`, no entries, `review: null`).
+It answers `200` with the review as that transaction left it (gate `pending`, no entries,
+`review: null`), not as a later inventory changed it.
 **Accepting opens nothing.** The host stays `draining` and restricted until the agent's next
 complete inventory is reconciled, on the live connection or at the next reconnect, and that
 inventory alone decides. It writes no attempt, no approval and no restriction, changes no
@@ -14485,12 +14497,14 @@ accepted record in every recorded field. Such an entry creates no attempt row an
 the group's `accepted_attempts` fact (`agent-api.md`), so later restart approvals bind the
 same set the agent hashes. An accepted entry that comes back changed (another phase, sequence,
 digest, revision, group or grant) is unknown again: the host is quarantined, the entry is
-listed and its acceptance is void until an administrator accepts the new list. An unknown entry
+listed and its acceptance is void until an administrator accepts the new list. The attempt ID
+stays required meanwhile: once accepted, it must be in every later inventory until the host is
+deleted, whatever its review state. An unknown entry
 that was never accepted quarantines exactly as before, on a restored and on a never-restored
 database alike. A later journal that omits an accepted record quarantines too, as it does for
 a started attempt (`agent-api.md`): the omission check and the `accepted_attempts` fact read
-one set, started attempts plus accepted history. Accepted history is deleted only with its
-host.
+one set, started attempts plus every attempt ever accepted as history. A record once accepted
+is deleted only with its host.
 
 A repeated request on a host that is no longer quarantined and has accepted history answers
 `200` with the current review and writes nothing: no second audit row. Two administrators

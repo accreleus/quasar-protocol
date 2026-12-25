@@ -4080,7 +4080,10 @@ deployment baseline is valid only if all current prerequisites pass **and**
 `group`, `scope` and `settings` are byte-identical to the journaled candidate
 at that revision. *(Amendment 137, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1801)* Only
 deployment-resolved and automatic-resolved values in `resolved_settings` and their
-prerequisite facts may differ; any other equal-revision difference is `attempt_conflict`.
+prerequisite facts may differ. *(Amendment TBD, DRAFT, not signed, accreleus/quasar#1875: the
+codes as the agent answers them; this replaces "any other equal-revision difference is
+`attempt_conflict`".)* Changed choices on a fresh attempt return `revision_conflict`. Reusing
+an attempt ID with different content returns `attempt_conflict`.
 A changed device or driver fact may give the same `settings` another resolution at the same
 revision, and the agent checks that resolution against its own as for any offer.
 A revision below the agent's high-water mark is rejected.
@@ -4106,7 +4109,9 @@ and SHA-256 the bytes. The empty set hashes the empty
 byte sequence. *(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865:)* on the control-plane side the
 set also holds each journal entry an administrator accepted as restored history
 (`control-api.md` "Accepting restored journal history"), with the phase it was accepted in;
-the agent's computation is unchanged. Current phases are `accepted`, `activating`, `awaiting_startup`,
+the agent's computation is unchanged. An attempt once accepted stays in that set while a
+changed entry of it awaits review; no approval is built then, because the journal gate is not
+complete. Current phases are `accepted`, `activating`, `awaiting_startup`,
 `verifying`, `applied`, `failed`, `recovery_verifying`,
 `recovery_awaiting_startup`, `recovered`, `uncertain`, and *(amendment 51)*
 `released`. An unknown phase,
@@ -4475,9 +4480,10 @@ or when every key of the group has an explicit choice and no journal entry of th
 revision carries the group's content digest. An ordinary reconnect has that entry and reseeds
 nothing. A group at its mark with an automatic or deployment choice is not reseeded while the
 host's policy revision is not behind: its digest also covers resolved values, so the inventory
-cannot show whether the journaled choices differ. If they do, the agent answers
-`revision_conflict` and the group is `failed` until it is saved again, which takes a revision
-above the mark. The fresh revision is one above the larger of the host's policy revision and
+cannot show whether the journaled choices differ. Changed choices return `revision_conflict`.
+A next-session group fails. For restart scope, confirmed nonacceptance ends the attempt as
+`revoked_unstarted` and leaves the group pending. Saving again takes a revision above the
+mark. The fresh revision is one above the larger of the host's policy revision and
 the largest mark, and the host's policy revision becomes it. A group in status `uncertain` is
 not reseeded. A reseeded restart
 group needs a fresh review and approval; an unstarted approval of its old revision is ended.
