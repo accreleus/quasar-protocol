@@ -215,8 +215,7 @@ does for it:
   its reply to `hello`. (QUIC's anti-amplification limit stops applying once the handshake
   validates the client's address, which is before `hello`; it is not what bounds this.)
 - It closes the connection (`4400`) when no complete `hello` has arrived **5 s** after it accepted
-  the QUIC connection, and on a control message over 64 KiB (§Channels). *(Amendment 132, DRAFT, not
-  signed, accreleus/quasar-protocol#29 item 5)* The 5 s cover the QUIC and HTTP/3 handshakes, the
+  the QUIC connection, and on a control message over 64 KiB (§Channels). *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 5)* The 5 s cover the QUIC and HTTP/3 handshakes, the
   `hello`, and the agent's write of its reply; a connection still in the QUIC handshake then ends
   with no code.
 - *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 6)* It closes the connection
