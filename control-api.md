@@ -14693,9 +14693,11 @@ verified. The API field remains authoritative even if that UI work is deferred.
 > - its state is `conflict`;
 > - it has no owner host (`host_id` is NULL);
 > - no `user_homes` row for it names a host that still exists;
-> - no session of that user still uses the home, and it holds no pending home operation
->   (otherwise `409 home_in_use`). *(Amendment 139, DRAFT, not signed, accreleus/quasar#347: or
->   the request names that hold, below.)*
+> - it holds no pending home operation, and no non-terminal session exists for that
+>   user and canonical app (otherwise `409 home_in_use`).
+>
+> *(Amendment 139, DRAFT, not signed, accreleus/quasar#347: checks 1 to 5 below replace this
+> list, and a request that names the hold can end it.)*
 >
 > Any other claim is `409 claim_not_releasable`: a claim with a live location keeps
 > waiting for the rest of #347's repair workflow. On success the claim row and the
@@ -14741,9 +14743,9 @@ verified. The API field remains authoritative even if that UI work is deferred.
 > exceptions**, in which a container left running on the forgotten machine could still write to
 > the home the user starts next. **Shared storage:** with a storage root on a network share used
 > by several hosts, another host reaches the same files. **The same machine enrolled again:** it
-> picks the old home up, and no stop is sent for the old container. A client therefore asks the
-> admin to confirm that nothing on that machine still uses the home before it sends `true`, and
-> names both cases.
+> picks the old home up, and a container its agent no longer lists gets no stop from the control
+> plane. A client therefore asks the admin to confirm that nothing on that machine still uses
+> the home before it sends `true`, and names both cases.
 >
 > A forgotten machine that enrolls again is a new host. Its cleanup proof names the old session,
 > so it never ends the hold of a newer one. The audit record gains
