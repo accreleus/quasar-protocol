@@ -371,7 +371,7 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > container: the agent checks each one itself, prepares the folder through an unprivileged
 > helper, binds it and sets two environment keys (§`session_assign`). **(3)** `session_assign`
 > and `session_swap_app` gain `reserved_roots`, host paths no ordinary mount of any session may
-> overlap, by name *(Amendment 143, DRAFT, not signed)* (§`session_assign`).
+> overlap, by name *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* (§`session_assign`).
 > **(4)** A `failed` `session_state` may carry `library_drive`, the drive and the reason
 > (§`session_state`), with `reason_code` `library_drive_unavailable`.
 > `session_swap_app` carries no drives: the swap target keeps the session's, established again
@@ -392,7 +392,7 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > Steam library". **Compatibility:** an older agent never advertises the capability and is never
 > sent the command; an older control plane never sends it.
 
-> **Amendment 143, DRAFT, not signed — library drives: names and engine options (accreleus/quasar#1831), relaxes amendment 116.** One optional key is added, `library_drive.path`.
+> **Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation — library drives: names and engine options (accreleus/quasar#1831), relaxes amendment 116.** One optional key is added, `library_drive.path`.
 > **(1)** A drive's bind is held by what the engine is told and by what it reports of the created
 > container, no longer by proof from each running container; `nosuid` and `nodev` become a SHOULD
 > (§`session_assign`, `library_drives`, "What must be true of the bind"). **(2)** "The realized
@@ -737,7 +737,7 @@ agent includes `"library_drives_v1": true` in `register` only when it applies
 `session_assign.library_drives` and `reserved_roots` exactly as defined (§`session_assign`)
 **and, on the engine and identity mode it runs with, it can keep "What must be true of the
 bind", "The drive identity" and "No other bind of the root"** (§`session_assign`,
-`library_drives`) *(Amendment 143, DRAFT, not signed)* as they are written there; no proof from
+`library_drives`) *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* as they are written there; no proof from
 each running container is asked, **and only while no app container it builds is privileged, holds
 `CAP_SYS_ADMIN`, `CAP_DAC_READ_SEARCH`, `CAP_SYS_RAWIO` or `CAP_MKNOD` in the host's user
 namespace, or is given a block device.**
@@ -1323,11 +1323,11 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   `sessions.failure_code` in the transaction that writes the `failed`. *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 >   `"library_drive_unavailable"`: the agent could not mount a library drive it was sent. That
 >   report also carries **`library_drive`: `{ "id", "reason" }`**, the drive and one enumerated
->   word, *(Amendment 143, DRAFT, not signed)* and for two of those words `path` (§`session_assign`, `library_drives`, "The failure"). An agent sends this value only on
+>   word, *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* and for two of those words `path` (§`session_assign`, `library_drives`, "The failure"). An agent sends this value only on
 >   the `failed` report of a session it was sent `library_drives` for. The control plane accepts
 >   it only for such a session and only when it commits `failed` for that report; otherwise it
 >   discards the value and the payload. When it accepts, it builds the user's text from those
->   two (and `path`, *(Amendment 143, DRAFT, not signed)*) and discards the report's `error`, `detail` and `app_log_tail`
+>   two (and `path`, *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*) and discards the report's `error`, `detail` and `app_log_tail`
 >   (`control-api.md` §Library drives, "At launch"). **Never load-bearing for lifecycle**: state transitions key on `state` alone,
 >   never on `reason_code`. *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: one exception, "Amendment 123" below.)*
 >   *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
@@ -2573,7 +2573,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >      assignment, or the source of any bind the agent itself adds to the app container. Each
 >      path is compared as written, after lexical cleaning only (repeated `/`, `.` components
 >      and a trailing `/` removed); the agent resolves nothing for this comparison.
->      *(Amendment 143, DRAFT, not signed)* The same holds for every reserved name (one
+>      *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* The same holds for every reserved name (one
 >      in this command's `reserved_roots` or one the agent holds), because an alias of the root
 >      arrives there and is not marked as one; one that fails is reported with the first drive's
 >      `id` and with `path`, that name as sent ("The failure", below).
@@ -2624,7 +2624,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >     the drive identity (`folder_unsafe`).
 >   - The helper never changes the owner or mode of anything that exists.
 > - **No other bind of the root.** After an entry's root and marker have passed and before its
->   folder is created or bound, *(Amendment 143, DRAFT, not signed)* **no app container of this
+>   folder is created or bound, *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* **no app container of this
 >   host's agent has a mount whose source is equal to, containing or under a reserved name, other
 >   than a drive's own bind of a folder, as the agent recorded it on that container.** The sources
 >   are the ones the engine reports, compared by name (`control-api.md` §Library drives, "Which
@@ -2643,7 +2643,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   (§`session_swap_app`); the session's own earlier container has only a drive's own bind and so
 >   does not count.
 > - **What must be true of the bind.** For each entry the agent binds `<root>/<folder>` at
->   `container_path` in the app container. *(Amendment 143, DRAFT, not signed)* **It tells the
+>   `container_path` in the app container. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* **It tells the
 >   engine all of this, in a form the engine enforces:**
 >   1. the bind is read-write;
 >   2. it is not recursive: no mount at or below the folder on the host is visible through it;
@@ -2693,7 +2693,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   run or timed out), `bind_failed`, `bind_unverified`, and `changed` (an adoption whose drives
 >   differ, below). `error` is the fixed string `library drive unavailable`, and no `detail` or
 >   `app_log_tail` is sent: the path and the cause go to the agent's log only. The control
->   plane writes what the user reads. *(Amendment 143, DRAFT, not signed)* One exception: when the
+>   plane writes what the user reads. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* One exception: when the
 >   `reason` is `overlaps_host_root` or `root_in_use`, `library_drive` also carries `path`, the
 >   reserved name that failed, byte for byte as it was sent (the first, when several fail); it is
 >   absent when no name failed, as when the sources could not be read. The
@@ -2716,7 +2716,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 > *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `session_assign` and
 > `session_swap_app` may carry **`reserved_roots`**, an array of at most 64 absolute host paths:
 > the roots of this host's library drives, retired ones included (`control-api.md` §Library
-> drives, "Reserved roots"), *(Amendment 143, DRAFT, not signed)* and the aliases of those roots, as
+> drives, "Reserved roots"), *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* and the aliases of those roots, as
 > further entries that nothing marks as aliases: every rule here takes one as a root. It is sent only on a connection that supports drives, on every
 > such command while the host has at least one, and omitted otherwise, never sent empty. The
 > control plane reads the list when it enqueues the command, not when the session was scheduled.
@@ -2727,16 +2727,16 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   root in that command's list or a root the agent holds (the last bullet below). Both paths
 >   are compared as written, after lexical cleaning only (repeated `/`, `.` components and a
 >   trailing `/` removed).
-> - *(Amendment 143, DRAFT, not signed)* **A source under another source.** While the agent has a
+> - *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* **A source under another source.** While the agent has a
 >   reserved name to compare with, it also refuses a command in which the source of one
 >   `app.mounts` entry is strictly under the source of another that it would mount read-write.
 > - **A drive root is declared by its real path.** The agent resolves nothing for this
 >   comparison of names, and a reserved root that does not exist on the host is compared as
 >   written. A symlink in a reserved root's own path is the operator's responsibility.
->   *(Amendment 143, DRAFT, not signed)* So is a container without this installation's ownership
+>   *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* So is a container without this installation's ownership
 >   label, and so is any other name of a drive's directory that is no entry of the list: the agent
 >   does not notice it (`control-api.md` §Library drives, "A name nobody declared").
-> - *(Amendment 143, DRAFT, not signed)* **The comparison is made again for every app container the
+> - *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* **The comparison is made again for every app container the
 >   agent builds**: a session's first container, a swap's replacement and a rollback alike, whether
 >   or not the session carries a drive, whatever its own command carried, and whether or not the
 >   agent held a root when the build began. Once the engine has created the container and before
@@ -3272,7 +3272,7 @@ name their swap; the hold rules above are unchanged and stay keyed on `terminal_
 > *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `session_swap_app` carries no
 > `library_drives`, as it carries no `compat_tools`. It may carry `reserved_roots`, applied to
 > the target's `app.mounts` as on an assign (§`session_assign`, `reserved_roots`); a target that
-> fails the comparison of names is `ack{ok:false}`, and *(Amendment 143, DRAFT, not signed)*
+> fails the comparison of names is `ack{ok:false}`, and *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 > the comparison is made again for every container the swap builds, as `reserved_roots` says, for a
 > session with or without a drive and whether or not the swap carried a list.
 > - **A session with no drive** hands the target nothing and does not add, replace or remove
@@ -3286,7 +3286,7 @@ name their swap; the hold rules above are unchanged and stay keyed on `terminal_
 >     keeps running.
 >   - *For every container the swap builds*, the replacement and a rollback alike, the folder
 >     is never created: it must pass the helper's root, marker and `created: true` checks
->     again, "No other bind of the root" must hold again, and *(Amendment 143, DRAFT, not signed)*
+>     again, "No other bind of the root" must hold again, and *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 >     "What must be true of the bind" is kept for that container as for the first, before the agent
 >     starts it. Nothing learned about an earlier container is carried over. A replacement that fails is a failed swap
 >     and rolls back as any other. A rollback that fails cannot bring the previous app back, and
@@ -3530,7 +3530,7 @@ session.
 - **What it does not find:** a wrong owner deeper than three levels, a game whose directory is a
   symlink or another mount, a file with a second hard link outside the folder (changing the
   library's owner changes that file's owner too), and another Steam that uses the library.
-- **What stays with the launch:** `root_in_use` and *(Amendment 143, DRAFT, not signed)* "What must be
+- **What stays with the launch:** `root_in_use` and *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* "What must be
   true of the bind", which are about an app container, and every comparison with an alias, which the
   check is not sent. Every launch also repeats the tests of the root, the
   marker, the folder and its owner.

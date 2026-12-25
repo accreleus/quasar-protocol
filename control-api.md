@@ -3680,7 +3680,7 @@ or app write whose `mounts` hold a source that overlaps a reserved root of a lib
 `409 conflict` (§Library drives, "Reserved roots"); such a write takes the drive lock defined
 there, and so does the materialization of a managed preset from an image manifest: an install, an
 image update, and a catalog sync that rewrites an installed image's preset at the same version.
-Each fails on such an overlap, the sync as a whole. *(Amendment 143, DRAFT, not signed)* The same
+Each fails on such an overlap, the sync as a whole. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* The same
 writes are `409 conflict` with `reason` `mount_under_mount` or `mount_overlaps_homes` while a root
 is reserved (§Library drives, "Which names are compared").
 
@@ -4579,7 +4579,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `instance.settings.updated` · `home_layout.{set,cleared}` *(amendment 101)* · `user.{role_changed,disabled,enabled,quota_changed,deleted}` ·
 `invite.{minted,revoked}` · `device_sign_in.{approved,denied,issued}` *(amendment 102)* · `device_pairing.{approved,denied,contested,issued}` *(amendment 103)* · `image.{installed,uninstalled,pinned,unpinned,updated,synced}` ·
 `library_drive.{create,update,assign,delete,release}` *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* ·
-`library_drive.refused` *(Amendment 143, DRAFT, not signed)* ·
+`library_drive.refused` *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* ·
 `library_drive.{folder_prepare,folder_accept,folder_detach}` *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*.
 That list is **documentation, not an enum** — `action` is a free string in both `schema.md`
 and this contract, and a consumer must render an unrecognized value rather than reject it.
@@ -10924,7 +10924,7 @@ into a pending row nothing could ever claim.
 > is stated exactly in "An instance with no drive", below. Design: ADR 0016 in accreleus/quasar;
 > where this text and the ADR differ, this text is the contract.*
 >
-> *(Amendment 143, DRAFT, not signed)* *Relaxes amendment 116 (accreleus/quasar#1831): one more
+> *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* *Relaxes amendment 116 (accreleus/quasar#1831): one more
 > field, `aliases` (`add_aliases` and `remove_aliases` on the `PATCH`), two more `reason` words, one optional key in the
 > agent's failure (`library_drive.path`), one more activity row (`library_drive.refused`), one column (`schema.md`, 0135), and "Which names are
 > compared", which replaces the check of what the engine bound. Amendment 116 has been in no
@@ -10982,7 +10982,7 @@ and nothing else. Every write and every delete below changes rows only.
 
 - `app_id`, `host_id`, `host_path` (the root) and `container_path` are **fixed at creation**; no
   route changes them.
-- *(Amendment 143, DRAFT, not signed)* `aliases` (optional on write, default `[]`; always in an
+- *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `aliases` (optional on write, default `[]`; always in an
   answer, in byte order): other absolute paths on the host that lead to the root's directory, or to
   a part of what is in it. Pooled storage has them: one share under a pooled path and under a path
   on each disk. There is no limit per drive; the 64 names per host cap them (below). **An alias reserves a name and does nothing else**: it is never bound,
@@ -11040,7 +11040,7 @@ the form below is refused.
    puts devices, driver files, sockets and launch helpers under, are never a drive's place.
 7. Among the drives of one provider app on one host, no two *C* are equal and none is under
    another. Among the roots of one host, retired ones included, no two *H* are equal and none
-   is under another. *(Amendment 143, DRAFT, not signed)* An alias is held to rules 1, 2, 4 and 5 as
+   is under another. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* An alias is held to rules 1, 2, 4 and 5 as
    an *H* is, and counts as one here, against its own drive's root and aliases too.
 
 "Under" and "contains" compare whole path components (`/mnt/a` does not contain `/mnt/ab`).
@@ -11063,7 +11063,7 @@ own homes, template and compatibility-tools roots and its mount policy
 (`QUASAR_APP_MOUNT_ALLOW`, a `:rw` entry); the root's owner, mode and marker file; the folder;
 the bind; that no other app container on the host has the root bound; *C* against the
 complete mount set of that session; and, for every session, the source of
-each ordinary mount *(Amendment 143, DRAFT, not signed)* by its name (§Reserved roots, rule 3).
+each ordinary mount *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* by its name (§Reserved roots, rule 3).
 
 **When the two disagree, the agent's answer stands.** The agent trusts nothing it is sent except
 the folder name and whether the folder is new. A drive it refuses fails that launch (§At
@@ -11073,14 +11073,14 @@ launch); the control plane does not retry, drop the drive or send the session wi
 
 **A root is reserved from the `POST` that declares it until it is forgotten (below), and for all
 of that time it reaches a session only as that drive's folders.** Enabled, disabled and retired
-roots are reserved alike. *(Amendment 143, DRAFT, not signed)* So is each alias of a root, for as
+roots are reserved alike. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* So is each alias of a root, for as
 long as the root: the roots and aliases of a host are its **reserved names**, and wherever this
 contract compares, lists or counts a reserved root, an alias is one more. Three rules hold it, and
 each compares "equal to, containing or under":
 
 1. **Writes.** A `POST` of a drive is refused `409 conflict` when *H* overlaps the source of a
    mount declared on any app or runtime preset, the host path of any managed home recorded for
-   that host (`schema.md` `user_homes.ref` of a `local` home), *(Amendment 143, DRAFT, not signed)* that host's
+   that host (`schema.md` `user_homes.ref` of a `local` home), *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* that host's
    homes root, or another reserved root of that host (rule 7). A write that sets `mounts` on an app or a runtime preset is refused `409 conflict` when a declared source overlaps a reserved root of any host: a
    declared mount is not tied to a host. A declared source is compared after the cleaning the
    mount policy already applies (repeated `/`, `.` components and a trailing `/` removed; a
@@ -11100,7 +11100,7 @@ each compares "equal to, containing or under":
    and a park also record every source the row they adopt recorded, beside their own: an
    adopted runtime keeps the mounts it was built with. A terminal row keeps its record.
 
-   **A `POST` of a drive** *(Amendment 143, DRAFT, not signed)* (and a `PATCH` that adds an alias)
+   **A `POST` of a drive** *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* (and a `PATCH` that adds an alias)
    **locks its host's row, as scheduling does** (after the drive lock and before any drive's row, which
    is scheduling's order), **and is refused `409
    conflict` while a runtime on that host may still be bound to a source that overlaps *H*.**
@@ -11144,7 +11144,7 @@ each compares "equal to, containing or under":
    ends `failed` as for any start it cannot send, and an admitted swap is resolved `rejected`. The agent refuses
    any ordinary mount whose source overlaps one, for every session, whether or not it carries
    a drive. It compares both paths as written, after lexical cleaning only.
-   *(Amendment 143, DRAFT, not signed)* It compares again for every app container it builds, once the
+   *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* It compares again for every app container it builds, once the
    engine has created the container and before the agent starts it; with no reserved name to compare
    with, it reads and compares nothing. A container that fails is not started and is removed, and the launch fails as any
    launch whose container could not be started, with no drive `failure_code` (`agent-api.md`,
@@ -11164,10 +11164,10 @@ each compares "equal to, containing or under":
 
 **A drive root is declared by its real path.** The rules
 resolve nothing: a reserved root that does not exist on the host is compared as written,
-and a symlink in a reserved root's own path is the operator's responsibility. *(Amendment 143, DRAFT, not signed)* So is a container
+and a symlink in a reserved root's own path is the operator's responsibility. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* So is a container
 without this installation's ownership label, which the agent does not find.
 
-*(Amendment 143, DRAFT, not signed)* **A name nobody declared is not noticed.** A drive's directory can
+*(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* **A name nobody declared is not noticed.** A drive's directory can
 have a second name on its host: a symlink, the same disk mounted twice, a pooled path beside the path
 on one disk. When that name is neither the root nor an alias, Quasar cannot tell that it is the same
 place. **An app with a mount under such a name gives everyone who uses the app every user's folder on
@@ -11176,7 +11176,7 @@ part: declare every other name as an alias, before the drive is deleted, as a re
 cannot change, and never mount one into an app. A runtime that started before the host's first drive is judged
 by the names it was given, so declare the first drive while no session runs on that host.
 
-#### Which names are compared *(Amendment 143, DRAFT, not signed)*
+#### Which names are compared *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 
 This is every comparison of one host path with another that library drives add, on both sides. Apart
 from it are path rules 4 and 5, the agent's own check of path rule 7, the agent's mount policy, the
@@ -11224,7 +11224,7 @@ as long as no root is reserved on any host. The first drive's `POST` is then ref
 names the app or preset and both paths; the admin changes that mount and declares the drive again.
 
 A host has at most 64 reserved roots; a `POST` beyond that is refused `409 conflict` until one
-is released. *(Amendment 143, DRAFT, not signed)* Aliases count, so a `PATCH` that adds one can be
+is released. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* Aliases count, so a `PATCH` that adds one can be
 refused the same way. Each host has its own 64, live and retired together, and no drive has a limit of
 its own. The admin sees the refusal on the write (`reason` `too_many_roots`): `message` says how many
 names the host has, how many this write adds and that the limit is 64, and that removing an alias frees
@@ -11276,7 +11276,7 @@ U+202F, U+205F and U+3000. A name that breaks the rule is refused; the server do
 |---|---|---|
 | malformed body, a body over the limit, unknown key, wrong type, a `name` outside its rule, a path that fails rules 1–6, or an app that is not a root Steam provider app with an effective managed home | `400` | `validation_failed` (`message` names the rule) |
 | no such app or host | `404` | `not_found` |
-| the pair (`app_id`, `host_id`) already has a drive with this `name` or a *C* that fails rule 7; *C* collides with the home container path or a declared destination; *H* fails a reserved-roots rule (a declared source, a managed home's host path, another root, a source a runtime on that host may still be bound to, *(Amendment 143, DRAFT, not signed)* the host's homes root, or the 64); *(Amendment 143, DRAFT, not signed)* a declared source breaks a rule of "Which names are compared"; the pair already has 4 enabled drives and the new drive is enabled | `409` | `conflict` (`reason` and `message` say which) |
+| the pair (`app_id`, `host_id`) already has a drive with this `name` or a *C* that fails rule 7; *C* collides with the home container path or a declared destination; *H* fails a reserved-roots rule (a declared source, a managed home's host path, another root, a source a runtime on that host may still be bound to, *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* the host's homes root, or the 64); *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* a declared source breaks a rule of "Which names are compared"; the pair already has 4 enabled drives and the new drive is enabled | `409` | `conflict` (`reason` and `message` say which) |
 
 **A `409 conflict` from a drive write carries `reason`**, the error body's existing optional
 member (amendment 40), so a client can mark the field and tell "still in use" from an overlap.
@@ -11290,18 +11290,18 @@ does not know as absent:
 | `container_path_collides` | *C* collides with the home container path or a declared destination | `container_path` |
 | `overlaps_root` | *H* overlaps another reserved root of the host, a retired one included | `host_path` |
 | `overlaps_mount` | *H* overlaps the source of a mount declared on an app or a runtime preset | `host_path` |
-| `overlaps_home` | *H* overlaps the host path of a managed home recorded for that host *(Amendment 143, DRAFT, not signed)* or that host's homes root | `host_path` |
-| `mount_under_mount` | *(Amendment 143, DRAFT, not signed)* a declared source is under a read-write one; `message` names the app or preset and both paths | none |
-| `mount_overlaps_homes` | *(Amendment 143, DRAFT, not signed)* a declared source is equal to or under a homes root, or is read-write and contains one; `message` as above | none |
+| `overlaps_home` | *H* overlaps the host path of a managed home recorded for that host *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* or that host's homes root | `host_path` |
+| `mount_under_mount` | *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* a declared source is under a read-write one; `message` names the app or preset and both paths | none |
+| `mount_overlaps_homes` | *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* a declared source is equal to or under a homes root, or is read-write and contains one; `message` as above | none |
 | `in_use` | a runtime on that host may still be bound to a source that overlaps *H* (§Reserved roots, rule 2); it clears once that runtime's cleanup is proven, below | `host_path` |
-| `too_many_roots` | the host already has 64 reserved roots, *(Amendment 143, DRAFT, not signed)* or would have more than 64 with this write | none |
+| `too_many_roots` | the host already has 64 reserved roots, *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* or would have more than 64 with this write | none |
 | `too_many_enabled` | the pair already has 4 enabled drives | `enabled` |
 
-*(Amendment 143, DRAFT, not signed)* The rows that name *H* hold for an alias too; the field is then
+*(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* The rows that name *H* hold for an alias too; the field is then
 `aliases` (`add_aliases` on a `PATCH`), and `message` names the path.
 
 A `PATCH` refusal uses `name_taken`, `container_path_collides` and `too_many_enabled`,
-*(Amendment 143, DRAFT, not signed)* and, when it adds an alias, `overlaps_root`, `overlaps_mount`,
+*(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* and, when it adds an alias, `overlaps_root`, `overlaps_mount`,
 `overlaps_home`, `in_use` and `too_many_roots`. The
 release's `409` uses `in_use` (a runtime may still hold the drive) and `not_retired`.
 
@@ -11314,13 +11314,13 @@ with them. The host on the control plane's own machine cannot be forgotten
 (`409 host_not_removable`); there only the agent's proof clears it. The `message` says whether waiting clears it.
 
 **`PATCH /v1/admin/library-drives/{id}`** — `{ "name"?: string, "enabled"?: bool, "add_aliases"?: [string…], "remove_aliases"?: [string…] }`, the only
-writable fields; at least one. *(Amendment 143, DRAFT, not signed)* `add_aliases` holds names to add
+writable fields; at least one. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `add_aliases` holds names to add
 and `remove_aliases` names to remove. One the drive already has, or has not, is no change; the same name in both is
 `400 validation_failed`. Only an added name is compared, with the removed ones already gone. A removal is never refused for its own sake; a `PATCH` is applied whole or not at all. `200` with the `LibraryDrive`. A repeat of the current values is a `200`
 no-op and is not audited. Enabling re-runs the two control-plane checks above. **A `PATCH` that only
 disables is always accepted**, whatever is running: it is the admin's one switch for a drive
-that is broken or gone. One that also renames can still answer `409` `name_taken`, *(Amendment 143, DRAFT, not signed)* and one that also adds an alias that alias's refusals. `400 validation_failed`; `404 not_found` (also for a retired drive); `409 conflict`
-(the name is taken in that pair, an enable fails a check, *(Amendment 143, DRAFT, not signed)* or an added alias is refused).
+that is broken or gone. One that also renames can still answer `409` `name_taken`, *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* and one that also adds an alias that alias's refusals. `400 validation_failed`; `404 not_found` (also for a retired drive); `409 conflict`
+(the name is taken in that pair, an enable fails a check, *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* or an added alias is refused).
 
 **`DELETE /v1/admin/library-drives/{id}`** — retires the drive (§Reserved roots). `204`;
 `404 not_found` (also when already retired). It is always accepted, as a disable is. No file is
@@ -11683,7 +11683,7 @@ command: the checks that touch the disk and the helper run in the time the sessi
 `library_drive_unavailable` it takes from the agent's report only `library_drive.id` and
 `library_drive.reason`, and only when the id is in the session's scheduled set and the reason is
 one of the enumerated words (`agent-api.md`). `error_message` is then `Library drive <id> is not
-available (<reason>).`; otherwise `A library drive is not available.` *(Amendment 143, DRAFT, not signed)*
+available (<reason>).`; otherwise `A library drive is not available.` *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 **The admin is told which name failed, and on which drive it was declared.** A bad root or alias of
 one drive can fail the launch of a session that carries another on that host, because the agent
 compares every reserved name. So the control plane also reads `library_drive.path`, and uses it only
@@ -11701,13 +11701,13 @@ assignment does. Neither is retryable by the caller. The admin's remedies are th
 list, root, marker, disk, agent version) or `enabled: false`. For `folder_missing` the operator
 can make the directory again: the folders route names it, and it must be owned by the drive's
 identity. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* For an accepted folder the operator puts the
-library back instead: an empty directory passes the launch and shows no games. For `root_in_use` another app container on the host still has a mount under a reserved name *(Amendment 143, DRAFT, not signed)*; the
-launch succeeds once that container is gone. *(Amendment 143, DRAFT, not signed)* When the activity log names
+library back instead: an empty directory passes the launch and shows no games. For `root_in_use` another app container on the host still has a mount under a reserved name *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*; the
+launch succeeds once that container is gone. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* When the activity log names
 another drive, remove the alias there; disabling that drive frees no name. When it names a root, or an
 alias of a retired drive, retire that drive and release it.
 
 **A root declared over where a host keeps its homes** passes rule 1 of §Reserved roots only when the
-control plane does not know the homes root, or when that is moved there later *(Amendment 143, DRAFT, not signed)*. From then on the agent refuses every managed-home launch on that host
+control plane does not know the homes root, or when that is moved there later *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*. From then on the agent refuses every managed-home launch on that host
 with the fixed `a mount of this app is not allowed on this host` (rule 3), not with a drive failure. The remedy is to retire the
 drive and release its root.
 
@@ -11837,7 +11837,7 @@ released, exactly this differs from an instance without the amendment:
   `DELETE /v1/hosts/{id}` and `DELETE /v1/users/{id}` take the drive lock** for their transaction (§Reserved roots, rule 1). Such a write can answer
   `409 conflict` for an overlap, and a manifest install, an image update and a same-version
   catalog sync can fail for one, only when a drive or a
-  retired root exists; with none, their answers are today's. *(Amendment 143, DRAFT, not signed)*
+  retired root exists; with none, their answers are today's. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
   That holds for `mount_under_mount` and `mount_overlaps_homes` too, and for the agent's refusal of a
   source under another source.
 - **Every session records its mount sources** (`schema.md` `sessions.mount_sources`), written
@@ -11885,7 +11885,7 @@ drive. The three routes, `existing_library`, and every name and count of a check
 only.
 
 No route outside
-`/v1/admin/library-drives` serves a drive, a `host_path`, *(Amendment 143, DRAFT, not signed)* an alias, a `container_path`, a folder name or
+`/v1/admin/library-drives` serves a drive, a `host_path`, *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* an alias, a `container_path`, a folder name or
 a subject, and `sessions.library_drives` is on no session read shape and in no diagnostic
 export. Apart from the agent's two fixed texts above, nothing the agent wrote about a drive
 failure is shown to a user.
@@ -11903,12 +11903,12 @@ written fails the write, and neither is stored.
 | `library_drive.assign` | `subjects`, the user ids and `"all"` (at most 40, then `subjects_truncated: true`), and `previous_subjects` the same way (then `previous_subjects_truncated: true`) |
 | `library_drive.delete` | the retirement: `name`, `app_id`, `host_id`, `host_path`, `container_path` |
 | `library_drive.release` | `name`, `host_id`, `host_path`, and `folders`, the number of folder records forgotten |
-| `library_drive.refused` | *(Amendment 143, DRAFT, not signed)* `name`, `host_id`, `path` (the root or alias at fault), `is_alias`, `reason` and `session_id`. Not a write: the actor is `null` (the system) and the target is the drive the name was declared on. Written after the session's `failed`, which never waits for it, and at most once an hour for the same drive, `path` and `reason` |
+| `library_drive.refused` | *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `host_id`, `path` (the root or alias at fault), `is_alias`, `reason` and `session_id`. Not a write: the actor is `null` (the system) and the target is the drive the name was declared on. Written after the session's `failed`, which never waits for it, and at most once an hour for the same drive, `path` and `reason` |
 | `library_drive.folder_prepare` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` |
 | `library_drive.folder_accept` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` |
 | `library_drive.folder_detach` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` (absent for a folder of no user), and `existing_library`, the state the folder had |
 
-*(Amendment 143, DRAFT, not signed)* `create`, `delete` and `release` also carry `aliases` when the
+*(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `create`, `delete` and `release` also carry `aliases` when the
 drive has any; an `update` that adds or removes some carries `aliases` and `previous_aliases`.
 
 Names and paths are stamped into `details`, so a row stays readable after the drive is gone
