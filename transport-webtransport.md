@@ -402,11 +402,13 @@ at once.
 { "type": "pong", "id": 4, "ts": 998880.0, "tw": 1762400003001.2, "tc": 123459.9 } // client → agent
 ```
 
-`tc` is the client's monotonic clock in ms, `ts` the agent's monotonic clock in ms (both as in
-`input.md` §Clock sync), and `tw` the agent's wall clock in Unix ms at the instant of `ts`, which
-maps `capture_us`. A `pong` echoes the `ping`'s fields and adds its own clock. The client pings once
-a second; the round trip is the RTT it shows. **`ping` and `pong` never travel on the input channel
-on this transport** (unlike the WebRTC DataChannel), so `pong` has a return path.
+`tc` is the client's monotonic clock in ms, `ts` the agent's monotonic clock in ms, and `tw` the
+agent's wall clock in Unix ms at the instant of `ts`, which maps `capture_us`. *(Erratum,
+accreleus/quasar#1876, DRAFT, not signed, no wire change:)* the DataChannel `pong` differs: its `ts`
+is the wall clock (`input.md` §Clock sync). A `pong` echoes the `ping`'s fields and adds its own
+clock. The client pings once a second; the round trip is the RTT it shows. **`ping` and `pong` never
+travel on the input channel on this transport** (unlike the WebRTC DataChannel), so `pong` has a
+return path.
 
 *(Amendment 122, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1868, additive.)* The agent's `pong` MAY
 carry `frames`, the host's frame counters, with the members, the meaning and the limits of
