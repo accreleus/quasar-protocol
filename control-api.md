@@ -7478,10 +7478,13 @@ and no play session takes it over in one of these ways, only the parked runtime'
 the hold. A play session that ends before the agent adopted (its
 assign lost, refused or unacknowledged, its start refused or unacknowledged, a stop, a reap,
 a control-plane restart) therefore leaves the hold on the parked id, and the agent's proof for
-the play id clears no hold there. An assign failure sends a best-effort stop to the parked id. The heartbeat's
+the play id clears no hold on the parked id. It clears the play session's `adopter_stop_pending`,
+so the parked runtime's proof, when it comes later, releases the hold. An assign failure sends a
+best-effort stop to the parked id. The heartbeat's
 orphan stop and the cleanup reconcile also stop that runtime once no live session adopts it.
-Meanwhile a launch is answered as one held by a released runtime (§Park on exit), the 2 minutes
-counting from the play session's end.
+Meanwhile, and while an ended play session holds the home after such a pass, a launch is answered
+as one held by a released runtime (§Park on exit), the 2 minutes counting from the play session's
+end.
 
 The response is today's `201`: the new session, `assigned`, with its signaling token. The client
 connects as for any launch, and the agent sends it a fresh offer. When the agent no longer holds
@@ -7582,6 +7585,9 @@ parks or releases the runtime:
   assign's `app` is the Steam parent app with `-silent`, for the case where the agent builds
   fresh. If the parked row ends before the agent adopted, the ended play row still holds the
   home and its runtime is released as below.
+  *(Amendment 127, DRAFT, not signed, accreleus/quasar#1654.)* That runtime's cleanup proof then
+  passes the hold to the ended parked row while its `adopter_stop_pending` is true, as for a claim
+  (§Claim).
   *(Amendment 106.)* A parked row is always `webrtc`, including one that holds a `webtransport`
   play's runtime: the agent releases that runtime's WebTransport sender when it adopts it as
   parked (`agent-api.md` §`session_assign`, step (d)). Both `session_assign` and `session_start`
