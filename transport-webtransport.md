@@ -408,7 +408,7 @@ maps `capture_us`. A `pong` echoes the `ping`'s fields and adds its own clock. T
 a second; the round trip is the RTT it shows. **`ping` and `pong` never travel on the input channel
 on this transport** (unlike the WebRTC DataChannel), so `pong` has a return path.
 
-*(Amendment 122, DRAFT, not signed, accreleus/quasar#1868, additive.)* The agent's `pong` MAY
+*(Amendment 122, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1868, additive.)* The agent's `pong` MAY
 carry `frames`, the host's frame counters, with the members, the meaning and the limits of
 `input.md` §`pong.frames`:
 
@@ -419,7 +419,8 @@ carry `frames`, the host's frame counters, with the members, the meaning and the
 
 A client's `pong` never carries it. An agent that predates this amendment, or that cannot count a
 session's encoded frames, leaves it out, and a client then concludes nothing; a client that
-predates it ignores the field (§Channels: a receiver ignores fields it does not know). It changes no rule of this document: liveness, the
+predates it ignores the field (§Channels: a receiver ignores fields it does not know). It changes no
+rule of this document: liveness, the
 fallback and the recovery rules read what they read before.
 
 ### Bye and error (either direction)

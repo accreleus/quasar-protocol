@@ -48,7 +48,7 @@ Ping/pong over the same channel establishes the client<->host clock offset so gl
 Offset ~= `ts - (tc + RTT/2)`, RTT from matched ping/pong. Combine with a frame-index overlay on the video (rendered host-side, read client-side on decode) to attribute latency to encode / network+pacing / jitter buffer / decode+display.
 
 ### `pong.frames`: the host's frame counters
-> **Amendment 122, DRAFT, not signed** (accreleus/quasar#1868). Additive: one optional object on
+> **Amendment 122, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation** (accreleus/quasar#1868). Additive: one optional object on
 > the host's `pong`. It lets a client tell a host that stopped producing video from a transport
 > that stopped delivering it. The same object rides the WebTransport `pong`
 > (`transport-webtransport.md` §Ping and pong).
@@ -65,7 +65,7 @@ Offset ~= `ts - (tc + RTT/2)`, RTT from matched ping/pong. Combine with a frame-
   encoder.
 
 Both members are present whenever the object is. A host that cannot count encoded frames for a
-session omits `frames`; it never sends a zero that stands still. Neither ever decreases within one
+session omits `frames` rather than send a counter it is not counting. Neither ever decreases within one
 session, across an app swap, a size or rate step, a codec switch and a rebuilt encoder alike. The
 value itself means nothing, only its change between two `pong`s; and the two are counted at
 different points, so a client compares each with its own earlier value, never one with the other.
