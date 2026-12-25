@@ -13798,7 +13798,7 @@ and AMD to `vulkan`, Intel to `va`; an unrecognized vendor is unresolved. *(Amen
 report, `agent-api.md` `effective_settings`), this mapping does not change: Automatic still resolves
 to `vulkan`, the approved candidate, its evidence and its digest carry `vulkan`, and the applied
 Automatic value shown to the admin stays `vulkan`, although `effective.encoder` names the encoder
-in use. The fallback is the agent's, per GPU and temporary; choosing the working encoder is an
+in use. The agent's startup proof of such a candidate may pass on the fallback too. The fallback is the agent's, per GPU and temporary; choosing the working encoder is an
 explicit choice the admin makes. *(Amendment 112,
 accreleus/quasar#1793. Signed off 2026-12-14 (delegated sign-off, reported to the owner).)* A selected GPU reported with
 `vulkan_encode_excluded: true` (`agent-api.md` `capacity.gpus[]`) maps instead to its vendor's

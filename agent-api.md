@@ -826,16 +826,19 @@ the agent's env): the control plane stores the latest map and returns it as `eff
 visible by comparing `effective` against `resolved`. Absent ⇒ `effective` is null.
 *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off 2026-12-14 (delegated sign-off, reported to the owner))* The map also carries **`wt_audio_pacing`** (`on`, `keyed` or `off`) and **`wt_capacity`** (`legacy` or `v2`): the WebTransport sender settings the process latched at start from `QUASAR_WT_AUDIO_PACING` and `QUASAR_WT_CAPACITY`. These two are not catalog knobs: no override sets them and `resolved` has no value for them. So, unlike the rest of the map, they are reported as the agent resolved them, not as configured: an unset, synonymous (`1`, `true`, `0`, `false`) or unrecognised value is reported as the value the agent uses. They are not in `deployment_settings`. They name the settings, not each session's sender: whether a session uses the keyed or paced sender also depends on its encoder, codec, ABR mode and client. An older agent omits them.
 *(Amendment 128, DRAFT, not signed, accreleus/quasar#1784.)* **Exception to "as configured": an encoder
-fallback.** When the auto-selected encoder crashed its media probe and every usable GPU runs on the
-vendor's other encoder, `encoder` names that encoder, not the configured one. While the usable GPUs
+fallback.** When the auto-selected `vulkan` encoder (an unset `QUASAR_ENCODER` with no override, an RH05
+`automatic` choice, or a `deployment` choice over an unset env) crashed its media probe and every
+usable GPU runs on the same fallback encoder (`nvenc` on NVIDIA, `va` on AMD and Intel), `encoder`
+names that encoder, not the configured one. While the usable GPUs
 run on different encoders it keeps the configured value. An encoder an operator chose is never
-replaced, so this never hides an override. The GPU's `media_probe_gpu<N>` pass and `gpus[].codecs`
-then describe the GPU under the encoder it runs on, marked by the readiness check
+replaced, so this never hides an override. Whether or not `encoder` changes, a fallen-back GPU's `media_probe_gpu<N>` pass and `gpus[].codecs`
+describe that GPU under the encoder it runs on, marked by the readiness check
 **`encoder_fallback_gpu<N>`** (`status: warn`, `source: host_probe`, no `blocks`), whose `summary`
 names both encoders. `deployment_settings` and the RH05 evidence, `resolved_settings` and digests keep
 the configured value. A consumer that compares `effective` with `resolved` therefore reads a
-differing `encoder` as a pending restart only when the host reports no `encoder_fallback_gpu<N>`
-check. The agent does not keep a fallback across its own restart.
+differing `encoder` as a fallback, not a pending restart, only when the host reports an
+`encoder_fallback_gpu<N>` check and `resolved` is still the encoder that crashed. Any other
+difference keeps its meaning. The agent does not keep a fallback across its own restart.
 
 `deployment_settings` *(RH05, optional for older agents)* is a separate,
 catalog-typed map of the agent's **pre-policy deployment baseline**. An agent
