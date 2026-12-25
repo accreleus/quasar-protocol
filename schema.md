@@ -1332,6 +1332,14 @@ Every token remains hashed, short-lived, and atomically single-use. Expired rows
 normal maintenance. The legacy three token columns on `sessions` are migrated into this table and
 then removed.
 
+*(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100; no DDL change, no migration.)*
+`created_at` is the mint order of a session's signaling tokens (`signaling-transport-failed.md` §0).
+Each mint of a signaling token writes a value greater than every `created_at` the session already has: `now()`, or the
+largest one plus a microsecond when the clock has not passed it. Mints that overlap may write equal
+values. Rows from before this amendment keep the `now()` they were given. While a session is not
+terminal, maintenance does not delete the signaling row with its largest `created_at`: a new token
+must be later than the token of any socket still attached.
+
 *(Amendment 54, accreleus/quasar#1026, migration 0111, pre-approved 2026-11-06.)* The table gains
 `kind TEXT NOT NULL DEFAULT 'signaling' CHECK (kind IN ('signaling','transport'))`. A
 `transport` row is a transport token (`transport-webtransport.md`): `/v1/signal` redeems only

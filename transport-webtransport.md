@@ -116,7 +116,10 @@ one (§Takeover).
 ## Takeover
 
 One media client per session, across both transports. The last client to authenticate wins, as on
-WebRTC (`signaling.md` "Attach is explicit takeover", amendment 27):
+WebRTC (`signaling.md` "Attach is explicit takeover", amendment 27).
+*(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)*
+Among signaling sockets the order is that of the mints (`signaling.md` §WebSocket close codes); a
+WebRTC peer whose socket has attached there competes as here:
 
 - **WebTransport takes over WebTransport.** On a `hello` with a valid token while another client is
   connected, the agent accepts the new one, sends the old one `bye {reason: "taken_over"}` and
