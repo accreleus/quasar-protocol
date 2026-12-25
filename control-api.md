@@ -1067,6 +1067,9 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
   `rate_limited` (429), `client_too_old` (426, *P9-08 / #380* — the presented client version is
   below the operator-configured floor; the body carries `min_client_version` (+
   `latest_client_version` when configured) as top-level siblings of the `error` envelope),
+  `media_engine_too_old` (426, *Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation* — the media runtime the request states is below
+  the operator's floor for it, on `POST /v1/sessions` only; the body carries `media_engine` and
+  `min_media_engine_version`, §Media engine),
   `no_host_available` (503,
   *P2-01* — no online host/GPU can serve the request), `capacity_exhausted` (503, *P2-01* — a
   matching GPU is online but its free encode slots / VRAM cannot satisfy the request right now),
@@ -1226,6 +1229,8 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `GET /v1/admin/sessions/{id}/captures/{capture_id}` | **admin** | *(session-capture)* read that capture's stored result — `404` until it arrives, which is the poll signal, not an error |
 | `POST /v1/sessions/{id}/trace/events` | **owner or admin** | *(ST-01)* the client posts its own session's browser trace events — same ownership check as `POST .../stats`; `202` on accept |
 | `POST /v1/sessions/{id}/trace/clock` | **owner or admin** | *(ST-01/ST-05)* the client posts its own session's client↔host clock-offset estimate — same ownership check as `POST .../stats`; `202` on accept |
+| `POST /v1/sessions/{id}/trace/frames` | **owner or admin** | *(Amendment 126, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* the client uploads its own session's per-frame records: same ownership check as `POST .../stats`; `202` on accept; `409 conflict` once the session holds 16 chunks or ended more than 10 minutes ago |
+| `GET /v1/admin/sessions/{id}/trace/frames` | **admin** | *(Amendment 126, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* read a session's per-frame records, decoded and placed on the host's clock |
 | `GET /v1/admin/hosts/{id}/encoder-certification` | **admin** | *(SPT-05)* read a host's encoder-certification verdicts (latest per configuration) |
 | `POST /v1/admin/hosts/{id}/encoder-certification/runs` | **admin** | *(SPT-05)* open a certification run (reserve the per-host lock, return the cell plan) |
 | `POST /v1/admin/hosts/{id}/encoder-certification/cells` | **admin** | *(SPT-06)* launch one pinned bench cell |
@@ -1435,13 +1440,131 @@ regardless of which call produced it:
 `min_client_version` is always present on a `426` (the gate only fires when a floor is
 configured); `latest_client_version` appears only when the operator configured one. Both are
 top-level siblings of the `error` envelope, matching the login `426` and the login `200`
-advisory.
+advisory. *(Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: "a `426`" here is a `426 client_too_old`.
+`POST /v1/sessions` can also answer `426 media_engine_too_old`, whose body carries no
+`min_client_version`: only the launch is refused, and the client obligation below does not
+apply to it, §Media engine.)*
 
 **Client obligation.** A native client SHOULD send the header on every authenticated request
 once it knows its own version, and SHOULD treat a `426` from any endpoint the way it treats a
 `426` from login: stop, surface the update prompt, and do not retry — the refusal is not
 retryable and no other endpoint will answer differently. The web client sends nothing and is
 unaffected.
+
+### Media engine
+
+*(Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1878. Additive: one optional request header, four
+optional strings in the capability report, and one new error code on `POST /v1/sessions`. No
+request body, response body or existing status changes, and with no floor configured no response
+changes at all. `agent-api.md`, `signaling.md`, `input.md` and `schema.md` are unchanged.)*
+
+**Why.** `client_type` decides the H.264 profile lift (§`client_type`), not what plays the
+stream: the native client and the `/play` client both launch with `client_type: "native"` and
+both send `X-Quasar-Client-Version`. The media engine names the media stack, so that an
+operator's compatibility rule for one media runtime does not reach another.
+
+**The statement.** A client MAY send, on any bearer request:
+
+```
+X-Quasar-Media-Engine: gstreamer/1.28.8
+```
+
+The value is `<name>` or `<name>/<version>`, read up to the first comma. An empty value is read as
+no header.
+
+- **`name`**: 1 to 32 of `a-z 0-9 . _ -`, the first a letter or a digit; lower case on the wire,
+  read without regard to case. In use: `gstreamer` (GStreamer decodes and presents the stream),
+  `browser` (a browser's own media stack does, whatever the page's code is compiled from) and
+  `none` (a build that plays no media). The set is open: a name the server does not know, or one
+  that does not fit the grammar, is an unknown engine and no rule applies to it.
+- **`version`**: the runtime's own version, as it reports it while the client runs: strict
+  `MAJOR.MINOR.PATCH`, no leading `v`, at most 32 characters (the first three components of a
+  longer GStreamer version). One that does not fit is read as no version. `browser` and `none`
+  carry none.
+- The header is never a reason for a `400`.
+
+It is a header and not a launch field because every control plane released before this amendment
+answers `400 validation_failed` to an unknown key in the `POST /v1/sessions` body, and ignores an
+unknown header.
+
+**How a launch is read.** The first row that matches:
+
+| the request carries | read as |
+|---|---|
+| `X-Quasar-Media-Engine` | what it says |
+| no `X-Quasar-Media-Engine`, and `Origin` | `browser` |
+| neither of those, and `X-Quasar-Client-Version` | `gstreamer`, version unknown |
+| none of the three | `browser` |
+
+A browser sends `Origin` on every `POST`, and a native build sends none. So a `/play` bundle from
+before this amendment reads as `browser`, and every native build released before it (each sends
+the version header) reads as GStreamer of unknown version. A client that sends
+`X-Quasar-Client-Version`, is not a page in a browser and does not play with GStreamer MUST send
+`X-Quasar-Media-Engine`: `none` for a build that plays no media.
+
+**The capability report.** `capabilities` on `POST /v1/me/devices` MAY carry four strings. They
+are a record on the device (`GET /v1/me/devices`), absent means unknown, and no request is
+decided by them: the header wins, since two clients on one origin can share a device record.
+
+- `media_engine`, `media_engine_version`: the grammar above, lower case only. Each is dropped
+  when it does not fit; the rest of the report stores.
+- `ice_library`, `ice_library_version`: the client's ICE implementation (for example `libnice`)
+  and the version the client best knows, build-time if the library reports none; each at most 32
+  of `0-9 A-Z a-z . + _ -`. Informational: no floor reads them. The server does not model them,
+  so they are stored as any key it does not know is, by every released server too.
+
+**The floor.** An operator MAY set a minimum GStreamer version; there is none by default, and
+with none the header is not read. With one, `POST /v1/sessions` applies it, and **no other route
+ever refuses for the media engine**: not a token route, a read, a stop, events or telemetry. So a
+floor never ends a running session or stops a reconnect to one, and a session launched by one
+client and attached by another is not checked.
+
+| the launch is read as | outcome |
+|---|---|
+| `browser`, `none`, or any engine other than `gstreamer` | proceed |
+| `gstreamer`, version ≥ floor | proceed |
+| `gstreamer`, version < floor, or no version | **`426 media_engine_too_old`** |
+
+GStreamer of unknown version is below any floor. That is every native build released before this
+amendment, and refusing those is what a floor is for.
+
+The order is `401`, `426 client_too_old`, `426 media_engine_too_old`, then the launch's own
+answers. The refusal therefore comes before the body is read, before `409 home_in_use` and before
+an `Idempotency-Key` repeat is matched; it creates no session and binds no key. A refused client
+returns to a running session by listing its sessions and the token routes, not by launching.
+
+```json
+{
+  "error": { "code": "media_engine_too_old",
+             "message": "this server requires GStreamer 1.28.8 or later for compatibility; this client reported 1.26.2. Update the client or its media runtime." },
+  "media_engine": "gstreamer",
+  "min_media_engine_version": "1.28.8",
+  "latest_client_version": "0.7.2"
+}
+```
+
+- `media_engine` and `min_media_engine_version` are always present, `latest_client_version` only
+  when the operator configured one, and `min_client_version` never: the client met that floor.
+- A client that knows this code refuses only the launch and shows `message`, which names the
+  floor and what the client reported. It does not repeat the launch, and it keeps listing,
+  reconnecting to and stopping sessions. At or above `latest_client_version` it offers no client
+  update.
+- A build released before this amendment does not know the code: it shows its own "requires a
+  newer version" text and drops `message`.
+
+**What it is not.** The statement is the client's own: it is not authentication or
+authorization, and a client that omits or misstates it, or sends an `Origin` header it has no page
+for, is not stopped. No scheduling, profile,
+codec or transport decision reads it. A GStreamer floor says nothing about the other libraries in
+a build; the client version floor is the one that covers a whole build.
+
+**What each client sends.** The native client sends `X-Quasar-Media-Engine: gstreamer/<version>`
+on every bearer request and the four strings in its report (`native-client.md` §Identity). The
+`/play` client sends `X-Quasar-Media-Engine: browser`. The web client sends
+`media_engine: "browser"` in its report and no header.
+
+**Storage.** The device record only (`schema.md` `user_devices.capabilities`); no column, no
+migration.
 
 ### `POST /v1/auth/logout`
 Revokes the presented bearer token (`auth_tokens.revoked_at = now()`). `204`. Idempotent.
@@ -4037,6 +4160,10 @@ is the single hinge to `signaling.md`.
   that session and launches nothing (§Launch idempotency key, below). A client repeats freely
   only where `GET /v1/me` advertises `launch_idempotency_v1`. Without the header nothing
   changes.
+- *(Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1878:)* the request may carry an
+  `X-Quasar-Media-Engine` header, and where the operator set a floor for that media runtime the
+  launch may answer `426 media_engine_too_old` before its body is read (§Media engine). The
+  request body takes no new field, and no other route refuses for the media engine.
 - The scheduler reserves transactionally against `gpus` availability (`schema.md`), and first
   enforces the caller's per-user session quota. Rejections (see §Admission control for the exact
   rule) — in all of which **no session row persists** (quota/availability is checked before the
@@ -4096,10 +4223,13 @@ is the single hinge to `signaling.md`.
     see whether an offer comes: the control plane drops a `restart_ice` for a `pc` whose kept
     offer it has just delivered and that the client has not answered yet, and the host absorbs
     one that arrives before that `pc`'s first offer. The offer sent in reply comes from the
-    transport the host already has, with the same ICE credentials, and the host does not send
-    again the candidates it gathered before, in the SDP or after it: they went with the kept
-    messages. That connection then completes only through the host's checks towards the client's
-    own candidates (the client learns the host as a peer-reflexive candidate). Where the host can
+    transport the host already has, with the same ICE credentials.
+    *(Erratum to amendment 117, accreleus/quasar#1839, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* After that offer the
+    host sends the transport's candidates again, as `ice` messages (`signaling.md` §Mid-session
+    reconnection, "The host's candidates after a later offer"): the first copies went with the
+    kept messages. A host from before this erratum sends none again, in the SDP or after it. With
+    such a host the connection completes only through the host's checks towards the client's own
+    candidates (the client learns the host as a peer-reflexive candidate); where the host can
     reach none of them it does not complete, and the session ends by its idle period.
   - **WebTransport.** An otherwise valid `hello` that arrives before the session's media exists is
     answered `session_not_ready` and consumes nothing, so an early `hello` gains nothing. Once the
@@ -4560,6 +4690,10 @@ what probe is stored — this binds the lift to the **launching client's own dec
 than the account's last-seen probe, so a native session can never poison a subsequent browser
 launch on the same account with a profile Chrome cannot decode. The web SPA does not send this
 field; a native client (Phase 9) must send `client_type:"native"` to receive the lift.
+
+*(Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation:)* `client_type` does not name the media stack: a client that plays
+in a browser may send `"native"` here for the lift it can decode. What plays the stream is stated
+separately (§Media engine).
 
 #### `mic` — microphone capture request (2026-08-02)
 > *Additive amendment — one optional top-level boolean request field on `POST /v1/sessions`, one
@@ -8345,6 +8479,9 @@ idempotent on `(user_id, device_key)`, so a login-frequency call is ample). `mea
   non-blocking** at login (`P4-08`); failure to post is silent and never blocks sign-in.
 - **No consumer.** Nothing in this phase reads `user_devices` to alter a session/codec/fps
   decision — the optimizer is a later phase; Phase 7 surfaces/manages the device list.
+- *(Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1878:)* `capabilities` may carry
+  `media_engine`, `media_engine_version`, `ice_library` and `ice_library_version` (§Media engine,
+  "The capability report"). They are a record; no request is decided by them.
 
 > **Amendment — AS10-12 (native-client capability/metrics/cert contract), additive, requires sign-off.**
 > A **future native client** reports its capabilities, playback metrics, and per-profile
@@ -8703,6 +8840,88 @@ of a `session_trace_clock` row means **unmeasured**, never a synthesized `client
 ```
 A malformed/non-finite (`NaN`/`Infinity`) value is dropped, not stored.
 
+### `POST /v1/sessions/{id}/trace/frames` — client uploads per-frame records
+*(Amendment 126, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1323. Additive: two new routes; no existing
+shape, status code, event type or series changes.)*
+
+A client that was asked to record keeps one fixed-size record per video frame and uploads the
+records in chunks. Recording is opt-in per client; a client that does not record never calls this
+route. Owner-or-admin (same ownership rule as the trace-events POST; unknown id `404`, non-owner
+`403`). The records are observability: they never affect session state.
+
+```json
+// request — one chunk
+{ "client": "browser",                  // optional: "browser" (default) | "native"
+  "view": "5f0c…",                      // uuid, one per recording (a WebRTC fallback starts another)
+  "v": 1,                               // record format; 1 is the only value
+  "transport": "webtransport",          // "webtransport" | "webrtc"
+  "base_unix_ms": 1735689600000.0,      // client clock, the one POST .../trace/clock measures
+                                        // client_offset_ms against; arrival times count from it
+  "base_capture_us": 1735689590000000,  // agent's wall clock, Unix µs; webtransport only
+  "chunk": 0, "chunks": 8,              // this chunk's index, and how many the recording has
+  "overwritten": 0,                     // records the client's bounded buffer dropped, oldest first
+  "record_bytes": 28,                   // 28 is the only value for v 1
+  "data": "<base64>" }                  // standard base64 with padding (RFC 4648 §4): whole records, little-endian, back to back
+// 202 — accepted (no body)
+```
+
+`client`, `transport`, `chunks` and `overwritten` are the same in every chunk of a view; the read
+reports the first stored chunk's. `chunks` is fixed when the view's first chunk is sent.
+`base_unix_ms` and `base_capture_us` are per chunk: a chunk's records count from its own.
+
+**When.** Any time from the session's creation until **10 minutes after it ended**; later is
+`409 conflict`. A client may upload during the stream or after it; the server treats both alike.
+
+**Record, v 1 (28 bytes, little-endian).** Durations are in units of 0.1 ms. A field whose bits are
+all set was **not measured**; it is never sent as 0.
+
+| offset | type | field | meaning |
+|---|---|---|---|
+| 0 | u32 | `seq` | WebTransport: frame number, rising by one per frame sent: the wire `frame_seq` unwrapped (its low 16 bits are the wire value); after a reconnect it may jump or repeat. WebRTC: the browser's `presentedFrames`, which counts presented frames and may restart; a gap is a presented frame the page was not told of, not a lost one. |
+| 4 | u32 | `key` | WebTransport: the frame's `capture_us`, as 0.1 ms after `base_capture_us`; a frame captured before that is not measured. WebRTC: the frame's RTP timestamp; `0xFFFFFFFF` reads as not measured. |
+| 8 | u32 | `arrival` | First fragment's arrival, 0.1 ms after `base_unix_ms`. WebRTC: when the browser had the whole frame, the only arrival it reports. Always measured: a record without it is ignored on read. |
+| 12 | u16 | `last_arrival` | Arrival of the last fragment, or of the repair that rebuilt it, after `arrival`. WebRTC: not measured. |
+| 14 | u16 | `decode_in` | When the frame was handed on for decoding, after `arrival`. WebRTC: not measured. |
+| 16 | u16 | `decode` | How long the decode took. PyroWave: not measured, the decode runs on the GPU. Also not measured when it ended 6553.4 ms or more after `arrival`. |
+| 18 | u16 | `present` | The display frame that showed it, after `arrival`. Not measured: the frame was never shown. |
+| 20 | u32 | `size` | Payload bytes held, rebuilt fragments included. WebRTC: not measured. |
+| 24 | u8 | `lost` | Fragments found missing, each counted once whether or not a resend then arrived. On an incomplete frame it may be fewer than the fragments missing. WebRTC: not measured. |
+| 25 | u8 | `repaired` | Fragments rebuilt from FEC, never also in `lost`. WebRTC: not measured. |
+| 26 | u16 | `flags` | bit 0 keyframe; bit 1 incomplete (closed with fragments missing); bit 2 overdrawn (drawn, then covered by a later frame before the display showed it); bit 3 page hidden when the record was made. Other bits are 0 and ignored. |
+
+- **Saturation.** The largest measured value is one below "not measured": a `u16` time of `0xFFFE`
+  reads as **6553.4 ms or more**, and a `u8` count of `0xFE` as **254 or more**. `arrival`,
+  `size` and the WebTransport `key` at `0xFFFFFFFE` are **that or more** (119.3 h for the two times).
+  `seq` and WebRTC's `key` are exact and do not saturate.
+- WebTransport: a frame none of whose fragments arrived has no record (a gap in `seq`), nor has one
+  still incomplete when the connection or the stream ended, or when a stream reconfiguration dropped
+  it. WebRTC: only presented frames have a record, and a client whose browser does not report when a
+  frame arrived records nothing.
+- A frame that was decoded or completed but never shown has no `present`.
+
+**Limits.** All are checked by the server; the client is untrusted.
+- The body is at most **384 KiB**, refused before it is decoded: a larger one is
+  `400 validation_failed`. `data` decodes to at most
+  **256 KiB** (9362 records), a non-zero whole number of `record_bytes`.
+- `v` is `1`, `record_bytes` is `28`, `view` is a uuid, `0 <= chunk < chunks <= 16`, and
+  `overwritten` is not negative, and `base_capture_us`, when sent, is `0` to `2^53`. Anything else
+  is `400 validation_failed`.
+- A session holds at most **16 chunks, all its views together** (4 MiB of records). The next is
+  `409 conflict`. The cap holds under concurrent uploads.
+- A chunk whose `view` and `chunk` the session already holds is `202` and is not stored again, so a
+  retry is safe; the first one stands.
+- A `base_unix_ms` more than 24 hours from the server's clock drops the chunk and counts it in the
+  bundle's `ingest` object, `202`, as for every client timestamp.
+- Rate-limited per session, apart from the other telemetry routes: 16 posts at once, then one per
+  2 s (`429 rate_limited`). A client may send the same chunk again 2 s later; one that
+  does not loses the rest of its records.
+
+**Kept apart from the trace.** The chunks are stored as `session_trace_events` rows of the reserved
+type `client.frames` (`schema.md`) and age out with the session's other events. That type is
+**never** returned or counted by `.../trace`, `.../trace/window`, `.../trace/metrics`,
+`.../trace/events` (also when `?types=` names it), the diagnostic bundle or a verdict, and
+`POST .../trace/events` drops it.
+
 ### Trace reads (admin)
 All admin reads accept `?limit=&cursor=` pagination (existing convention) and the window above.
 
@@ -8727,6 +8946,41 @@ All admin reads accept `?limit=&cursor=` pagination (existing convention) and th
   `{"unmeasured": true}` — never an offset-0 default.
 - `series` values are normalized-at-read from existing `session_metrics` JSONB (taxonomy v1,
   `trace-format.md` §2); no new sample write path.
+
+### `GET /v1/admin/sessions/{id}/trace/frames` — read the per-frame records (admin)
+*(Amendment 126, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1323.)* Admin-only (`403` before lookup; `404`
+unknown session). The records a client uploaded, decoded, oldest arrival first. A session with none
+answers `200` with empty arrays.
+
+- `from` / `to` (Unix ms, against each record's `ts_unix_ms`) resolve and clamp as on the other trace
+  reads: the last 5 minutes of the session by default, `[2, 10]` min. A longer stream is read window
+  by window.
+- `limit` (default 5000, at most 20000) and `cursor` page within the window; `next_cursor` is null on
+  the last page.
+```json
+// 200
+{ "session_id": "<uuid>", "window": { "from_ms": 1735689300000, "to_ms": 1735689600000 },
+  "clock": { "client_offset_ms": -3.2, "uncertainty_ms": 1.8, "measured_at": "..." },
+  "views": [ { "view": "5f0c…", "client": "browser", "transport": "webtransport",
+               "chunks": 8, "received": [0, 1, 2, 3, 4, 5, 6, 7], "overwritten": 0 } ],
+  "frames": [ { "view": 0, "seq": 70211,
+                "ts_unix_ms": 1735689600004.1, "host_ts_unix_ms": 1735689600000.9,
+                "capture_ts_unix_ms": 1735689599996.4, "rtp_timestamp": null,
+                "last_arrival_ms": 1.2, "decode_in_ms": 1.3, "decode_ms": 2.8, "present_ms": 9.6,
+                "size_bytes": 41822, "lost": 0, "repaired": 1,
+                "keyframe": false, "incomplete": false, "overdrawn": false, "hidden": false } ],
+  "next_cursor": null }
+```
+- `views` lists every recording the session holds, whatever the window; a chunk index absent from
+  `received` never arrived. `frames[].view` is an index into `views`.
+- `ts_unix_ms` is the arrival on the client's clock. `host_ts_unix_ms` is the same instant on the
+  host's clock, by the session's `clock`; null while that is unmeasured. `capture_ts_unix_ms` is
+  the frame's `capture_us` in ms, already on the host's clock and so exact to 0.1 ms whatever `clock` says; it
+  is the join to the host's timeline, and null on WebRTC, which has `rtp_timestamp` instead.
+- The four `_ms` durations keep the record's own reference points (`decode_ms` is a length, the
+  others count from `ts_unix_ms`).
+- **A value that was not measured is `null`, never 0.** The values are the client's own claims:
+  the server bounds and decodes them and does not vouch for them.
 
 ### `POST /v1/admin/sessions/{id}/trace/annotations` — operator annotation (admin)
 Admin-only. Records an operator marker on the trace timeline (e.g. "flipped
