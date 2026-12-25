@@ -52,8 +52,10 @@ Every field the web client sends keeps the same name, type, and meaning. Therefo
 3. **The flat `codecs` bool map stays the eligibility surface.** `codecs: {h264,hevc,av1,vp9}`
    is *both* the web subset *and* the input the eligibility evaluator reads
    (`profile.Probe.Codecs`). The richer per-codec `decode{}` object (below) is
-   **forward-data only** — it is NOT a new eligibility hard gate. (HEVC/AV1 are placeholders:
-   `profile.go` marks them `CodecFuture`; `LaunchableCodec` only returns H.264.)
+   **forward-data only**, except `decode.h264.profiles` (below) — it is NOT a new eligibility hard
+   gate.
+   *(Amendment 131, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation:)* H.264, HEVC and AV1 are all launchable (§Decode
+   capability).
 
 ## Transport model this report targets
 
@@ -189,7 +191,8 @@ Two coexisting representations, by design:
   This map is a **closed set by design**: the four keys (`h264`/`hevc`/`av1`/`vp9`) are the
   complete set reflected in the TypeScript `CodecCapabilities` interface; future codecs require
   a contract amendment, not an open-map addition.
-- **`decode`** — a richer per-codec object, **forward-data only** (NOT an eligibility gate):
+- **`decode`** — a richer per-codec object, **forward-data only**, except
+  `decode.h264.profiles` (NOT an eligibility gate):
 
   ```
   decode.<codec> = { hw: bool, profiles: [string], levels: [string], max_height: int }
@@ -201,12 +204,27 @@ Two coexisting representations, by design:
     within the sanitizer's `maxArrayLen`).
   - `max_height` — per-codec max decode height.
 
-  HEVC/AV1 entries are **placeholders**: present so the shape is stable, but not consumed —
-  the launchable codec is H.264-only today (`profile.go` `CodecFuture`).
+  *(Amendment 131, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation:)* Of `decode`, only `decode.h264.profiles` is read, for a
+  native client's H.264 profile lift (`control-api.md` §`client_type`); everything else in it, the
+  whole `hevc` and `av1` entries included, is stored and not consumed. Without the list `main` is
+  assumed and `high` is not. A list that is present decides alone, by exact name (`main`, `high`):
+  a profile it does not name is not lifted to, `main` included.
+
+  *(Amendment 131, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#16. This said HEVC and AV1 were
+  placeholders and only H.264 was launchable.)* **H.264, HEVC and AV1 are all launchable.** The
+  server picks one per session at launch: the launch profile's first rung whose codec the placed GPU
+  can encode, the flat `codecs` map allows, and that this device has not failed to decode in the
+  last 14 days (per rung, not per codec), with H.264 as the floor (`control-api.md` §Rung
+  resolution has the whole rule). A deployment may offer fewer, by its
+  profiles or its GPUs. In the flat map `hevc` and `av1` count only as an explicit `true` in a fresh
+  report; `h264` is refused only on an explicit `false` in a fresh report, and the floor still
+  dispatches it. This map and the rungs spell HEVC `hevc`;
+  a session's `stream.codec` spells it `h265`. PyroWave is neither a key of this map nor a rung
+  (`codec-pyrowave.md`).
 
   **VP9 is deliberately absent from `decode{}`**: it appears only in the flat `codecs` bool map
   (the web-probe subset) and is not a decode-matrix target. VP9 hardware encode is a dead-end on
-  current AMD VCN and NVIDIA NVENC; AV1 is the planned future codec rung.
+  current AMD VCN and NVIDIA NVENC, and no rung uses it.
 
 `max_decode_height` (flat) is kept from the web probe (the eligibility decode-height check).
 

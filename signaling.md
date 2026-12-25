@@ -435,6 +435,17 @@ Two bounded recovery paths are defined:
     passes (120 s by default) or it sees the association end. An attach within that time is
     served.
 
+  *(Amendment 131, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#17. Rows R1, R4, R8, G0–G2 and
+  G11 of `signaling-transport-failed.md`; no behaviour change.)* **An attach while the session is
+  still starting.** A transport sends its first `offer` unasked. If no signaling socket is attached at that
+  moment, the control plane keeps the offer and delivers it to the next one that attaches
+  (`control-api.md` §`POST /v1/sessions`, "Holding the first attach", has the bounds). An attach
+  by itself never makes the host offer: an offer that an earlier socket received is not sent to a
+  later one until that client asks. A client with new peer connections that cannot tell which case
+  it is in sends `restart_ice` for each `pc` as it attaches. During startup the first offer answers
+  that request; at worst the client gets one more `offer` for that `pc`, which it applies as
+  amendment 27 says. The host ignores a request for `pc:"audio"` in a session without audio.
+
 > **Amendment 27 — a peer the host has not negotiated with gets one more offer (#535), signed
 > off by the operator 2026-10-11. It changes behaviour; no message, field or close code is
 > added.** It says what
