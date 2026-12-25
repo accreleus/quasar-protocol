@@ -1525,7 +1525,7 @@ them distinct so the admin surface can reconcile a host→browser timeline (the 
 | `session_id` | `UUID` NOT NULL → `sessions(id)` ON DELETE CASCADE | the session this event belongs to; cascade so a deleted session takes its events with it (identical to `session_metrics`). |
 | `source` | `TEXT` NOT NULL | `CHECK (source IN ('agent','browser'))`. Which reporter produced the event. (No `'native'` value in v1 — the native client rides the browser ingest as `source='browser'`; widening, if ever wanted, is a later migration, mirroring how `session_metrics.source` widened in 0014.) |
 | `ts_unix_ms` | `BIGINT` NOT NULL | reporter wall-clock at the event (ms since epoch), same convention as `session_metrics.ts_unix_ms` / `agent-api.md` `heartbeat.ts_unix_ms`. |
-| `type` | `TEXT` NOT NULL | the event type from the `trace-format.md` §3 v1 allow-list (`abr.retarget`, `pipeline.source_swapped`, `encoder.drop_detected`, `webrtc.state_changed`, `app.launch_state`, `playout.changed`, `client.freeze_detected`, `client.visibility_changed`, `bench.window`; plus the reserved `operator.annotation`). Browser-source unknown types are dropped at ingest (never stored). |
+| `type` | `TEXT` NOT NULL | the event type from the `trace-format.md` §3 v1 allow-list (`abr.retarget`, `pipeline.source_swapped`, `encoder.drop_detected`, `webrtc.state_changed`, `app.launch_state`, `playout.changed`, `client.freeze_detected`, `client.visibility_changed`, `bench.window`; plus the reserved `operator.annotation` and, *Amendment 126, DRAFT, not signed*, `client.frames`, below). Browser-source unknown types are dropped at ingest (never stored). |
 | `payload` | `JSONB` NOT NULL DEFAULT `'{}'` | the per-type payload (`trace-format.md` §3). JSONB (not frozen columns) so a new event field is not a migration. |
 | `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | **server-only** ingestion time (distinct from `ts_unix_ms`, the reporter's clock); used by the retention prune. |
 
@@ -1546,6 +1546,15 @@ session runs, post-mortem retention once it is terminal, then sweep; FK cascade 
 > exempt because captures are sparse (one per explicit request), single-flight per session, and
 > bounded in bytes by their own budget and again on the wire. Captures leave with the session
 > row's `ON DELETE CASCADE` and by nothing else. No event write is on the session hot path.
+
+> **`client.frames`** *(Amendment 126, DRAFT, not signed, accreleus/quasar#1323; no DDL change.)* One
+> row is one chunk of a client's per-frame records (`control-api.md`
+> §`POST /v1/sessions/{id}/trace/frames`): `source='browser'`, `ts_unix_ms` the chunk's
+> `base_unix_ms`, `payload` the validated request. A session has at most **16** such rows of at most
+> 384 KiB each, and at most one per `(payload.view, payload.chunk)`; the writer enforces both under
+> concurrency. The type is bulk data, not a marker on the timeline: every reader of this table's
+> events leaves it out except `GET /v1/admin/sessions/{id}/trace/frames`. Retention is the ordinary
+> one for events (it is not a capture).
 
 ## `session_trace_clock` (Observability v2, ST-01)
 > *Additive, observability amendment (migration 0016, same migration as `session_trace_events`).
