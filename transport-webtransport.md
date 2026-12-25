@@ -130,6 +130,12 @@ WebRTC (`signaling.md` "Attach is explicit takeover", amendment 27):
 - **Bound.** At most 6 takeovers of a session in any 60 s, counted across both transports. Past
   that the agent refuses a new `hello` with `error {code: "takeover_rate_limited"}` and closes
   it, without consuming its token; the connected client keeps streaming.
+  *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 28)* The close code is `0`.
+  A takeover here is an attach that displaces the client holding the session: one that displaces
+  nobody is neither counted nor refused. Past the bound, a WebRTC peer that would displace another
+  WebRTC peer is refused with the `takeover_rate_limited` error of `signaling.md` (amendment 42);
+  the bound amendment 27 sets for each `pc` applies as well. A WebRTC peer that displaces a
+  WebTransport client is counted but never refused, because it may be that client falling back.
 
 ## Falling back to WebRTC
 
@@ -201,18 +207,29 @@ does for it:
 
 - It reads only the **first bidirectional stream** the client opens, as the control stream. It
   refuses every other stream (unidirectional, or a second bidirectional one) with
-  `STOP_SENDING`/`RESET_STREAM`, before and after `hello_ack`.
+  `STOP_SENDING`/`RESET_STREAM`, before and after `hello_ack`. *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation,
+  accreleus/quasar-protocol#29 item 7)* Not granting the client the QUIC stream credit to open
+  another one is also a refusal.
 - It **drops every datagram** that arrives before it has sent `hello_ack`, and **sends no datagram**
   before it, so before authentication it sends nothing beyond the QUIC/WebTransport handshake and
   its reply to `hello`. (QUIC's anti-amplification limit stops applying once the handshake
   validates the client's address, which is before `hello`; it is not what bounds this.)
-- It closes the connection (`4400`) when no complete `hello` has arrived **5 s** after the
-  WebTransport session was established, and on a control message over 64 KiB (§Channels).
+- It closes the connection (`4400`) when no complete `hello` has arrived **5 s** after it accepted
+  the QUIC connection, and on a control message over 64 KiB (§Channels). *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 5)* The 5 s cover the QUIC and HTTP/3 handshakes, the
+  `hello`, and the agent's write of its reply; a connection still in the QUIC handshake then ends
+  with no code.
+- *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 6)* It closes the connection
+  (`4400`), with no `error` and without consuming the token, when a `hello` arrives on a connection
+  that cannot carry a datagram of 1100 bytes: such a client could never be sent video.
 - It holds at most **64 unauthenticated connections** per host by default (agent-configured); past
   that it refuses new WebTransport sessions until one authenticates or closes. It MAY also cap
   unauthenticated connections per source address, so one source reconnecting every 5 s cannot
   hold every slot; behind an edge proxy all clients share the proxy's address, so this cap is
-  optional and agent-configured.
+  optional and agent-configured. *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29
+  item 9)* Past either limit the agent refuses the QUIC connection itself, so the client sees a
+  failed connect and no HTTP status. It answers a source address QUIC has not validated yet with a
+  Retry (one more round trip) before it takes a slot. The per-source cap counts one IPv4 address, or
+  one IPv6 `/64`, as a source; the shipped default is 4, and 0 turns it off.
 
 The client sends nothing but `hello` (and then waits) until it receives `hello_ack`.
 
@@ -315,8 +332,11 @@ it speaks that is not higher. A client that cannot use the answer sends `bye` an
 ```
 
 The agent forces an IDR through the same path PLI uses. It MAY coalesce requests: at least one IDR
-follows one or more requests, as soon as the encoder allows, and the agent SHOULD produce it within
-one frame interval. *(Amendment 96, accreleus/quasar#1348, 2026-11-23.)* `decoded` is §Feedback's. For a
+follows one or more requests, as soon as the encoder allows. *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation,
+accreleus/quasar-protocol#29 item 8)* The agent forces at most one IDR every 150 ms. A request
+after that time is forced at once. A request inside it is answered by the next IDR the encoder makes, or by one forced at the first frame
+after the 150 ms.
+*(Amendment 96, accreleus/quasar#1348, 2026-11-23.)* `decoded` is §Feedback's. For a
 request with reason `late` that carries `decoded`, the agent MAY send a recovery frame
 (§Loss recovery 6) instead of the IDR.
 
@@ -332,7 +352,10 @@ inside `0 … frag_count − 1`; the agent ignores ranges past the 32nd and any 
 `frame_seq` is compared with wrap-around arithmetic (§Channels). The agent resends each fragment it still
 holds as a new datagram: same header and payload, a new `pkt_seq`, flag `retransmit` set. It
 answers `nack_miss` for the ones it no longer holds. §Loss recovery says when the client sends
-these.
+these. *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 23)* The agent MAY
+leave a `nack` unanswered, with no `nack_miss`, when they come faster than a rate it sets (shipped:
+a burst of 100, then 500 a second, per connection) or while its datagram queue is stalled; the
+client's late rule (§Loss recovery 3) covers it.
 
 ### Feedback (client → agent)
 
@@ -388,7 +411,26 @@ control alone.
 whose buttons changed, and any touch start or end event. Pointer motion (`mm`, `ma`), scroll
 (`ms`), axis-only `gp` changes and other continuous input MAY go as datagrams (§Input), where a
 lost sample is replaced by the next. The agent applies both paths to the same input stream, in
-arrival order.
+arrival order, except a datagram `gp` (below).
+
+*(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 16, no wire change)* A
+datagram can be lost, or arrive after a control-stream event sent later, so:
+
+- **`gp`, client.** "Buttons changed" means any value in `buttons` differs from the last `gp` sent
+  for that pad, with no threshold (triggers are analog values there). A pad's first `gp` also goes
+  on the control stream.
+- **`gp`, agent.** From a datagram `gp` the agent takes only the axes; the buttons are those of the
+  pad's last `gp` on the control stream. It drops a datagram `gp` for a pad that has had none from
+  this client.
+- **Settling.** A client SHOULD repeat the latest `ma`, and each pad's latest `gp`, on the control
+  stream once about 100 ms pass after it last went as a datagram; the same for a control-stream
+  `gp` that followed a datagram one, which can arrive late and overwrite its axes. `mm` and `ms`
+  hold no state and are not repeated.
+- **`mb`.** Before a press or release, a client whose latest `ma` went only as a datagram SHOULD
+  send that `ma` on the control stream, so the click lands where the pointer is.
+- **One client's input.** The agent applies input only from the client that holds the session
+  (§Takeover). When that client leaves or is displaced, the agent releases every key and button it
+  held, before it applies any input from the next one.
 
 ### Ping and pong (both directions)
 
@@ -437,7 +479,7 @@ strings; `message` is for a person. WebTransport close codes mirror the signalin
 | code | meaning |
 |---|---|
 | `0` | normal close |
-| `4400` | protocol violation: no `hello` in 5 s, a control message over 64 KiB, malformed framing |
+| `4400` | protocol violation: no `hello` in 5 s, a control message over 64 KiB, malformed framing, a first message that is not `hello`, or a connection that cannot carry 1100-byte datagrams (then no `error` is sent) |
 | `4401` | token refused |
 | `4404` | session ended or stopping |
 | `4410` | taken over by another client (terminal for this client: do not reconnect) |
@@ -446,6 +488,14 @@ The session's lifecycle is the control plane's and the agent's, as for WebRTC. T
 closed connection, or 10 s with nothing received on the control stream, as the client gone, and
 applies the same rule as a lost WebRTC peer (the session ends when the host's idle window passes
 with no client).
+
+*(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 10)* The agent sends a QUIC
+keep-alive every 3 s, and its QUIC idle timeout is 10 s. The keep-alive does not count as something
+received on the control stream.
+
+*(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 11)* After `hello_ack`, a
+control-stream write the agent cannot finish in 2 s, because the client does not read, ends the
+connection: close `0`, with no `bye`.
 
 ## Video (`0x01`, agent → client)
 
@@ -457,7 +507,7 @@ offset size field
 1      u32  pkt_seq
 5      u8   flags       bit0 keyframe, bit1 discardable, bit2 retransmit, bit3 recovery; others 0
 6      u8   config_id   the hello_ack configuration this frame decodes under, wraps
-7      u16  frame_seq   per-session access-unit counter, +1 per unit in encode order, wraps
+7      u16  frame_seq   per-session access-unit counter, +1 per unit the agent sets out to send, in encode order, wraps
 9      u16  frag_index  0-based
 11     u16  frag_count  ≥ 1
 13     u32  ts_90khz
@@ -475,6 +525,14 @@ The header is 25 bytes; at the 1200-byte UDP budget a fragment carries at least 
   with its size field, no temporal delimiter). Fragments are byte ranges of it, in order.
 - Every fragment of a frame carries the same `frame_seq`, `config_id`, `flags` (apart from
   `retransmit`), `frag_count`, `ts_90khz` and `capture_us`.
+- *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 23)* `frame_seq` counts the
+  units the agent sets out to send. A unit it drops before that (a delta frame while the client
+  waits for a keyframe, a full queue, a `discardable` frame already late) takes no number, so it is
+  not a gap to NACK; unless it was `discardable` or PyroWave, the next unit sent is a keyframe. A
+  unit dropped after it took its number (the datagram queue is stalled, or the rule below) does
+  leave a gap.
+- *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 12)* A unit that would need
+  more than 65 535 fragments is not sent. For a standard codec the agent then forces a keyframe.
 - `discardable`: nothing later references this frame, so losing it never needs a keyframe.
 - `recovery` *(amendment 96)*: the frame codes only from one frame the client reported in
   `decoded` and from frames before that one, never from a frame after it (§Loss recovery 6).

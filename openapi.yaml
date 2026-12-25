@@ -3671,7 +3671,8 @@ paths:
         "422":
           description: >-
             compat_tool_unverifiable - the message names release_not_found, asset_not_found,
-            checksum_missing, checksum_malformed or asset_too_large. Nothing is stored.
+            checksum_missing, checksum_malformed, asset_too_large or (amendment 132)
+            redirect_refused. Nothing is stored.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
         "503":
           description: upstream_unavailable - github.com unreachable, 5xx or rate-limited; retryable, nothing stored.
@@ -5361,7 +5362,7 @@ components:
       properties:
         allowed: { type: boolean }
         reason: { type: [string, "null"], description: "Why not allowed: profile_disallows, host_no_pyrowave, device_no_webgpu, gpu_pyrowave_busy (amendment 58: the GPU's PyroWave slots, instance setting pyrowave_max_per_gpu, were all held), not_webtransport (an open string); null when allowed." }
-        wanted: { type: boolean, description: "The session wants PyroWave now: the stream plan's launch decision (the user picked it, or Auto picked it on a prefer profile). Cleared by a step-down for rtt_too_high, congestion, client_decode_error or encoder_error." }
+        wanted: { type: boolean, description: "The session wants PyroWave now: the stream plan's launch decision (the user picked it, or Auto picked it on a prefer profile). Cleared by a step-down for rtt_too_high, congestion, client_decode_error or encoder_error. Amendment 132: always false when allowed is false." }
         choice: { type: [string, "null"], enum: [explicit, auto, null], description: "Amendment 58: why PyroWave was wanted at launch - explicit (the user picked it in Launch options) or auto (Auto, on a prefer profile); null when not wanted, including an explicit pick the plan refused (reason says why). The plan's record; the client keeps its own record of the user's pick. Always serialized by a server implementing amendment 58." }
         auto_reason: { type: [string, "null"], description: "Amendment 58: on an Auto launch of an eligible session on a prefer profile that Auto did not pick, why: no_measurement, rtt_too_high, link_too_slow (an open string); otherwise null. Always serialized by a server implementing amendment 58." }
         active: { type: boolean, description: "The media client is receiving PyroWave now." }
@@ -10967,7 +10968,7 @@ components:
             required: [ts_unix_ms, type]
             properties:
               ts_unix_ms: { type: integer }
-              type: { type: string, enum: [playout.changed, client.freeze_detected, client.visibility_changed, webrtc.state_changed, bench.window] }
+              type: { type: string, enum: [playout.changed, client.freeze_detected, client.visibility_changed, webrtc.state_changed, bench.window, transport.fallback] }
               payload: { type: object, additionalProperties: true }
     TraceFramesRequest:
       type: object
