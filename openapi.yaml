@@ -990,7 +990,7 @@ paths:
             Amendment 116 (DRAFT, not signed): code `conflict` - a source in `mounts` is equal to,
             containing or under a reserved root of a library drive, retired ones included
             (control-api.md §Library drives, "Reserved roots"). Possible only while a drive or a
-            retired root exists; a write that sets `mounts` takes one instance-wide lock.
+            retired root exists; a write of `mounts` takes the drive lock defined there.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
   /v1/apps/{id}:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
@@ -1072,7 +1072,7 @@ paths:
             Amendment 116 (DRAFT, not signed): code `conflict` - a source in `mounts` is equal to,
             containing or under a reserved root of a library drive, retired ones included
             (control-api.md §Library drives, "Reserved roots"). Possible only while a drive or a
-            retired root exists; a write that sets `mounts` takes one instance-wide lock.
+            retired root exists; a write of `mounts` takes the drive lock defined there.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
     delete:
       tags: [apps]
@@ -1150,7 +1150,7 @@ paths:
             Amendment 116 (DRAFT, not signed): code `conflict` - a source in `mounts` is equal to,
             containing or under a reserved root of a library drive, retired ones included
             (control-api.md §Library drives, "Reserved roots"). Possible only while a drive or a
-            retired root exists; a write that sets `mounts` takes one instance-wide lock.
+            retired root exists; a write of `mounts` takes the drive lock defined there.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
   /v1/admin/runtime-presets/{id}:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
@@ -1186,7 +1186,7 @@ paths:
             Amendment 116 (DRAFT, not signed): code `conflict` - a source in `mounts` is equal to,
             containing or under a reserved root of a library drive, retired ones included
             (control-api.md §Library drives, "Reserved roots"). Possible only while a drive or a
-            retired root exists; a write that sets `mounts` takes one instance-wide lock.
+            retired root exists; a write of `mounts` takes the drive lock defined there.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
     delete:
       tags: [admin]
@@ -2269,8 +2269,9 @@ paths:
             session's host - or parent_app_disabled. RH05 home_conflict takes
             precedence for a conflicting claim or known tombstone. Amendment 116 (DRAFT, not signed):
             session_not_swappable also when the swap would change which Steam data the session
-            mounts while a library drive is involved, a drive the session holds collides with a
-            mount of the target, or the target does not run as the drive's identity.
+            mounts while a library drive is involved, the target would carry a drive while the
+            session holds none, a drive the session holds collides with a mount of the target, or
+            the target does not run as the drive's identity.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
         "503":
           description: >-
@@ -3618,8 +3619,9 @@ paths:
         path rules 1-7 (control-api.md §Library drives, "Path rules"), which the agent applies
         again every time it is sent the drive. app_id, host_id and both paths are fixed at
         creation. Every drive is per user - each user gets a folder the control plane names at
-        random, and the directory itself is never bound into a session. From this call until an
-        admin releases it the directory is a reserved root - no app or preset mount and no other
+        random, and the directory itself is never bound into a session. From this call until it
+        is forgotten (a release, the delete of its host, or the migration's down) the directory
+        is a reserved root - no app or preset mount and no other
         drive may be equal to, contain or lie under it. The drive is created with no subjects. No
         file is touched. Audited as library_drive.create.
       x-required-role: admin
@@ -3642,8 +3644,10 @@ paths:
             conflict - the name or container_path is taken for this app and host; container_path
             collides with the home container path or a declared mount destination; host_path is
             equal to, containing or under another reserved root of the host (retired ones
-            included), the source of a mount declared on any app or runtime preset, or a mount a
-            non-terminal session on that host was sent; the host already has 64 reserved roots;
+            included), the source of a mount declared on any app or runtime preset, the host
+            path of a managed home recorded for that host, or a mount source a non-terminal
+            session on that host records (a session with no record counts as overlapping); the
+            host already has 64 reserved roots;
             or the app and host already have 4 enabled drives and the new drive is enabled. The
             message says which.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
@@ -3713,8 +3717,9 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: >-
-            conflict - the drive is not retired, or a non-terminal session's scheduled set, or a
-            released runtime still awaiting its terminal proof, names it.
+            conflict - the drive is not retired, or a session whose scheduled set names it is
+            non-terminal or is the historical session of an unresolved managed-home cleanup hold,
+            a hold awaiting repair included.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
   /v1/admin/library-drives/{id}/assignments:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
@@ -3748,8 +3753,9 @@ paths:
       summary: The folders minted on a library drive and whose each is (amendment 116, DRAFT, not signed).
       description: >-
         Amendment 116, DRAFT, not signed. One item per folder the control plane has minted on the
-        drive, retired or not - by username, then the folders of no user by created_at. Not
-        paginated. The only read that pairs a folder name with a user.
+        drive, retired or not - by username, then the folders of no user (a deleted account) by
+        created_at. A detached folder keeps its user and carries detached_at. Not paginated. The
+        only read that pairs a folder name with a user.
       x-required-role: admin
       security: [ { bearerAuth: [] } ]
       responses:
@@ -5417,12 +5423,13 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [folder, user_id, username, created_at]
+            required: [folder, user_id, username, created_at, detached_at]
             properties:
               folder: { type: string, format: uuid, description: "The directory name in the drive's root - random, minted by the control plane, canonical lowercase." }
-              user_id: { type: [string, "null"], format: uuid, description: "Whose folder it is; null once the account is deleted or once a first launch with it ended before running. Such a folder is never given to anyone." }
+              user_id: { type: [string, "null"], format: uuid, description: "Whose folder it is; null only after the account is deleted. Such a folder is never given to anyone." }
               username: { type: [string, "null"] }
               created_at: { type: string, format: date-time }
+              detached_at: { type: [string, "null"], format: date-time, description: "Set when a first launch with the folder ended before any session bound it - the control plane cannot say whether the directory was made. The record keeps its user, is never scheduled again, and the user's next launch mints a new folder. Null otherwise." }
     CompatTool:
       type: object
       description: "Amendment 56 (accreleus/quasar#1066): one compatibility tool. control-api.md §Compatibility tools."

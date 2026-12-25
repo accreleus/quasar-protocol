@@ -2310,8 +2310,9 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >      the JSON strings decode to, counted and compared as they are; the agent rewrites nothing.
 >   2. *Sources.* `host_path` is not equal to, under or containing its homes root, its template
 >      root, its compatibility-tools directory, or the source of any `app.mounts` entry of this
->      assignment. That holds for each path as written and for what it resolves to; resolution
->      only ever refuses, and never admits a path the literal check refused.
+>      assignment. Each path is compared as written, after lexical cleaning only (repeated `/`,
+>      `.` components and a trailing `/` removed); the agent resolves nothing (`reserved_roots`,
+>      below, states the limit).
 >   3. *The session's complete mount set.* `container_path` is not equal to, under or containing
 >      the destination of anything the app container will have mounted: every `app.mounts`
 >      entry (the managed home and a shared Steam library among them); the compatibility-tools
@@ -2324,29 +2325,35 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   4. *Its mount policy.* `host_path` gets the verdict a session's read-write mount of it would
 >      get: it must lie under a `:rw` entry of `QUASAR_APP_MOUNT_ALLOW`. The host decides which
 >      of its paths a session sees; an admin token alone cannot expose a host directory.
-> - **The drive identity.** A drive has **one identity: the uid and gid that own its root on the
->   host.** Every container that is given a folder of the drive, at launch and at a swap, and
->   the helper, must act on the drive as exactly that uid and gid, as the host sees them, under
->   whatever id mapping the container has. The agent establishes this **before the root or the
->   folder is accessed in any way**, and refuses (`identity`) when the uid or the gid is 0, when
->   the app container's ids differ from the root's owner, or when it cannot establish the
->   mapping. A file made through any such container is then owned by the same host identity as
->   one made through any other.
+> - **The drive identity.** A drive has **one identity: the uid and gid that own its root.**
+>   Every id in this bullet is a host id, the one the host's kernel records on a file, whatever
+>   a container's mapping calls it. The agent reads the owner with one no-follow stat of the
+>   root, made with no capability, and does nothing else to the root or the folder until the
+>   identity is settled. It refuses (`identity`) when the uid or gid is 0, when it cannot
+>   establish the mapping, or when the ids the app's processes run as after the image's
+>   entrypoint has dropped privileges (its effective `PUID` and `PGID`, the agent's defaults
+>   included) do not map to that uid and gid. The image's entrypoint may run as the container's
+>   uid 0 before that drop; it is image code, and no code from a home or a drive runs before it.
+>   The helper runs as the drive identity with an empty capability set and no new privileges,
+>   and never as host uid 0, whatever its uid is called inside its container.
 > - **The helper.** The agent prepares every entry through an isolated helper, the library scan
 >   helper's pattern (`control-api.md` §Library folders and scan mounts): a container on the
 >   agent's own image that reaches the roots of this assignment and nothing else of the host,
->   with no network, no devices and no capabilities, running as the drive identity, **never as
->   root**. It has 30 s for the assignment.
+>   with no network and no devices, running as "The drive identity" says. It has 30 s for the
+>   assignment.
 >   - *The root.* A directory, not a symlink, owned by the drive identity, with no group or
 >     other write bit (`mode & 022 == 0`). The operator makes it so. Anything else is
->     `root_unsafe`.
+>     `root_unsafe`. The helper's own bind of a root holds outcome 5: a root that does not
+>     exist is `root_unsafe`, whichever step finds it missing, and nothing is created.
 >   - *The marker.* `.quasar-library-drive` directly in the root: a regular file, checked
 >     without following a symlink. The operator creates it once. An unmounted disk leaves an
 >     empty mount point with no marker, so nothing is ever created on the disk underneath.
 >   - *The folder, `created: false`.* The helper creates `<root>/<folder>`, mode `0700`, with
 >     one exclusive create that follows no symlink and fails if the name exists in any form. A
 >     name that already exists is `folder_exists`: **a freshly minted folder that is already on
->     disk is refused, never adopted.** Nothing else is created.
+>     disk is refused, never adopted.** Nothing else is created. A repeat of the same
+>     `session_assign` (an identical payload may be sent again, `schema.md`) that arrives after
+>     the helper already made the folder fails `folder_exists` too, by design.
 >   - *The folder, `created: true`.* The helper creates nothing. `<root>/<folder>`, opened
 >     without following a symlink, must exist (`folder_missing`), be a directory and be owned by
 >     the drive identity (`folder_unsafe`).
@@ -2403,11 +2410,22 @@ capability but does not by itself put ordinary browser sessions on a physical di
 > `session_swap_app` may carry **`reserved_roots`**, an array of at most 64 absolute host paths:
 > the roots of this host's library drives, retired ones included (`control-api.md` §Library
 > drives, "Reserved roots"). It is sent only on a connection that supports drives, on every
-> such command while the host has at least one, and omitted otherwise, never sent empty.
+> such command while the host has at least one, and omitted otherwise, never sent empty. The
+> control plane reads the list when it enqueues the command, not when the session was scheduled.
 > - **For every session, whether or not it carries a drive**, the agent refuses a command that
 >   carries `reserved_roots` when the source of any `app.mounts` entry of that command is equal
->   to, under or containing one of them, as written or as it resolves on the host. Resolution
->   only ever refuses.
+>   to, under or containing one of them. Both paths are compared as written, after lexical
+>   cleaning only (repeated `/`, `.` components and a trailing `/` removed).
+> - **A drive root is declared by its real path.** The agent resolves nothing: host symlinks, in
+>   a root's ancestors or in an ordinary mount's source, are the operator's responsibility and
+>   are not caught. A reserved root that does not exist on the host is compared as written. One
+>   limit is stated, not closed: a declared mount nested under a `:rw` mount a user can write to
+>   can be swapped for a symlink between this check and the engine's bind.
+> - The agent refuses the command when `reserved_roots` holds more than 64 entries, or an entry
+>   that is not an absolute path in the form path rule 1 of `control-api.md` §Library drives
+>   requires.
+> - A scan job carries no `reserved_roots`: the library scan helper's read-only binds are
+>   outside this rule.
 > - The refusal is the one the agent gives a mount its mount policy does not allow, with no
 >   drive classification: the session may carry no drive.
 > - A drive's own bind of a folder is not an `app.mounts` entry and is not subject to this.
@@ -2878,7 +2896,7 @@ name their swap; the hold rules above are unchanged and stay keyed on `terminal_
 >   - *Before it accepts the swap* the agent runs, for the target: check 3 of §`session_assign`,
 >     `library_drives`, for each retained `container_path` against the target's complete mount
 >     set; check 2, each retained root against the target's `app.mounts` sources; and the drive
->     identity against the target's ids. A failure of any is `ack{ok:false}`: the current app
+>     identity against the target's effective `PUID` and `PGID`. A failure of any is `ack{ok:false}`: the current app
 >     keeps running.
 >   - *For every container the swap builds*, the replacement and a rollback alike, the folder
 >     is never created: it must pass the helper's root, marker and `created: true` checks
