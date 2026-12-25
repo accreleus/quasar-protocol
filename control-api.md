@@ -5339,7 +5339,7 @@ for the idle reap of a session no client's media transport ever connected to:
   teardown, and it is absent when the holder is not `stopping` (that `409` does not clear by
   waiting). No stop, from the owner or an admin, shortens it. `POST /v1/sessions/{id}/swap`
   sends none, as before. A client that already retries this `409` on its own back-off may keep
-  doing so. *(Amendment 124, DRAFT, not signed, accreleus/quasar#1880: this replaces the sentence that stood
+  doing so. *(Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1880: this replaces the sentence that stood
   here, "This amendment sets no bound on the teardown, and the agent keeps none on the whole of
   it: a client bounds its own wait".)* The teardown is bounded: "The teardown bound" below. The
   header is `2`, or the whole seconds left before the holder is ended when that is fewer,
@@ -5362,7 +5362,7 @@ for the idle reap of a session no client's media transport ever connected to:
 An agent MUST NOT send that `stopping` without the echo: a control plane without the exception
 would store the session `stopped`, which is accreleus/quasar#1795 again.
 
-*(Amendment 124, DRAFT, not signed, accreleus/quasar#1880. Additive: one `state_detail` text, one `reason`
+*(Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1880. Additive: one `state_detail` text, one `reason`
 on `409 home_conflict`, one field on the admin GPU read and one column (`schema.md`,
 `sessions.teardown_held`). No route, code or enum value is new.)*
 **The teardown bound: a session reads `stopping` for at most 125 s.**
@@ -14548,7 +14548,7 @@ For launch, swap and local launch, `409 home_conflict` returns the ordinary
 `ErrorEnvelope` with fixed message `Managed home for <caller-visible canonical
 app name> needs operator review`. It includes no conflict reason, host IDs or
 names, claim state, recorded locations, path, another user's identity or
-session ID. *(Amendment 124, DRAFT, not signed.)* Except `reason: "teardown_pending"` (§Session lifecycle
+session ID. *(Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.)* Except `reason: "teardown_pending"` (§Session lifecycle
 fields, "The teardown bound"), which has its own message and says only that the caller's last
 session on this home has not finished closing.
 When the pinned home host is eligible but currently lacks capacity,
@@ -14590,7 +14590,7 @@ confirmation and claim release. A swap by the **same** session into an
 already-held canonical target may reuse the existing hold without replacing
 its token; rejection of that later command does not release the earlier hold.
 `home_conflict` keeps its fixed message and reveals neither hold nor session
-identity to the caller. *(Amendment 124, DRAFT, not signed.)* Except `reason: "teardown_pending"` (§Session lifecycle
+identity to the caller. *(Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.)* Except `reason: "teardown_pending"` (§Session lifecycle
 fields, "The teardown bound"), which has its own message and says only that the caller's last
 session on this home has not finished closing.
 A successful swap or rollback callback cannot clear a

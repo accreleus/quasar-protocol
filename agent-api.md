@@ -2760,7 +2760,7 @@ during the never-connected idle reap's teardown is followed by that reap's `fail
 whatever its value. A stop the agent did not take is sent again, §Reconnection &
 reconciliation.)*
 
-*(Amendment 124, DRAFT, not signed, accreleus/quasar#1880. No message, field, value or capability is new.)*
+*(Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1880. No message, field, value or capability is new.)*
 **The teardown bound.** An agent gives one session end **90 s** in all. The clock starts when
 the agent receives the first `session_stop` for a session it runs, or when it decides the end
 itself (an idle reap, a peer that left, a game that exited, a drain), whichever comes first. A
