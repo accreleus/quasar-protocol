@@ -3617,7 +3617,7 @@ paths:
   /v1/admin/storage/home-claims/release:
     post:
       tags: [admin]
-      summary: Release a conflicting managed-home claim whose owner host is gone (amendment 15). Bookkeeping only.
+      summary: Release a conflicting managed-home claim whose owner host is gone (amendment 15), and the hold that host left on it. Bookkeeping only.
       x-required-role: admin
       requestBody:
         required: true
@@ -11325,6 +11325,7 @@ components:
         app_id: { type: string, format: uuid, description: "A derived tile resolves to its canonical parent app." }
         expected_state: { type: string, enum: [reserved, materialized, conflict] }
         expected_conflict_reason: { type: string, enum: [legacy_location_uncertain, claim_owner_missing, location_mismatch, gc_pending] }
+        expected_pending_home_operation: { type: boolean, default: false, description: "The claim's pending_home_operation as the admin read it. True also ends that hold without its host's cleanup proof; the admin has checked that nothing on the forgotten machine still uses the home. Send it only for a claim that has a hold: an older control plane refuses the field." }
         attestation: { type: string, minLength: 1, maxLength: 500, description: "What the admin checked. Stored in the audit record, never interpreted." }
     AdminHomeClaimsResponse:
       type: object
