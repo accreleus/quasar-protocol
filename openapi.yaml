@@ -2116,7 +2116,10 @@ paths:
             exists, including on derived tiles. Amendment 12 (#296): conflict is no longer returned for an
             explicit stream.codec the placed host cannot encode - that arm leaves the launch path
             (the codec is now a placement gate; see 503) and survives only on the certification
-            bench.
+            bench. Amendment 123: home_in_use carries Retry-After when the session holding the
+            home is stopping.
+          headers:
+            Retry-After: { description: "Amendment 123. delta-seconds; sent with home_in_use only when the session holding the home is stopping.", schema: { type: integer, minimum: 0 } }
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/sessions/{id}:
