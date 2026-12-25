@@ -127,7 +127,7 @@ For a PyroWave configuration, `video` is:
   compositor's RGB to YCbCr with BT.709 for every PyroWave configuration, whatever the standard
   codec signals. Only `full_range` may differ between PyroWave configurations. HDR (BT.2020, PQ) is a
   later amendment.
-- *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 4)* **Chroma siting is
+- *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 4)* **Chroma siting is
   centre**: the `chroma_siting` bit is 0 in every SOF and in the `PWV1Header`, and a client refuses
   a header that sets it (left). `color_space` has no member for it.
 - `retransmit_window_ms` is present, as in every `hello_ack` (a re-sent one repeats every field),
@@ -264,7 +264,7 @@ A block index is then, for a decoded frame:
 
 A **lost** block is concealed: the client SHOULD use that block index's coefficients from the
 most recent frame decoded under the same `config_id` that had it received or **zero**
-*(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 3)*, and otherwise decodes
+*(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 3)*, and otherwise decodes
 it as zero (the bitstream spec's rule for a missing block). A **zero** block is zero, never
 concealed. Loss therefore shows as a brief local smear in the lost blocks, never a freeze.
 

@@ -6342,7 +6342,7 @@ presenter and for PyroWave and decides nothing in this amendment. *(Amendment 55
 `webgpu.available` gates PyroWave, §Ultra-low latency (PyroWave).)* *(Amendment 78: it also gates
 WebTransport, §`POST /v1/sessions` — `transport`.)* A native client reports the
 same keys (`native-client.md` additive superset).
-*(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 26)* `webgpu.available` is
+*(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 26)* `webgpu.available` is
 `true` only for a hardware adapter: a software (fallback) adapter reads `false`, as no adapter does.
 A client whose WebGPU probe timed out or returned no adapter posts `false`, and probes again on its
 next page load.
@@ -6578,7 +6578,7 @@ amendment: `null` for every session before it, otherwise:
   allowed; an open string.
 - **`wanted`**: the session wants PyroWave now: step 2's result at launch; cleared when the agent
   steps down for `rtt_too_high`, `congestion`, `client_decode_error` or `encoder_error`.
-  *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 20)* Always `false` when
+  *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 20)* Always `false` when
   `allowed` is `false`, whatever step 2 answered (a session that ended `not_webtransport`, for
   example).
 - **`choice`** *(amendment 58)*: why it was wanted at launch: `"explicit"` (the user picked it) or
@@ -6759,7 +6759,7 @@ installed until the tool is enabled. `201 { CompatTool }`.
 |---|---|---|
 | body malformed, unknown key, or tag outside the grammar | `400` | `validation_failed` |
 | a tool with this tag exists (any source) | `409` | `compat_tool_exists` |
-| the release, a usable asset or its checksum file is missing, or the checksum file is malformed, names another file, or the asset exceeds the size cap | `422` | `compat_tool_unverifiable` (`message` names which: `release_not_found`, `asset_not_found`, `checksum_missing`, `checksum_malformed`, `asset_too_large`, and *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 17)* `redirect_refused`: a redirect of the checksum file that T2 refuses or past the fifth, or any redirect of the release metadata) |
+| the release, a usable asset or its checksum file is missing, or the checksum file is malformed, names another file, or the asset exceeds the size cap | `422` | `compat_tool_unverifiable` (`message` names which: `release_not_found`, `asset_not_found`, `checksum_missing`, `checksum_malformed`, `asset_too_large`, and *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 17)* `redirect_refused`: a redirect of the checksum file that T2 refuses or past the fifth, or any redirect of the release metadata) |
 | github.com unreachable or answered 5xx / rate-limited | `503` | `upstream_unavailable` (retryable; nothing stored) |
 
 **`PATCH /v1/admin/compat-tools/{id}`** — `{ "enabled": bool }`, the only writable field. `200 { CompatTool }`.
@@ -7030,7 +7030,7 @@ Exactly four things read it, and they read the same predicate:
 | `session_assign.compat_tools.entries` (the wrapper's mapping) | Valve builds that are usable, and GE tools in `mount` |
 | `force-remove` | the sessions whose `compat_tool_names` holds the tool's name, i.e. every session that had it mounted |
 
-**Where it is evaluated.** *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item
+**Where it is evaluated.** *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item
 24)* Placement reads it without a lock. When the control plane is about to send `session_assign`, it
 evaluates it again **in a short transaction of its own**, after taking a share lock (`SELECT … FOR
 SHARE`) on every `compat_tools` row it reads: the launch's per-game mapping's tool, the default, and
@@ -7202,7 +7202,7 @@ adds a tag; the agent applies T1–T8 to every install, whatever the control pla
   change), after unmapping an IPv4-mapped IPv6 address, must not be loopback, private
   (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`), link-local, CGNAT `100.64/10`, NAT64
   `64:ff9b::/96`, multicast, unspecified, or any other IANA special-purpose or reserved range;
-  otherwise `redirect_refused`. *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29
+  otherwise `redirect_refused`. *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29
   item 17)* The agent refuses all of `64:ff9b::/96`; the control plane judges an address in it by
   the IPv4 address it embeds, so it can reach GitHub through NAT64. Any address the control plane's
   check refuses answers `503 upstream_unavailable`; there, `redirect_refused` is only a refused
@@ -7301,7 +7301,7 @@ adds a tag; the agent applies T1–T8 to every install, whatever the control pla
 - **T8 — never executed by the agent.** The agent never runs, sources or loads any file from a
   download. Tools run only inside a user's session container, from a read-only
   mount of each enabled tool (`agent-api.md` §`session_assign` `compat_tools`), with the session's
-  own privileges. *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 15)* The
+  own privileges. *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 15)* The
   mount need not be `nosuid,nodev` (a Docker bind mount cannot carry them); T5 is what keeps setuid
   files and device nodes out of a tool, and only the agent can write the tools directory.
 
@@ -7348,7 +7348,7 @@ error clears only when that failed hold is released (§Install job, "The first d
 Valve tool never constrains placement, and neither does the fleet default (a GE default missing
 on a host falls back to Steam's own default there, because the payload leaves it out). A launch of
 the Steam parent app itself (or a parked start) names no game and has no tool constraint.
-*(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 25)* When the mapped GE tool
+*(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 25)* When the mapped GE tool
 stops being usable on the chosen host after placement and before the assign (§Usable, "Where it is
 evaluated"), the launch was already accepted, so it is not a `503`: the session ends `failed` with
 an `error_message` that starts `compat_tool_missing: `, and the agent is sent no `session_assign`.
@@ -7389,7 +7389,7 @@ host whose connection advertised `compat_tools_v1`, the control plane sends
   is not mounted is left out, so Steam uses its own choice for it: a name Steam does not know would
   run the Windows executable with no tool at all.
 
-All of it is computed under the share locks of §Usable, *(Amendment 132, DRAFT, not signed,
+All of it is computed under the share locks of §Usable, *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation,
 accreleus/quasar-protocol#29 item 24)* just before the assign is sent (§Usable, "Where it is
 evaluated"), not in the scheduling transaction. Shipped behaviour, not a requirement
 (accreleus/quasar#1886): if that read fails or takes more than 2 s, the control plane today sends no
@@ -7425,7 +7425,7 @@ change to the effective mapping (a mapping `PUT` that changes `tool_id` or `forc
 in the same transaction as the write, each non-terminal parked session moves to `stopping`, and
 after commit it is sent `session_stop` with `reason: "parked_superseded"` (§Warm Steam). The next
 heartbeat warms Steam again with the new mapping. Play sessions are not stopped; the change
-reaches their next start. *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 22)*
+reaches their next start. *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 22)*
 Nor is their runtime parked when they end: the same transaction sets `sessions.park_on_end` to
 `false` on every live play session, once before it stops the parked ones and once after (for a claim
 that commits in between), and such a session releases its runtime (§Park on exit). A warm start that
@@ -7684,7 +7684,7 @@ The control plane logs each superseded claim at `INFO` (`warm steam: claim super
 (the GPU cannot encode the launch's codec), *(amendment 106)* `transport_differs` (the launch plans
 `webtransport`, on a host without `adopt_restream_transport_v1`), `stream_differs` (any other
 check-4 difference, on a host without `adopt_restream_v1`), `no_room` (check 5) and `compat_tool`
-(check 6). *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 27)* Check 6 is
+(check 6). *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 27)* Check 6 is
 evaluated before check 5, so a claim that fails both logs `compat_tool`. A parked session that is
 still warming and has no `compat_tool_names` recorded yet (`NULL`) passes check 6, so it is left to
 finish as above. Check 1 is
@@ -7723,7 +7723,7 @@ parks or releases the runtime:
   arrived (a session that was `stopping`, because the control plane asked it to stop, is never
   parked; the agent sends no `stopping` before this report, `agent-api.md` §`session_state`), and
   its Steam parent app is enabled and visible to the user (the predicate of `GET /v1/apps`).
-  *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 22)* The ended session's
+  *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 22)* The ended session's
   `park_on_end` must also be `true` (§Compatibility tools, "Hot Loading").
   *(Amendment 106, accreleus/quasar#1214; records accreleus/quasar#1212.)* For an ended play
   assigned `webtransport`, parking also requires `adopt_restream_transport_v1` on the host's
