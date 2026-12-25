@@ -4038,12 +4038,12 @@ identifies a candidate by `(revision, content_sha256)`, not revision alone: a
 fresh attempt at the same revision with a different digest after a changed
 deployment baseline is valid only if all current prerequisites pass **and**
 `group`, `scope` and `settings` are byte-identical to the journaled candidate
-at that revision. Only deployment-resolved values in `resolved_settings` and
-their prerequisite facts may differ; any other equal-revision difference is
-`attempt_conflict`. *(Amendment TBD, DRAFT, not signed, accreleus/quasar#1801)* The same holds for
-automatic-resolved values: a changed device or driver fact may give the same `settings` another
-resolution at the same revision, and the agent checks that resolution against its own as for any
-offer. A revision below the agent's high-water mark is rejected.
+at that revision. *(Amendment 137, DRAFT, not signed, accreleus/quasar#1801)* Only
+deployment-resolved and automatic-resolved values in `resolved_settings` and their
+prerequisite facts may differ; any other equal-revision difference is `attempt_conflict`.
+A changed device or driver fact may give the same `settings` another resolution at the same
+revision, and the agent checks that resolution against its own as for any offer.
+A revision below the agent's high-water mark is rejected.
 The journal retains `(group,scope,settings)` at each group's high-water
 revision across terminal results, revocation and compaction; a digest alone
 cannot enforce the equal-revision fence.

@@ -13845,7 +13845,7 @@ after durable nonacceptance proof. Existing media probes run at startup and
 on relevant device, driver, settings or failure triggers; an unchanged
 passing result does not churn waiting approval.
 
-*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1801)*
+*(Amendment 137, DRAFT, not signed, accreleus/quasar#1801)*
 
 **An applied Automatic group follows the facts.** When the current evidence resolves an
 `applied` restart group with an `automatic` choice to content whose digest differs from
@@ -13858,15 +13858,25 @@ administrator approves the candidate under the rules above.
   beside an Automatic one counts. A changed prerequisite alone (a new driver identity, a new
   probe result) does not, nor does a fact reported for the first time that leaves the resolved
   values as they were. Automatic that does not resolve (no passing probe, more than one
-  eligible GPU, a host that is offline) is not a different resolution: the group stays `applied`.
+  eligible GPU, a host that is offline) is not a different resolution: the group keeps its
+  stored status. The media probe runs on the applied configuration. Hardware on which that
+  configuration cannot start (its render node is gone, or the new vendor lacks its encoder)
+  gives no passing probe and so no candidate; the readiness check says why. A fallback pass
+  under amendment 128 counts as a pass.
 - This is derived from current evidence on each read. A report creates no approval, attempt or
-  revision, and a fact that goes back leaves nothing behind.
+  revision, and a fact that goes back before an approval leaves nothing behind.
 - While an approval or attempt is open on the host, no second candidate is available.
 - If an approval for such a candidate ends without starting and the facts go back, so that the
   resolved digest again equals `applied_digest` and the current connection's **verified** active
   snapshot, the group is served as `applied` without an approval, as for a deployment baseline
-  above. A seed cannot take this path, and a `failed` group stays `failed`.
-- A group without an `automatic` choice is unaffected.
+  above. A seed cannot take this path. A candidate that fails leaves the group `failed` and the
+  host on its last verified configuration; it is offered again, and only a new approval or a
+  verified applied journal entry for the desired digest ends `failed`. Approving a candidate
+  stores it: the group is `pending` with the candidate's `desired_digest`, and stays so if that
+  approval ends without starting. Until the readback above is available (host offline, Automatic
+  unresolved), such a group is served `pending`.
+- This amendment changes nothing for a group without an `automatic` choice; the
+  deployment-baseline rules above still apply to it.
 
 *(Amendment 114, accreleus/quasar#1808, optional, additive, signed off 2026-12-16 (delegated sign-off, reported to the owner))*
 
