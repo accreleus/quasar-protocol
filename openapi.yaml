@@ -2399,7 +2399,7 @@ paths:
     post:
       tags: [sessions]
       summary: Client uploads one chunk of its session's per-frame records (owner or admin).
-      description: "Amendment 126. Accepted until 10 minutes after the session ended. A chunk the session already holds is accepted and not stored again. 16 posts at once, then one per 2 s; on 429 wait 2 s and send the same chunk again. A body over 384 KiB is 400."
+      description: "Amendment 126. Accepted until 10 minutes after the session ended. A chunk the session already holds is accepted and not stored again. 16 posts at once, then one per 2 s; after a 429 the same chunk may be sent again 2 s later. A body over 384 KiB is 400."
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/TraceFramesRequest" } } }

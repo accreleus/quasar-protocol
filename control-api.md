@@ -1229,8 +1229,8 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `GET /v1/admin/sessions/{id}/captures/{capture_id}` | **admin** | *(session-capture)* read that capture's stored result — `404` until it arrives, which is the poll signal, not an error |
 | `POST /v1/sessions/{id}/trace/events` | **owner or admin** | *(ST-01)* the client posts its own session's browser trace events — same ownership check as `POST .../stats`; `202` on accept |
 | `POST /v1/sessions/{id}/trace/clock` | **owner or admin** | *(ST-01/ST-05)* the client posts its own session's client↔host clock-offset estimate — same ownership check as `POST .../stats`; `202` on accept |
-| `POST /v1/sessions/{id}/trace/frames` | **owner or admin** | *(Amendment 126, DRAFT, not signed)* the client uploads its own session's per-frame records: same ownership check as `POST .../stats`; `202` on accept; `409 conflict` once the session holds 16 chunks or ended more than 10 minutes ago |
-| `GET /v1/admin/sessions/{id}/trace/frames` | **admin** | *(Amendment 126, DRAFT, not signed)* read a session's per-frame records, decoded and placed on the host's clock |
+| `POST /v1/sessions/{id}/trace/frames` | **owner or admin** | *(Amendment 126, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* the client uploads its own session's per-frame records: same ownership check as `POST .../stats`; `202` on accept; `409 conflict` once the session holds 16 chunks or ended more than 10 minutes ago |
+| `GET /v1/admin/sessions/{id}/trace/frames` | **admin** | *(Amendment 126, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* read a session's per-frame records, decoded and placed on the host's clock |
 | `GET /v1/admin/hosts/{id}/encoder-certification` | **admin** | *(SPT-05)* read a host's encoder-certification verdicts (latest per configuration) |
 | `POST /v1/admin/hosts/{id}/encoder-certification/runs` | **admin** | *(SPT-05)* open a certification run (reserve the per-host lock, return the cell plan) |
 | `POST /v1/admin/hosts/{id}/encoder-certification/cells` | **admin** | *(SPT-06)* launch one pinned bench cell |
@@ -8838,7 +8838,7 @@ of a `session_trace_clock` row means **unmeasured**, never a synthesized `client
 A malformed/non-finite (`NaN`/`Infinity`) value is dropped, not stored.
 
 ### `POST /v1/sessions/{id}/trace/frames` — client uploads per-frame records
-*(Amendment 126, DRAFT, not signed, accreleus/quasar#1323. Additive: two new routes; no existing
+*(Amendment 126, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1323. Additive: two new routes; no existing
 shape, status code, event type or series changes.)*
 
 A client that was asked to record keeps one fixed-size record per video frame and uploads the
@@ -8858,7 +8858,7 @@ route. Owner-or-admin (same ownership rule as the trace-events POST; unknown id 
   "chunk": 0, "chunks": 8,              // this chunk's index, and how many the recording has
   "overwritten": 0,                     // records the client's bounded buffer dropped, oldest first
   "record_bytes": 28,                   // 28 is the only value for v 1
-  "data": "<base64>" }                  // whole records, little-endian, back to back
+  "data": "<base64>" }                  // standard base64 with padding (RFC 4648 §4): whole records, little-endian, back to back
 // 202 — accepted (no body)
 ```
 
@@ -8879,7 +8879,7 @@ all set was **not measured**; it is never sent as 0.
 | 8 | u32 | `arrival` | First fragment's arrival, 0.1 ms after `base_unix_ms`. WebRTC: when the browser had the whole frame, the only arrival it reports. Always measured: a record without it is ignored on read. |
 | 12 | u16 | `last_arrival` | Arrival of the last fragment, or of the repair that rebuilt it, after `arrival`. WebRTC: not measured. |
 | 14 | u16 | `decode_in` | When the frame was handed on for decoding, after `arrival`. WebRTC: not measured. |
-| 16 | u16 | `decode` | How long the decode took. PyroWave: not measured, the decode runs on the GPU. |
+| 16 | u16 | `decode` | How long the decode took. PyroWave: not measured, the decode runs on the GPU. Also not measured when it ended 6553.4 ms or more after `arrival`. |
 | 18 | u16 | `present` | The display frame that showed it, after `arrival`. Not measured: the frame was never shown. |
 | 20 | u32 | `size` | Payload bytes held, rebuilt fragments included. WebRTC: not measured. |
 | 24 | u8 | `lost` | Fragments found missing, each counted once whether or not a resend then arrived. On an incomplete frame it may be fewer than the fragments missing. WebRTC: not measured. |
@@ -8887,8 +8887,9 @@ all set was **not measured**; it is never sent as 0.
 | 26 | u16 | `flags` | bit 0 keyframe; bit 1 incomplete (closed with fragments missing); bit 2 overdrawn (drawn, then covered by a later frame before the display showed it); bit 3 page hidden when the record was made. Other bits are 0 and ignored. |
 
 - **Saturation.** The largest measured value is one below "not measured": a `u16` time of `0xFFFE`
-  reads as **6553.4 ms or more**, and a `u8` count of `0xFE` as **254 or more**. A `u32` of `0xFFFFFFFE` is that or more
-  (`arrival`: 119.3 h).
+  reads as **6553.4 ms or more**, and a `u8` count of `0xFE` as **254 or more**. `arrival`,
+  `size` and the WebTransport `key` at `0xFFFFFFFE` are **that or more** (119.3 h for the two times).
+  `seq` and WebRTC's `key` are exact and do not saturate.
 - WebTransport: a frame none of whose fragments arrived has no record (a gap in `seq`), nor has one
   still incomplete when the connection or the stream ended, or when a stream reconfiguration dropped
   it. WebRTC: only presented frames have a record, and a client whose browser does not report when a
@@ -8909,7 +8910,8 @@ all set was **not measured**; it is never sent as 0.
 - A `base_unix_ms` more than 24 hours from the server's clock drops the chunk and counts it in the
   bundle's `ingest` object, `202`, as for every client timestamp.
 - Rate-limited per session, apart from the other telemetry routes: 16 posts at once, then one per
-  2 s (`429 rate_limited`). On `429` a client waits 2 s and sends the same chunk again.
+  2 s (`429 rate_limited`). A client may send the same chunk again 2 s later; one that
+  does not loses the rest of its records.
 
 **Kept apart from the trace.** The chunks are stored as `session_trace_events` rows of the reserved
 type `client.frames` (`schema.md`) and age out with the session's other events. That type is
@@ -8943,7 +8945,7 @@ All admin reads accept `?limit=&cursor=` pagination (existing convention) and th
   `trace-format.md` §2); no new sample write path.
 
 ### `GET /v1/admin/sessions/{id}/trace/frames` — read the per-frame records (admin)
-*(Amendment 126, DRAFT, not signed, accreleus/quasar#1323.)* Admin-only (`403` before lookup; `404`
+*(Amendment 126, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1323.)* Admin-only (`403` before lookup; `404`
 unknown session). The records a client uploaded, decoded, oldest arrival first. A session with none
 answers `200` with empty arrays.
 
