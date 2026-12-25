@@ -4527,6 +4527,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `severity: info | warn | err`; the feed accepts the optional filters `?action=` (prefix),
 `?actor_user_id=`, `?target_type=`, `?since=` and `?q=`. The **action vocabulary in use** is
 `app.delete` · `app.entitlement.{grant,revoke,set_mode}` · `app.artwork.{set,upload,cleared,reresolve}` ·
+`app.entitlement.sessions_stopped` · `compat_tool.sessions_stopped` *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* ·
 `app.library.rule.{set,delete}` · `library.scan.force` · `runtime_preset.{create,update,delete}` ·
 `stream_profile.*` · `launch_profile.*` · `host.{drain,uncordon,delete,restart}` ·
 `host.recovery.release` *(amendment 51)* ·
@@ -5347,8 +5348,11 @@ for the idle reap of a session no client's media transport ever connected to:
   teardown, and it is absent when the holder is not `stopping` (that `409` does not clear by
   waiting). No stop, from the owner or an admin, shortens it. `POST /v1/sessions/{id}/swap`
   sends none, as before. A client that already retries this `409` on its own back-off may keep
-  doing so. **This amendment sets no bound on the teardown**, and the agent keeps none on the
-  whole of it: a client bounds its own wait.
+  doing so. *(Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1880: this replaces the sentence that stood
+  here, "This amendment sets no bound on the teardown, and the agent keeps none on the whole of
+  it: a client bounds its own wait".)* The teardown is bounded: "The teardown bound" below. The
+  header is `2`, or the whole seconds left before the holder is ended when that is fewer,
+  rounded down and never less than `1`. It is still the interval at which to ask again.
 - **The agent's connection ends during the teardown.** A `stopping` row does not outlive its
   agent's connection (amendment 99): when that connection drops, or when the agent registers again
   (after a control-plane restart included), the row is ended `stopped`, with `end_reason: idle_timeout` and
@@ -5366,6 +5370,89 @@ for the idle reap of a session no client's media transport ever connected to:
 
 An agent MUST NOT send that `stopping` without the echo: a control plane without the exception
 would store the session `stopped`, which is accreleus/quasar#1795 again.
+
+*(Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1880. Additive: one `state_detail` text, one `reason`
+on `409 home_conflict`, one field on the admin GPU read and one column (`schema.md`,
+`sessions.teardown_held`). No route, code or enum value is new.)*
+**The teardown bound: a session reads `stopping` for at most 125 s.**
+- **The limit.** The control plane ends a session that has been `stopping` for 120 s. It looks
+  every 5 s, so a session can read `stopping` for up to 125 s and no longer. The 120 s are the
+  agent's 90 s for the whole teardown (`agent-api.md` §`session_stop`, "The teardown bound")
+  and 30 s for the agent's forced container stop, one heartbeat and delivery. The count starts
+  when the control plane first has the row `stopping`: at its own stop, or at the agent's
+  `stopping` report. It is kept in memory. After a control-plane restart it starts again, and
+  each agent's registration ends that host's `stopping` rows first (amendment 99).
+- **What is stored.** `stopped`, as amendment 99's reaper stores a `stopping` row, with
+  `state_detail: "teardown_timed_out"`. `end_reason` is the one first written, or `other` if
+  none was. `stop_reason` is kept. `failure_code` and `error_message` are left as they were, and
+  there is no `session.failed` audit row. So the never-connected reap above that meets the limit
+  ends `stopped` with `end_reason: idle_timeout`: its exception is for the agent's `failed`,
+  which did not arrive. `state_detail` is the only field that shows the limit; a client that
+  explains an ended session reads `end_reason`, as before.
+- **What stays held.** One rule: while a host still lists an ended session, its GPU and its home
+  go to nobody; when the host stops listing it or reports its end, both are free. It covers
+  every `stopping` row that is ended without its host's report: at the limit above, and by
+  amendment 99's reaper when the agent's connection drops or the agent registers again. The row
+  is ended, and its reservation is released with it. What the host may still hold is not handed
+  out:
+  - no session is placed on the GPU it ran on, and no parked session there is evicted to make
+    room for one. A launch that needs that GPU is answered as when the GPU is busy:
+    `503 capacity_exhausted` with `Retry-After`, on a fleet of one GPU too. This hold is never a
+    reason for `503 no_host_available`. A claim of a parked session on that GPU (§Warm Steam) is
+    not a new placement and is not refused by this hold;
+  - a launch on the same home (the same app, another app on the same storage, a derived tile)
+    is answered `409 home_conflict` with `reason: "teardown_pending"`, no `Retry-After` and no
+    `session_id`: there is no session to go to. While the host is connected the launch first
+    waits up to 10 s for the hold to end, as it does for a managed home's settling hold
+    (§Storage), and starts if it ends. A swap does not wait. `teardown_pending` says that the
+    conflict clears by itself and is no fault of the stored home; a client that does not know it
+    reads the `home_conflict` as before. With the host disconnected the answer is the plain
+    `409 home_conflict`. While both this hold and a managed home's own hold (§Storage) are in
+    force, the answer is `teardown_pending`. Once only the managed home's hold is left, it is
+    the plain `home_conflict`;
+  - a launch of an app that shares that home (§Storage, "A shared Steam library") is refused
+    the same way. It does not start without the library.
+
+  The hold ends with the first heartbeat whose `running_sessions` is an explicit list without
+  the session, or with the host's own terminal `session_state` for the session (one without
+  `runtime_held`), whichever comes first. A heartbeat with no list releases nothing. A console
+  host's auto-start is evaluated again when a hold ends. While the host is disconnected the
+  hold guards nothing more than before (the host takes no session and the home is bound to it);
+  a launch on that home reads the plain `409 home_conflict`, where a host without
+  `terminal_home_cleanup_v1` gave `503 no_host_available` with `home_host_unavailable`. The hold
+  is read against the first list the host sends after it registers: an agent that
+  restarted lists nothing, so its first heartbeat ends every hold on that host.
+- **What an admin sees.** `GET /v1/hosts/{id}/gpus` carries `teardown_holds` on each GPU: an
+  array, always present, of `{session_id, since}` for the ended sessions that hold the GPU,
+  `since` being when the row ended, and empty when none does. It answers "this GPU has free
+  slots and takes no session". The control plane also logs the held sessions when it refuses a
+  launch for capacity, each at most once a minute. The remedy is under "A host that never
+  finishes".
+- **A late report.** The agent's `stopped` or `failed` for the ended row changes nothing in the
+  row and is no error. It ends the hold (above). With `terminal_home_cleanup_v1` it also clears
+  the managed home's hold, as any qualified terminal does. While the host lists the session the
+  control plane keeps sending it `session_stop` (`agent-api.md` §Reconnection & reconciliation).
+- **A host that never finishes.** An agent whose teardown is stuck where it cannot interrupt it
+  keeps listing the session, so that GPU and that home stay held. Restarting the agent ends it:
+  its boot sweep removes what is left, and its next heartbeat no longer lists the session.
+  A host that never reconnects, or an agent that sends no session list and no end report, keeps
+  its holds until the host is deleted. Until then a launch on that home answers the plain
+  `409 home_conflict`, and the home can be neither released nor deleted.
+- **What a client observes.** `stopping`, then a terminal state within 125 s, whatever the host
+  does. A launch that a `stopping` holder refuses with `409 home_in_use` gets another answer
+  within that time: a session, or the `409 home_conflict` or `503 capacity_exhausted` above. A
+  client that waits out a `stopping` holder may bound its wait at 125 s; one that bounds it
+  sooner loses nothing.
+- **What the bound gives up.** A healthy teardown that needs more than 120 s reads
+  `stopped` with `teardown_timed_out` before it is done, and its GPU and home are held until
+  the host stops listing it or reports its end. And a game's exit cloud sync can be cut short
+  when the stop reached a host that was inside an app swap, or one configured with a long
+  container stop window (`agent-api.md`, "The cloud-sync wait gives way"); a sync slower than
+  30 s was cut before this amendment too.
+- **Mixed versions.** An agent from before this amendment keeps no deadline; the limit and the
+  hold apply to it unchanged, because they read only `heartbeat.running_sessions` and the
+  terminal report. A control plane from before it never ends the row and holds nothing, and
+  nothing else differs.
 
 **Mixed versions.** An agent from before this erratum (before 0.6.9) reports the never-connected
 case as it reports the other, and it is stored `stopped`. A control plane from amendment 108 on
@@ -6697,7 +6784,9 @@ plane re-runs it at startup and every 60 s. It works on an already-disabled tool
 repeat `force-remove` sets the mark again and stops every session that still holds the name.
 `200 { "tool": CompatTool, "mappings_cleared": 3, "default_cleared": false, "sessions_stopped": 2 }`.
 `sessions_stopped` counts the first pass. `404 not_found`; `409 conflict` a Valve build (Quasar
-installs none). Audited as `compat_tool.force_remove` with the counts. Ending users' sessions is the point: use it only when
+installs none). *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856:)* Audited as
+`compat_tool.force_remove` with `mappings_cleared` and `default_cleared`. What the first stop pass
+stopped is in a second row, `compat_tool.sessions_stopped` (§Audit). Ending users' sessions is the point: use it only when
 the tool itself must not run again.
 
 **`PUT /v1/admin/compat-tools/default`** — `{ "tool_id": "<uuid>|null" }`. Sets or clears the
@@ -7303,7 +7392,9 @@ claim fails like any other check and the parked session is superseded.
 ### Audit
 
 Every row names its **actor, the tool's tag and SHA-512, and the target hosts**. Each accepted
-admin write writes one `admin_activity` row, actor the admin:
+admin write writes one `admin_activity` row, actor the admin.
+*(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856:)* A force-remove writes a second row
+once its stop step ran; the tag, SHA-512 and hosts are on the first, which it names:
 
 | action | target | details |
 |---|---|---|
@@ -7312,7 +7403,8 @@ admin write writes one `admin_activity` row, actor the admin:
 | `compat_tool.default.set` | `instance` | `tool_id`, `previous_tool_id`, and `tag`/`sha512` of each GE tool named |
 | `compat_tool.mapping.set`, `compat_tool.mapping.clear` | type `compat_tool_mapping`, id `steam:<appid>` | `tool_id`, `forced`, the previous values, and `tag`/`sha512` of each GE tool named |
 | `compat_tool.delete` | the tool | `tag`, `sha512`, `host_ids: []` (never enabled, so on no host) |
-| `compat_tool.force_remove` | the tool | `tag`, `sha512`, `host_ids` (every host in scope), `mappings_cleared`, `default_cleared`, `sessions_stopped`, and the stopped session ids (at most 100) |
+| `compat_tool.force_remove` | the tool | `tag`, `sha512`, `host_ids` (every host in scope), `mappings_cleared`, `default_cleared`, `sessions_stopped`, and the stopped session ids (at most 40). *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856:)* the cap was written as 100 here, and is 40; the last two are no longer on this row; `compat_tool.sessions_stopped` carries them. A row written before this change keeps them, so a reader accepts both |
+| `compat_tool.sessions_stopped` | the tool | *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856:)* the outcome of a force-remove's first stop pass: `activity_id` (the `id` of its `compat_tool.force_remove` row), `sessions_stopped` (the full count), `stopped_session_ids` (at most 40, with `stopped_session_ids_truncated: true` past that; `[]` when none), and `sessions_stop_failed: true` when the pass did not complete. Written after the pass, also when it stopped nothing. If the row cannot be written, the control plane logs its contents. A missing row therefore means "not recorded", not zero. What a retry pass stops is not recorded |
 
 The control plane's own marks are audited with a `null` actor (the system): `compat_tool.name_conflict`
 (target the tool; details `tag`, `sha512`, the reported `name`, the reporting `host_id`, `run_id`)
@@ -7323,7 +7415,7 @@ Each `succeeded` or `failed` report of `compat_tools.converge` writes `compat_to
 host. The actor is the admin whose Run now queued the run, or else the admin whose latest enable or disable of the tool made the change desired, or `null`
 (the system) when there is neither. Details: `tag`, `sha512`, `host_id`, `name`, `state`, `reason`,
 `run_id`. A Valve tool has no SHA-512 or hosts; its rows carry `steam_name`. `host_ids` holds at
-most 100 ids, with `host_ids_truncated: true` past that, to stay inside the 4096-byte details
+most 40 ids *(corrected from 100 by Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*, with `host_ids_truncated: true` past that, to stay inside the 4096-byte details
 bound. Tags and names are stamped into `details`, so a row stays readable after a tool is gone
 (§Audit-log names).
 
@@ -9663,9 +9755,21 @@ presentation only** and borrows **everything executable** from its parent at lau
 > - **Audit:** the `app.entitlement.revoke` and `app.entitlement.set_mode` activity rows gain
 >   `sessions_stopped` and up to 50 `stopped_session_ids`. A stop made by the sweep has no
 >   acting admin and writes no activity row.
+>   *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856:)* These keys, and
+>   `sessions_stop_failed` below, are no longer on those two rows. After the route's stop, it
+>   writes a second row, `app.entitlement.sessions_stopped`, with the same actor and target:
+>   `activity_id` (the first row's `id`), `sessions_stopped` (the full count of sessions stopped
+>   for lost access; one ended for an unresolved swap is not counted), up to 50
+>   `stopped_session_ids` (absent when none), and `sessions_stop_failed: true` when the stop did
+>   not complete. It is written also when nothing was stopped. If it cannot be written, the
+>   control plane logs its contents. Mode `all`, and a mode stored for an app that does not exist
+>   yet (`202`; `pending: true` in the row), run no stop and write no second row. After any other removal, a
+>   missing second row means "not recorded", not zero. Rows written before this change keep the
+>   keys on the first row, so a reader accepts both.
 > - **If a route's stop fails:** the route still answers its normal `204` / `200`, because the
->   access is removed and a retried request would not sweep again. The activity row carries
->   `sessions_stop_failed: true` and the sweep stops what is left. The flag is also set when a
+>   access is removed and a retried request would not sweep again. The activity row
+>   *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856)* (the second one)
+>   carries `sessions_stop_failed: true` and the sweep stops what is left. The flag is also set when a
 >   session went `stopping` but its `session_stop` could not be queued for the agent; that
 >   session is still counted and listed, and the heartbeat re-send delivers the stop.
 > - **What does not trigger it:** mode `all` stops nothing. Disabling an app (`enabled`,
@@ -13855,6 +13959,39 @@ after durable nonacceptance proof. Existing media probes run at startup and
 on relevant device, driver, settings or failure triggers; an unchanged
 passing result does not churn waiting approval.
 
+*(Amendment 137, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1801)*
+
+**An applied Automatic group follows the facts.** When the current evidence resolves an
+`applied` restart group with an `automatic` choice to content whose digest differs from
+`applied_digest`, the group is served as `pending` with that candidate in `approval_preview`,
+at the same revision, and `desired_digest` is the candidate's. `applied_revision` and
+`applied_digest` keep naming what was applied, and the host keeps running it until an
+administrator approves the candidate under the rules above.
+
+- The digest decides, and it covers every value of the group, so a changed deployment value
+  beside an Automatic one counts. A changed prerequisite alone (a new driver identity, a new
+  probe result) does not, nor does a fact reported for the first time that leaves the resolved
+  values as they were. Automatic that does not resolve (no passing probe, more than one
+  eligible GPU, a host that is offline) is not a different resolution: the group keeps its
+  stored status. The media probe runs on the applied configuration. Hardware on which that
+  configuration cannot start (its render node is gone, or the new vendor lacks its encoder)
+  gives no passing probe and so no candidate; the readiness check says why. A fallback pass
+  under amendment 128 counts as a pass.
+- This is derived from current evidence on each read. A report creates no approval, attempt or
+  revision, and a fact that goes back before an approval leaves nothing behind.
+- While an approval or attempt is open on the host, no second candidate is available.
+- If an approval for such a candidate ends without starting and the facts go back, so that the
+  resolved digest again equals `applied_digest` and the current connection's **verified** active
+  snapshot, the group is served as `applied` without an approval, as for a deployment baseline
+  above. A seed cannot take this path. A candidate that fails leaves the group `failed` and the
+  host on its last verified configuration; it is offered again, and
+  stays `failed` until a candidate is verified applied or a new revision is saved. Approving a candidate for an
+  `applied` group stores it: the group is `pending` with the candidate's `desired_digest`, and stays so if that
+  approval ends without starting. Until the readback above is available (host offline, Automatic
+  unresolved), such a group is served `pending`.
+- This amendment changes nothing for a group without an `automatic` choice; the
+  deployment-baseline rules above still apply to it.
+
 *(Amendment 114, accreleus/quasar#1808, optional, additive, signed off 2026-12-16 (delegated sign-off, reported to the owner))*
 
 **Review warnings.** `approval_preview` may carry **`warnings[]`**: advice the admin
@@ -14420,7 +14557,10 @@ For launch, swap and local launch, `409 home_conflict` returns the ordinary
 `ErrorEnvelope` with fixed message `Managed home for <caller-visible canonical
 app name> needs operator review`. It includes no conflict reason, host IDs or
 names, claim state, recorded locations, path, another user's identity or
-session ID. When the pinned home host is eligible but currently lacks capacity,
+session ID. *(Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.)* Except `reason: "teardown_pending"` (§Session lifecycle
+fields, "The teardown bound"), which has its own message and says only that the caller's last
+session on this home has not finished closing.
+When the pinned home host is eligible but currently lacks capacity,
 existing `503 capacity_exhausted` is returned generically without identifying
 whose work occupies it. Ranking, totals and refusal classification use the
 same home constraint and cannot leak another user's session details.
@@ -14459,7 +14599,10 @@ confirmation and claim release. A swap by the **same** session into an
 already-held canonical target may reuse the existing hold without replacing
 its token; rejection of that later command does not release the earlier hold.
 `home_conflict` keeps its fixed message and reveals neither hold nor session
-identity to the caller. A successful swap or rollback callback cannot clear a
+identity to the caller. *(Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.)* Except `reason: "teardown_pending"` (§Session lifecycle
+fields, "The teardown bound"), which has its own message and says only that the caller's last
+session on this home has not finished closing.
+A successful swap or rollback callback cannot clear a
 hold because the current callback does not identify the operation. Only a
 terminal report on the claim-owner host's authenticated connection with
 `terminal_home_cleanup_v1` may clear that historical session's holds, including

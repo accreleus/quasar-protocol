@@ -2760,6 +2760,45 @@ during the never-connected idle reap's teardown is followed by that reap's `fail
 whatever its value. A stop the agent did not take is sent again, §Reconnection &
 reconciliation.)*
 
+*(Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1880. No message, field, value or capability is new.)*
+**The teardown bound.** An agent gives one session end **90 s** in all. The clock starts when
+the agent receives the first `session_stop` for a session it runs, or when it decides the end
+itself (an idle reap, a peer that left, a game that exited, a drain), whichever comes first. A
+repeated `session_stop` does not restart it. It is one deadline for the whole teardown, which
+every step inherits: ending the client's transports, the wait for a game to quit and finish its
+exit cloud sync, the app container's stop, the pipelines. It is not a limit per step.
+- **The cloud-sync wait gives way.** The wait for a Steam game to quit and finish its exit cloud
+  sync is at most 30 s, as before, and at most what the deadline leaves once the container
+  stops after it are kept back: two stops of the configured window
+  (`QUASAR_APP_STOP_TIMEOUT_SECS`, 10 s by default) and 12 s, so 32 s by default. An agent with
+  the default window that reaches the teardown within 28 s of the stop therefore waits the
+  whole 30 s. One that reaches it later waits less, down to nothing: that is a stop which
+  arrived while the agent was inside an app swap, which it finishes or abandons first. So does
+  one with a window above 24 s; from 39 s the kept-back time takes the whole deadline, and the
+  forced stop below can cut the window short. The game is still asked to quit, and the
+  container stop that follows gives it that stop's own window.
+- **At the deadline**, checked on each heartbeat while the agent is connected, an agent whose
+  teardown has not finished stops the session's app containers itself, by the engine's stop and
+  then its kill, and asks again every 30 s until the teardown has finished: a teardown stuck
+  before its launch can still start a container. This is what takes the home's
+  mount away when the teardown is stuck somewhere else.
+- **What it reports.** Nothing new and nothing early. The terminal `session_state` is sent only
+  when the teardown has in fact finished, and with `terminal_home_cleanup_v1` only when the
+  cleanup is proven, as before. Until then the session stays in `heartbeat.running_sessions`.
+  The deadline never makes an agent report `stopped` or `failed` for a session whose encoder,
+  pipelines or containers may still exist: an explicit `running_sessions` list without a session
+  is the agent's statement that it holds nothing of that session, unless it reported the
+  session's runtime held (`runtime_held`).
+- **What the bound is not.** It is not a promise that the terminal report arrives within 90 s.
+  A teardown stuck where the agent cannot interrupt it (an encoder or pipeline call that does
+  not return) stays listed until the agent restarts, whose boot sweep removes what is left. What
+  the control plane does with a session that stays `stopping` is in `control-api.md` §Session
+  lifecycle fields, "The teardown bound".
+- **A held runtime** (amendment 39) that is released is torn down under the same deadline. It is
+  not listed, as before.
+- **An agent without this amendment** keeps no deadline on the whole teardown. The control
+  plane's side is the same for it.
+
 *(Amendment 39, #759, approved in principle by the operator 2026-10-18; text reviewed before
 landing.)* `reason` also takes `parked_expired | parked_evicted | parked_superseded`, which stop a
 parked session: its idle deadline passed, a launch needed its room, or its user launched an app
@@ -4039,9 +4078,12 @@ identifies a candidate by `(revision, content_sha256)`, not revision alone: a
 fresh attempt at the same revision with a different digest after a changed
 deployment baseline is valid only if all current prerequisites pass **and**
 `group`, `scope` and `settings` are byte-identical to the journaled candidate
-at that revision. Only deployment-resolved values in `resolved_settings` and
-their prerequisite facts may differ; any other equal-revision difference is
-`attempt_conflict`. A revision below the agent's high-water mark is rejected.
+at that revision. *(Amendment 137, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1801)* Only
+deployment-resolved and automatic-resolved values in `resolved_settings` and their
+prerequisite facts may differ; any other equal-revision difference is `attempt_conflict`.
+A changed device or driver fact may give the same `settings` another resolution at the same
+revision, and the agent checks that resolution against its own as for any offer.
+A revision below the agent's high-water mark is rejected.
 The journal retains `(group,scope,settings)` at each group's high-water
 revision across terminal results, revocation and compaction; a digest alone
 cannot enforce the equal-revision fence.
