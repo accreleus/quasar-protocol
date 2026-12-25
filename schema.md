@@ -1332,7 +1332,7 @@ Every token remains hashed, short-lived, and atomically single-use. Expired rows
 normal maintenance. The legacy three token columns on `sessions` are migrated into this table and
 then removed.
 
-*(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100; no DDL change, no migration.)*
+*(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100; no DDL change, no migration.)*
 `created_at` is the mint order of a session's signaling tokens (`signaling-transport-failed.md` §0).
 Each mint of a signaling token writes a value greater than every `created_at` the session already has: `now()`, or the
 largest one plus a microsecond when the clock has not passed it. Mints that overlap may write equal

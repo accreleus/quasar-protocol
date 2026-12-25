@@ -698,7 +698,7 @@ Application close codes in the 4000–4999 range so the client can react precise
 | `4401` | token invalid / expired / already used |
 | `4404` | session not found or terminal (`stopped`/`failed`); *(amendment 23, #503)* also a session that is `stopping` |
 | `4409` | session not yet assigned to a host (retry shortly) |
-| `4410` | this attachment was taken over by a later attach, or *(Amendment 133, DRAFT, not signed)* lost to one that was minted later (terminal for this client: render "session taken over elsewhere"; do NOT mint a replacement token or reconnect) |
+| `4410` | this attachment was taken over by a later attach, or *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* lost to one that was minted later (terminal for this client: render "session taken over elsewhere"; do NOT mint a replacement token or reconnect) |
 | `4500` | relay to node agent unavailable (host offline) |
 A normal end is code `1000`; the Phase 0 `{type:"bye"}`/`{type:"error"}` diagnostic messages
 still apply in-band before close.
@@ -711,7 +711,7 @@ previously this path closed with `1000`, which a client cannot distinguish from 
 hang-up — auto-recovering from it produced a two-tab displacement loop). A client that does not
 recognise `4410` falls into its unrecognised-code handling, same as before the amendment.
 
-> **Amendment 133, DRAFT, not signed (accreleus/quasar-protocol#100): the last mint wins. A
+> **Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation (accreleus/quasar-protocol#100): the last mint wins. A
 > behaviour change of the relay; no message, field, close code or route is added.**
 > - **The rule.** An attach displaces the session's current socket unless that socket's token was
 >   minted later than its own. In that case the new socket is closed `4410`, before any host frame

@@ -3540,7 +3540,7 @@ routing tag, and on some frames the `attachment_id` below.
 *(Amendment 111, accreleus/quasar#1781; consolidated text signed off
 2026-12-19 by the owner.)* The control plane mints an opaque `attachment_id` for each client signaling
 WebSocket it accepts, except one it refuses under row R1c.
-*(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)*
+*(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)*
 It never reuses one within a session; it need not be unguessable or unique
 across sessions. It puts that id on the envelope of every `answer` it relays from that socket.
 The node records the id, with the control-plane connection that carried it, only once it has

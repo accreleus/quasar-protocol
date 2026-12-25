@@ -12,7 +12,7 @@ correction to a client rule, the 0.6.9 lead's ruling: which failures of the mint
 *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 accreleus/quasar#1781, accreleus/quasar-protocol#93.
 
-**Amendment 133, DRAFT, not signed (accreleus/quasar-protocol#100). A behaviour change of the
+**Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation (accreleus/quasar-protocol#100). A behaviour change of the
 relay:** of two attaches to one session the one whose token was minted later wins, not the one the
 control plane registers later (§0 "Mint order", R1, R1c, A21). No message, field, close code or
 route is added, and no client or host rule changes.
@@ -34,8 +34,8 @@ plane and host. No close code or API route changes.
   - It is never reused within a session: no two attachments of one session carry the same id.
   - It need not be unguessable, or unique across sessions.
   - It never reaches a client, is not a secret and grants nothing.
-  - A socket refused under R1c is not an attachment and gets no id. *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)*
-- **Mint order.** *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)* The order in which
+  - A socket refused under R1c is not an attachment and gets no id. *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)*
+- **Mint order.** *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)* The order in which
   the control plane minted a session's signaling tokens; the launch's token is the first.
   - If a mint was requested after another mint of that session had been answered, its token is
     later. A change of any clock MUST NOT alter this, and every control-plane process reads the
@@ -317,13 +317,13 @@ bound. Until R1 the previous socket stays current and can receive host frames, `
 R1 and R1c are the two outcomes of one step: the relay compares the tokens and registers or refuses
 `S` with nothing in between, and what it compares with is the socket that is current at that moment.
 Where this file says that R1 runs within a bound or that `S` is closed `4401` or `4404`, R1c's
-`4410` is the third outcome, within the same bound. *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)*
+`4410` is the third outcome, within the same bound. *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)*
 
 | # | State | Event | Sent | Recorded | Dropped |
 |---|---|---|---|---|---|
-| R1 | No socket is current, or the current socket's token is not later in mint order (§0) than `S`'s. *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)* | `S` is accepted for a session (unordered with the client's `open`; see above). | The frames buffered for the session. None carries an `attachment_id` (R6). | Mint `A(S)`, an id no other socket of the session has had. `S` becomes current, and the previous socket is displaced (`4410`). `awaiting[pc] := true` for each `offer` among those frames. | — |
+| R1 | No socket is current, or the current socket's token is not later in mint order (§0) than `S`'s. *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)* | `S` is accepted for a session (unordered with the client's `open`; see above). | The frames buffered for the session. None carries an `attachment_id` (R6). | Mint `A(S)`, an id no other socket of the session has had. `S` becomes current, and the previous socket is displaced (`4410`). `awaiting[pc] := true` for each `offer` among those frames. | — |
 | R1b | `S` accepted for WebSocket (`101` sent), before R1 | The client writes a frame on `S` before R1. | — | The relay MUST NOT read any client frame from `S` before R1 (this is today's behaviour, stated as a requirement). Frames the client sends after `open` and before R1 wait on `S` and are read after R1 under R7–R11, or are discarded if token consume fails and closes `S` with `4401` or `4404` (C14b, C17c). R1 MUST complete within the relay's documented token-consume bound (informative: 15 s in the current control plane), or `S` is closed `4401` or `4404` (a running session never meets the relay's `4409`); `R` (C12b) covers one token-consume bound. | Any waiting client frames if token consume closes `S` before R1. |
-| R1c | A socket is current and its token is later in mint order (§0) than `S`'s. | `S` is accepted for a session, as in R1. *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)* | Close `4410`, to `S` only. No host frame. | `S`'s token stays consumed. No `A(S)`: `S` never becomes current. The current socket keeps its id, its `awaiting` and every frame queued for it; the relay MUST NOT close it, or cut short a write to it, for `S`. | Any waiting client frames on `S`, unread (R1b). The host learns nothing of `S`. |
+| R1c | A socket is current and its token is later in mint order (§0) than `S`'s. | `S` is accepted for a session, as in R1. *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)* | Close `4410`, to `S` only. No host frame. | `S`'s token stays consumed. No `A(S)`: `S` never becomes current. The current socket keeps its id, its `awaiting` and every frame queued for it; the relay MUST NOT close it, or cut short a write to it, for `S`. | Any waiting client frames on `S`, unread (R1b). The host learns nothing of `S`. |
 | R2 | any | A host `transport_failed` whose `attachment_id` is missing or invalid (not a non-empty string). | — | — | The frame. |
 | R3 | `S` current | A host frame without `attachment_id`. | It, to `S`. | `awaiting[pc] := true` if it is an `offer`. | — |
 | R4 | no socket current | A host frame without `attachment_id`. | — | Buffered, as today. | — |
@@ -575,7 +575,7 @@ These restate §2 by actor.
   `4404` (C14b, C17c). R1 MUST complete within the relay's documented token-consume bound
   (informative: 15 s in the current control plane), or `S` is closed `4401` or `4404` (a running
   session never meets the relay's `4409`); `R` (C12b) covers one token-consume bound.
-- **The last mint wins** (R1, R1c). *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)*
+- **The last mint wins** (R1, R1c). *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)*
   - *Why.* The control plane can finish an attach that its client gave up on after that client's
     next attach. By registration order the abandoned socket displaced the live one, and the client
     read that `4410` as a takeover. A client starts an attach only with a token already
@@ -726,7 +726,7 @@ These restate §2 by actor.
     rebuild's attach is a new peer and takes the session back under amendments 27 and 42, as a
     client without this amendment would, unless that other client minted later than the rebuild:
     then the rebuild's own socket is refused with `4410` (R1c), and C11b or C14c ends it.
-    *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)*
+    *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)*
     Separately, a known pre-existing case exists
     with a control plane from before amendment 133 while a
     handshake this client abandoned (a re-attach abandoned at C7, an earlier attempt of this
@@ -739,7 +739,7 @@ These restate §2 by actor.
     amendments 27 and 42); that `4410` stays terminal as for a client without this amendment. Amendment
     133 ends both while the later socket is current: the abandoned handshake is refused (R1c). If the
     later socket has already closed, the abandoned one still registers and can receive a
-    `taken_over`, until the client's next attach displaces it. *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)*
+    `taken_over`, until the client's next attach displaces it. *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)*
     A client aborts an
     abandoned handshake at once to keep
     that time short.
@@ -776,7 +776,7 @@ These restate §2 by actor.
       did the same for about 120 s.)*
     - *("The gap" above, and the late-accepted abandoned handshake it describes
       (accreleus/quasar-protocol#100), can last as long. Neither gets a new outcome.)*
-      *(Amendment 133, DRAFT, not signed: R1c now gives both one.)*
+      *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation: R1c now gives both one.)*
     - *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
   - Ending `replacing` earlier would give a second rebuild. At DTLS or at a socket change, C15
     would fire on silence still measured from the old peer connection.
@@ -965,7 +965,7 @@ legacy native client ends its session on an unknown type; a legacy web client ig
 | A18 | Audio-only failure. | declaring | h H4 on the audio transport, D7 (no deadline), H5 · r R5 · c C8, C12b (`W` = 10 s; episode starts with `E`; no more audio `restart_ice`) · video media keeps arriving on `P1`, so C13 waits while `W` is set and stops the video ladder · c C9 at the documented input-idle threshold or at `W` · as C7: `P1` and `S` retired, `W` cleared; `P1` stays open until replacement video is received on the current peer connection, or the recovery episode terminates (C13, C14, C14b, C14c, C14d, or C15b), or the rebuild ends under C11b (C11 applies to `P1`) · c mints, starts replacement handshake for `B`; r R1 (`B`) is unordered with `B`'s `open` and C17 (§2.2, R1b — `taken_over` on retired `S` fires C11b before C17 if not stale, C14d after C17 if not stale, or C11 in any state if stale under §0; any non-terminal host frame on `B` between `open` and C17 is held under C17b) · `B` opens and `P2` exists → c C17 (`P2` current; held C17b frames delivered; `P2`'s silence clock and attempt ladder start at C17 and MUST NOT fire C15 sooner than `R` after C17; `E` unchanged) · c C3 · r R8 or R9 (if R8, the written offer serves it via C1, C2 without a host G row; if R9, h G1, G3 or G5 · r R3 · c C5, C1, C2) · r R7 (`B`) · h O4, H3, H8, O2, G0, O1 (`T'` replaces `T` under amendment 27) · r R3 · c C1, C2 · r R7 (`B`) · h O4, H1, H13, H6 · c C13 on `P2` (replacement video arrives with `dtls(P2)`: episode ends, `P1` may close). *Variant:* Also drop the first replacement video answer after R7. The old video peer remains open, and the client retries under C17 and C15 (not sooner than `R` after C17) within `E` without starting amendment 92's grace by closing it. A `"video"` report or C15 during the wait → C7, which clears `W`: one rebuild. | I2 |
 | A19 | Audio-only failure. | legacy web, legacy native | h H4: H5 fails; D7. The session runs without audio, as before this amendment. | I1 |
 | A20 | An audio report arrives late in a running video episode: the path C12b's floor on `E` is built for. `D` and `R` are as defined in C12b (`D` measured from C17 ≥ `R`, and `R` includes choosing the rebuild through C17 with its bounded attach-handshake retries); times count from the episode's start. *(Informative: for the web client, the lab measured `D` **on the original peer** — clean media cut, `restart_ice` pending, until `connectionState` `failed` — at 15–17.5 s, median 17.3 s. `D` from C17 on a replacement peer that never connects was not measured; a client must not size `E` from the original-peer measurement for a replacement peer, and documents the larger of the two.)* | declaring | The audio path drops first: no episode, since audio neither starts nor ends one · the video path drops: c episode starts at 0, setting `E` under C12b · h audio transport's ICE fails: H4, D7, H5 · r R5 · c C8 before `D` (C15 has not fired): `W` set, no more audio `restart_ice` · video returns on `P1` before `D`: C13 cannot end the episode while `W` is set, and stops the video ladder · c C9 at `W` at the latest, so before `D` + 10 s: as C7, `P1` and `S` retired, `W` cleared, `P1` kept open (C11 applies to `P1`) · c mints, starts replacement handshake for `B`; r R1 (`B`) is unordered with `B`'s `open` and C17 (§2.2; any non-terminal host frame on `B` between `open` and C17 is held under C17b) · `B` opens and `P2` exists → c C17 within `R` of C9 (this trace takes an attach that succeeds within `R`; otherwise C17d abandons that rebuild, another may be chosen, and `E` ends the episode however many are abandoned; *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*; `P2` current; `P2`'s silence clock and attempt ladder start at C17 and MUST NOT fire C15 sooner than `R` after C17; `E` unchanged) · c C3 · r R8 or R9 (if R8, C1, C2 without a host G row; if R9, h G1, G3 or G5 · r R3 · c C5, C1, C2) · r R7 · h O4, H3, H8, O2, G0, O1 (`T'` replaces `T`) · r R3 · c C1, C2 · r R7 · h O4, H1, H13, H6 · c C13 on `P2` before `D` + 10 s + `R`, strictly inside `E` (C12b; `P1` may now close, C7). *Variant:* Also drop the first replacement video answer after R7. The old video peer remains open, and the client retries under C17 and C15 within `E` without starting amendment 92's grace by closing it. With that loss (or another single message lost inside the rebuild, §6 L1b, L3a–L3c, L4): C17's silence clock and ladder reach C15 on `P2` no sooner than `R` and within `D` of C17 (with `D` ≥ `R`, C12b, and, in this trace, C17 within `R` of C9; *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*), one more rebuild follows (I2; `P1` still open under C7), and C13 arrives on `P3` before 2`D` + 10 s + 2`R`, strictly inside `E` (C12b). | I2, I3 |
-| A21 | An abandoned handshake the relay accepts late. *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)* | any, on `B1` then `B2` | c mints `t1`, starts `B1` · its consume stalls · c abandons `B1` (retired, §0), mints `t2` (requested after `t1` was answered, so later), starts `B2` · r R1(`B2`): current, and it gets any buffered frames · r accepts `B1`: `B2`'s token is later, so R1c: `B1` is closed `4410`, `B2` is untouched · c drops that `4410` (C11). In the other order, r R1(`B1`), then R1(`B2`) displaces `B1`: the same end. If instead another client `X` minted `t3` after `t2` and registered first, r R1c refuses `B2`, which c still uses: taken over (C11b, C14c or the base rule). | I2, I4 |
+| A21 | An abandoned handshake the relay accepts late. *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)* | any, on `B1` then `B2` | c mints `t1`, starts `B1` · its consume stalls · c abandons `B1` (retired, §0), mints `t2` (requested after `t1` was answered, so later), starts `B2` · r R1(`B2`): current, and it gets any buffered frames · r accepts `B1`: `B2`'s token is later, so R1c: `B1` is closed `4410`, `B2` is untouched · c drops that `4410` (C11). In the other order, r R1(`B1`), then R1(`B2`) displaces `B1`: the same end. If instead another client `X` minted `t3` after `t2` and registered first, r R1c refuses `B2`, which c still uses: taken over (C11b, C14c or the base rule). | I2, I4 |
 
 ## 6. Appendix B: version mixes and lost messages
 
@@ -986,8 +986,8 @@ legacy native client ends its session on an unknown type; a legacy web client ig
 | B13 | any | any | declaring, from before the C17d erratum | It chooses no other rebuild after `R`, so it stops recovering earlier, never later than `E`. No message, field or close code differs, and no host or control-plane change goes with the erratum. *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)* | I1–I3 |
 | B14 | old | any | declaring | A mint for an ended session answers `409` with the code `conflict`, not `session_not_reconnectable`. The client treats any `409` from the signaling-token mint as C14b, whatever its code. *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)* | I3 |
 | B15 | any | any | declaring, from before the C17c erratum on other closes | After a close other than `4401`, `4404` or `4410` of its rebuild's own socket after C17 before any frame arrived on it, it re-attaches in place (C6), where §Signaling loss does not always let it ask for the offer it never had; it recovers only as far as C17's ladder and C15 take it inside `E`. No message, field or close code differs, and no host or control-plane change goes with the erratum. *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)* | I1–I3 |
-| B16 | from before amendment 133 | any | any | R1c does not exist: every accepted socket registers, and the last to register wins. A late-accepted abandoned handshake can still end the live client (§3 "The gap"). *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)* | I1–I4 |
-| B17 | new | any | from before amendment 133 | It handles `4410` as before: dropped on a socket it abandoned, a takeover on one it uses. A client that ends its session on a `4410` for a socket it abandoned did so before too, whenever its own later attach displaced that socket. *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)* | I1–I4 |
+| B16 | from before amendment 133 | any | any | R1c does not exist: every accepted socket registers, and the last to register wins. A late-accepted abandoned handshake can still end the live client (§3 "The gap"). *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)* | I1–I4 |
+| B17 | new | any | from before amendment 133 | It handles `4410` as before: dropped on a socket it abandoned, a takeover on one it uses. A client that ends its session on a `4410` for a socket it abandoned did so before too, whenever its own later attach displaced that socket. *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)* | I1–I4 |
 
 | # | Lost message | Where it was lost | States after | Fallback, compared with amendment 110 | Inv. |
 |---|---|---|---|---|---|
@@ -1333,7 +1333,7 @@ and whether H5 sends `transport_failed`.
   cures is not a failure of the mint. Nothing else in C17c changes. Also §0 Episode, *Starts*:
   between the first `offer` and the first media no episode runs unless a trigger occurs, and the
   client's own launch or first-frame deadline bounds that wait, not `E`.
-- (Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100) The relay registered every
+- (Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100) The relay registered every
   accepted socket, and the last one registered won. R1 now needs that no current socket has a later
   token, and R1c refuses `S` otherwise. §0 "Mint order", §2.2, §3, A21, B16 and B17 follow.
 

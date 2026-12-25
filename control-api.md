@@ -4426,8 +4426,7 @@ the session goes terminal and this endpoint answers `409` instead, which IS fata
   `session_not_reconnectable`, whatever its code (`signaling-transport-failed.md` C14b).
   *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 - Each successful call inserts a new `session_tokens` row. Concurrent calls are allowed and
-  produce independent tokens; consuming one does not invalidate another. *(Amendment 133, DRAFT,
-  not signed, accreleus/quasar-protocol#100)* An attach is refused with `4410` while a socket whose
+  produce independent tokens; consuming one does not invalidate another. *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)* An attach is refused with `4410` while a socket whose
   token was minted later is attached (`signaling.md` §WebSocket close codes).
 - Normal authenticated API rate limits apply. Plaintext is returned once and never logged.
 
@@ -5597,7 +5596,7 @@ ICE never connects reads `attached: true`, and its session can still end `client
 | the same, no attachment (no client yet, or its socket closed) | `false` | `null` |
 | a rebuild or an in-place re-attach (`signaling.md`; `signaling-transport-failed.md`), or a fallback (§Transport fallback) | `true` while the old or the new one is current; `false` in a gap between the old one closing and the new one attaching | follows the current socket |
 | takeover (a later attach displaces the current one, close `4410`) | `true` throughout: the new socket is current from its registration, and the displaced socket closing changes nothing | moves to the new socket's device when that registration is recorded |
-| an attach refused because the current socket's token was minted later (close `4410`) *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)* | unchanged: the refused socket is never current, and there is no new `revision` | unchanged |
+| an attach refused because the current socket's token was minted later (close `4410`) *(Amendment 133, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#100)* | unchanged: the refused socket is never current, and there is no new `revision` | unchanged |
 | the host agent is disconnected from the control plane, a signaling attachment is current | unchanged: that reads the relay, not the agent connection. An attached socket stays attached until it closes or the session ends | unchanged |
 | `transport: "webtransport"` session, a signaling attachment is current (the client fell back to WebRTC, §Transport fallback) | `true` | per the device rule |
 | `transport: "webtransport"` session in `assigned`, `starting` or `running`, its host reported a WebTransport client | `true` | per the device rule |
