@@ -7402,10 +7402,15 @@ If that read fails or takes more than 2 s, the control plane sends no `compat_to
 nothing, and what follows depends on the game's per-game mapping as placement read it:
 - The mapping named a **GE** tool: the session ends `failed`, as when the tool stops being usable
   after placement (§Effective mapping, "Placement"): `error_message` starts `compat_tool_missing: `
-  and says the setting could not be read, and the agent is sent no `session_assign`. The same
-  launch may be tried again at once.
+  and says the setting could not be read, and the agent is sent no `session_assign`. A new launch
+  may be tried at once (a repeat with the same idempotency key returns the failed session).
 - Any other launch (no per-game mapping, a mapping to a Valve tool, the Steam parent app itself, a
   parked start) starts with Steam's own default.
+
+The same split holds when the connection the assign would go out on does not advertise
+`compat_tools_v1` (the host's agent was replaced by an older one after placement): a launch whose
+mapping named a GE tool ends `failed` as above, and `error_message` says the host's agent is too old.
+Any other launch starts with no `compat_tools`.
 
 An adoption does not take this read: it keeps the parked session's tools (§Hot Loading). The
 control plane records `mount` on the session (`schema.md` `sessions.compat_tool_names`). Template
