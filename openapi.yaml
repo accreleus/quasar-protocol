@@ -8435,7 +8435,9 @@ components:
         migrating release, external database, no external_backup_confirmed) and interrupted
         (the actor, engine or machine restarted before the old container was taken out of
         service; settled, never retried). Amendment 14 also confirms signature_missing and
-        signature_invalid as members. Full per-value semantics: agent-api.md §release_state.
+        signature_invalid as members. rolled_back (control plane only) is an update that
+        succeeded and that an operator's restore of the database then undid. Full per-value
+        semantics: agent-api.md §release_state.
       enum:
         - updater_absent
         - busy
@@ -8456,6 +8458,7 @@ components:
         - backup_failed
         - backup_unconfirmed
         - interrupted
+        - rolled_back
     ApplyComponentDigest:
       type: object
       description: >-

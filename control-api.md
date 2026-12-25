@@ -12647,7 +12647,8 @@ publishes no signature, `signature_invalid` when a signature does not verify or 
 fetched. A client meeting an unrecognized value still renders it verbatim.
 *(Amendment 14, #353, appends `recipe_unsupported`, `owner_conflict`, `backup_failed`,
 `backup_unconfirmed` and `interrupted` after them, produced only by an owned machine —
-§"RH06 — Quasar-owned installation", "Failure reasons".)*
+§"RH06 — Quasar-owned installation", "Failure reasons".)* *(Amendment TBD, DRAFT, not signed, accreleus/quasar#1870:
+appends `rolled_back` after those, a control-plane update an operator's `restore` undid.)*
 
 **`EligibilityReason` gains two values, appended to amendment 1's fixed precedence.** They are
 appended rather than inserted, so no existing evaluation changes:
@@ -14828,6 +14829,7 @@ moves. Full meanings are `agent-api.md` §`release_state`; in one line each:
 | `backup_failed` | control plane | a migrating release on a Quasar-owned database, and the pre-update dump could not be taken; refused before the old control plane stopped — nothing changed |
 | `backup_unconfirmed` | control plane | a migrating release on an operator-supplied database, applied without `external_backup_confirmed: true`; refused at admission — nothing changed |
 | `interrupted` | both | the actor, the engine or the machine restarted before the old container was taken out of service; settled as nothing changed, never retried on its own |
+| `rolled_back` | control plane | *(Amendment TBD, DRAFT, not signed, accreleus/quasar#1870: appended, a sixth)* the update succeeded and the operator's `restore` then undid it ("A restore undoes the update it goes back below", below) |
 
 Only an owned machine produces them. `interrupted` is a `failed` attempt with this reason; the
 state vocabulary is unchanged. *(Clarification, #362.)* In a request naming several components, `interrupted` describes the component being replaced when the restart came: that component was not changed and later ones were never touched, while components earlier in the list that were already replaced and verified stay on their new digests (ADR 0004 amendment, "one service per failure"), and `output` names them. For the recovery actor's own component, its old container counts as taken out of service once the running actor has released the machine's lease to its successor. **`signature_missing` and `signature_invalid`** are confirmed as
@@ -14893,6 +14895,22 @@ the operator runs on that machine: it loads the dump into a stopped database and
 control plane — the version the dump was taken from. Quasar never runs an older control plane against
 a newer schema (ADR 0002). The command's syntax belongs to the recovery actor and is not frozen here;
 a client shows `output` as it arrives.
+
+*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1870. Additive: one reason value.)* **A restore undoes the update it
+goes back below.** The pre-update dump is taken while its own attempt is open, so a restored database
+holds that attempt open again, and the restored control plane reads its outcome from the recovery
+actor. When that update had succeeded:
+
+- The attempt ends `failed` with reason **`rolled_back`**, never `succeeded`. `output` names the
+  restore and, on a Quasar-owned database, the dump. An operator-supplied database reads the same
+  when its backup holds the attempt.
+- The fleet run that holds the attempt ends `failed`, as after any failed control-plane target: no
+  host is moved to the release that was rolled back, and the run's cordons are released.
+- An update that had failed before the restore keeps its own reason.
+- The recovery actor decides this, and a restore does not move it. So the outcome is right when the
+  **recovery actor** implements this amendment, whatever the restored control plane does; an older
+  recovery actor still answers `succeeded`. A control plane that predates the value stores it
+  verbatim.
 
 ### Automatic restore on an owned machine
 
