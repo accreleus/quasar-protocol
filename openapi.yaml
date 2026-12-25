@@ -2117,8 +2117,10 @@ paths:
             explicit stream.codec the placed host cannot encode - that arm leaves the launch path
             (the codec is now a placement gate; see 503) and survives only on the certification
             bench. home_in_use carries Retry-After when the session holding the home is stopping.
+            home_conflict also answers a launch on a home that a session ended at the teardown
+            bound still holds on its host (control-api.md, "The teardown bound"); no Retry-After.
           headers:
-            Retry-After: { description: "delta-seconds; sent with home_in_use only when the session holding the home is stopping.", schema: { type: integer, minimum: 0 } }
+            Retry-After: { description: "delta-seconds; sent with home_in_use only when the session holding the home is stopping. 2, or 1 when that session is ended within the next 2 s.", schema: { type: integer, minimum: 0 } }
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/sessions/{id}:
