@@ -1187,7 +1187,7 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `GET` / `PATCH /v1/me/region-input` | user (self only) | *(Amendment 49, #845)* the caller's own Region and Input settings, with the install defaults read-only. No admin variant. §Region and Input settings |
 | `GET /v1/admin/storage/homes` | **admin** | *(P5-01)* list managed homes (storage oversight) |
 | `DELETE /v1/admin/storage/homes/{id}` | **admin** | *(P5-01)* tombstone a home for GC |
-| `POST /v1/admin/storage/home-claims/release` | **admin** | *(amendment 15, #379/#347)* release a conflicting managed-home claim whose owner host is gone and which records no location on a host that still exists. Bookkeeping only: no file is moved or deleted. `204`; `400 validation_failed`; `404 not_found`; `409 conflict` (the claim changed since it was read); `409 home_in_use`; `409 claim_not_releasable`. Audited as `storage.home_claim.release` |
+| `POST /v1/admin/storage/home-claims/release` | **admin** | *(amendment 15, #379/#347)* release a conflicting managed-home claim whose owner host is gone and which records no location on a host that still exists. Bookkeeping only: no file is moved or deleted. *(Amendment 139, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#347)* With `expected_pending_home_operation: true` it also ends the hold that host left on the claim. `204`; `400 validation_failed`; `404 not_found`; `409 conflict` (the claim changed since it was read); `409 home_in_use`; `409 claim_not_releasable`. Audited as `storage.home_claim.release` |
 | `GET /v1/me/storage` | user (self) | *(P5-01)* the caller's own per-app storage usage |
 | `PUT /v1/me/favourites/{app_id}` | user (self) | *(UI-P1)* favourite an app; owner is the bearer identity — no endpoint takes a `user_id`. Idempotent `204`; `404` under the same visibility rule as `GET /v1/apps/{id}`. **(Phase 2: `403 forbidden` when the caller is not entitled — checked *after* the `404`, and applied to every role including admin, because `/v1/me/*` is the user surface by definition)** |
 | `DELETE /v1/me/favourites/{app_id}` | user (self) | *(UI-P1)* unfavourite; idempotent **and unconditional** `204` for a well-formed UUID — deliberately never `404` |
@@ -7787,6 +7787,9 @@ parks or releases the runtime:
   - If the proof never arrives (the agent died holding the runtime), the hold is recovered as any
     unproven cleanup is: by the agent's proof after it reconnects, or by audited repair
     (`POST /v1/admin/storage/home-claims/release`).
+    *(Amendment 139, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#347.)* That repair works only once the
+    host was forgotten (`DELETE /v1/hosts/{id}`), and only when the request names the hold with
+    `expected_pending_home_operation: true` (§App placement, homes and explicit image cleanup).
 
 *(This amendment's reading of the spec's "the user's heartbeat is fresh": no heartbeat is sent
 while the user plays and no column records the last one, so the park instead takes a fresh
@@ -14693,6 +14696,9 @@ verified. The API field remains authoritative even if that UI work is deferred.
 > - it holds no pending home operation, and no non-terminal session exists for that
 >   user and canonical app (otherwise `409 home_in_use`).
 >
+> *(Amendment 139, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#347: checks 1 to 5 below replace this
+> list, and a request that names the hold can end it.)*
+>
 > Any other claim is `409 claim_not_releasable`: a claim with a live location keeps
 > waiting for the rest of #347's repair workflow. On success the claim row and the
 > claim's host-less `user_homes` rows are deleted in one transaction, and the response
@@ -14703,6 +14709,50 @@ verified. The API field remains authoritative even if that UI work is deferred.
 > The audit record carries the actor, the claim identity, the previous state and
 > reason, the number of rows removed and the attestation text. The attestation is the
 > admin's statement of what they checked; the server stores it and does not interpret it.
+>
+> *(Amendment 139, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#347.)* **Ending a hold its host can no
+> longer prove.** A behaviour change, additive and admin-gated. Before it, a hold refused every
+> release, so a home whose host was forgotten while it was held could not be launched, released
+> or deleted with its user or app, for good. The body takes one more, optional field,
+> `expected_pending_home_operation: boolean`, `false` when absent: the claim's
+> `pending_home_operation` as the admin read it. `true` also states that the admin accepts
+> ending that hold without its host's cleanup proof. The server checks, under the user and
+> claim locks and in this order; the first check that fails is the answer, and nothing changes:
+> 1. `expected_state` and `expected_conflict_reason` equal the stored claim, else
+>    `409 conflict`. Every conflict reason can be released: a launch attempt after the host was
+>    forgotten can turn `claim_owner_missing` into `legacy_location_uncertain`.
+> 2. The claim is a `conflict` with no owner host, else `409 claim_not_releasable`. A host that
+>    is only offline still owns its claims, and can come back and prove its cleanup.
+> 3. No session of that user that mounts this home, as its own or as its shared home, is
+>    non-terminal or has an unfinished teardown (`sessions.teardown_held`), else
+>    `409 home_in_use`. The new field never overrides this.
+> 4. The hold is what the request says. A held claim and the field absent or `false`:
+>    `409 home_in_use`, as before. No hold and the field `true`: `409 conflict`.
+> 5. No `user_homes` row of the claim names a host that still exists, else
+>    `409 claim_not_releasable`.
+>
+> Then one transaction ends the claim's hold, deletes its host-less `user_homes` rows and the
+> claim, and writes the audit record. If that record cannot be written, nothing changes and the
+> answer is `500`. Only the named claim's hold ends: a session that held two claims (amendment
+> 53) leaves the other one held, for a release of its own.
+>
+> **What it does not do.** No file is touched and no agent is told. The hold says that a
+> container may still run on the forgotten machine, which the control plane cannot see; the
+> release records that an admin checked, it does not stop that container. Another host normally
+> has its own disk, so such a container cannot reach the user's new home. **There are two
+> exceptions**, in which a container left running on the forgotten machine could still write to
+> the home the user starts next. **Shared storage:** with a storage root on a network share used
+> by several hosts, another host reaches the same files. **The same machine enrolled again:** it
+> picks the old home up, and a container its agent no longer lists gets no stop from the control
+> plane. A client therefore asks the admin to confirm that nothing on that machine still uses
+> the home before it sends `true`, and names both cases.
+>
+> A forgotten machine that enrolls again is a new host. Its cleanup proof names the old session,
+> so it never ends the hold of a newer one. The audit record gains
+> `pending_home_operation_released: true|false`. The hold's session, token and time stay
+> private: neither the response nor the audit record carries them. A control plane from before
+> this amendment answers the field with `400 validation_failed`, so a client sends it only for
+> a claim that has a hold.
 
 `legacy_location_uncertain` means legacy rows are divergent, null-host or
 otherwise cannot establish one owner; `claim_owner_missing` means the claimed
@@ -14795,7 +14845,9 @@ terminal report on the claim-owner host's authenticated connection with
 after a synthetic reap; a late such report changes no public session state,
 event, reservation or materialization. Timeout, lost ack, heartbeat omission,
 reconnect reaper or host deletion leaves an existing hold for #347 audited
-repair. An older agent does not create a new RH05 hold; its signed behavior
+repair. *(Amendment 139, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#347.)* That repair is the claim
+release of a forgotten host's claim with `expected_pending_home_operation: true` (amendment
+15's block above), the one claim release a hold does not block. An older agent does not create a new RH05 hold; its signed behavior
 and known synthetic-reap risk continue with `legacy_unprotected_dispatch=true`.
 After each cleanup-capable registration and periodically at a capped interval
 while that connection epoch stays active, the control plane rescans held
