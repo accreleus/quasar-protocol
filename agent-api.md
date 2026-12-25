@@ -4060,7 +4060,10 @@ group's complete durable set of accepted attempt records, sorted bytewise by
 lowercase 36-character hyphenated attempt UUID. Encode each record as that
 UTF-8 UUID, one NUL byte, its current journal phase, one LF byte; concatenate
 and SHA-256 the bytes. The empty set hashes the empty
-byte sequence. Current phases are `accepted`, `activating`, `awaiting_startup`,
+byte sequence. *(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865:)* on the control-plane side the
+set also holds each journal entry an administrator accepted as restored history
+(`control-api.md` "Accepting restored journal history"), with the phase it was accepted in;
+the agent's computation is unchanged. Current phases are `accepted`, `activating`, `awaiting_startup`,
 `verifying`, `applied`, `failed`, `recovery_verifying`,
 `recovery_awaiting_startup`, `recovered`, `uncertain`, and *(amendment 51)*
 `released`. An unknown phase,
@@ -4408,12 +4411,27 @@ control plane reconstructs an inventory-only attempt only if its durable identit
 and content match surviving policy; otherwise it quarantines the orphan and
 keeps the host restricted for operator repair. It never replays an old approval
 row or assumes an absent database row means execution did not start.
+*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865.)* That repair exists for one case: an
+administrator may accept, as restored history, final (`applied`, `recovered`, `released`)
+restart entries the database has no attempt or approval row for (`control-api.md`
+"Accepting restored journal history"). Nothing is sent to the agent and its journal is not
+changed. The control plane never accepts such an entry by itself.
 After restore, it compares surviving per-group revisions with the complete
 agent `revision_high_water` map before issuing new offers. Where a restored
 revision would reuse or precede a journaled revision, it assigns a fresh
 revision above that high-water mark and recomputes `content_sha256`, because
 revision is part of the digested candidate. Historical accepted attempts keep
 their original revision and digest; reseeding never reactivates them.
+*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1875: bounds of that rule.)* The control
+plane does this when it accepts a complete inventory, before any offer on that connection. A
+group is reseeded only when its desired revision is below its own mark; the fresh revision is
+one above the larger of the host's policy revision and the largest mark, and the host's
+policy revision becomes it. A group in status `uncertain` is not reseeded. A reseeded restart
+group needs a fresh review and approval; an unstarted approval of its old revision is ended.
+No setting value changes. A mark that is not a decimal BIGINT, that leaves no revision above
+it, or that is more than 2^32 above the host's policy revision is not adopted: nothing is
+written and the journal gate stays pending on that connection. An honest agent's mark never
+exceeds a revision the control plane issued, so only a broken or hostile agent meets this.
 
 An idle operation owns only its admission restriction. It releases that hold
 after confirmed nonacceptance or a safe terminal/recovered outcome; manual and

@@ -4530,6 +4530,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `app.library.rule.{set,delete}` · `library.scan.force` · `runtime_preset.{create,update,delete}` ·
 `stream_profile.*` · `launch_profile.*` · `host.{drain,uncordon,delete,restart}` ·
 `host.recovery.release` *(amendment 51)* ·
+`host.journal.accept_restored` *(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865)* ·
 `host.policy.{update,retry}` · `host.idle_apply.{approve,cancel}` *(Amendment 135, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* ·
 `host.webtransport.update` *(amendment 54)* ·
 `host.settings.update` · `console.config.update` · `storage.home.tombstone` · `storage.gc.confirm` ·
@@ -14236,6 +14237,92 @@ same and writes nothing. An `applied` attempt with neither a `recovery` restrict
 recorded release is still `409 attempt_not_uncertain`. Nothing is sent to the agent, so this
 works with an agent of any version.
 
+### Accepting restored journal history (Amendment TBD, DRAFT, not signed, accreleus/quasar#1865)
+
+*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865.)* A database restored from a backup can be older than a host's agent journal. The
+journal then holds restart attempts the database has no attempt row and no approval row for.
+The database cannot tell a restore from lost rows, another control plane or a forged journal,
+so the control plane never accepts such an entry by itself: the host stays quarantined
+(`journal_quarantine`) until an administrator states that the database was restored. That
+statement is this route.
+
+**The invariant is unchanged.** A restart grant is offered and admission is opened on a host only
+when the database accounts for every restart-scope journal entry with the identical identity and
+content, and every started attempt the database knows is in the journal. An absent row never
+means execution did not start, and no old approval is replayed. Accepted history is one more
+way an entry is accounted for; it is exact, final and recorded.
+
+`GET /v1/admin/hosts/{id}/journal-review` is an admin read. It answers `200`:
+
+```json
+{
+  "state": "quarantined",
+  "review": "<64 lowercase hex>",
+  "entries": [
+    {"attempt_id":"<uuid>","group":"hardware","revision":"12","content_sha256":"<sha256>",
+     "phase":"applied","journal_sequence":"7","reported_at":"<time>"}
+  ]
+}
+```
+
+`state` is the host's journal gate: `pending`, `complete` or `quarantined`. `entries` are the
+restart-scope entries of the last complete inventory that are well formed and have neither an
+attempt row nor an approval row on this host, sorted bytewise by `attempt_id`; `revision` and
+`journal_sequence` are decimal strings. The list is empty when the quarantine has any other
+cause (a known entry that does not match its row, a malformed or duplicate entry, a started
+attempt missing from the journal), or when more than 256 entries are unknown: accepting could
+not end such a quarantine, and that host is repaired by removing and re-adding it. `review` is
+an opaque token that names exactly the listed set. It is `null` unless the gate is
+`quarantined`, the list is not empty, and **every** listed entry is in phase `applied`,
+`recovered` or `released`: the phases that hold nothing on the agent and that no later journal
+entry replaces. An unknown entry that is unfinished, or `uncertain`, is listed and makes the
+whole review not acceptable. The rules for `uncertain` attempts (amendment 51) are unchanged:
+nothing here releases one. A malformed host ID is `400 validation_failed`; an unknown host is
+`404 not_found`.
+
+`POST /v1/admin/hosts/{id}/journal-review/accept-restored` is admin only. The body is exactly
+`{"acknowledge":"database_restored","review":"<the token read>"}`: the administrator states
+that this database was restored from an earlier backup and names the list they reviewed. Any
+other body, a missing or different `acknowledge`, a `review` that is not 64 lowercase hex
+characters, an unknown field, trailing data or a malformed host ID is `400 validation_failed`.
+An unknown host is `404 not_found`. On a host whose gate is not `quarantined` and that has no
+accepted history the answer is `409 journal_not_quarantined`; on a quarantined host whose
+review is `null`, `409 journal_not_repairable`; when `review` does not name the current list
+(a newer inventory changed it, or another administrator accepted it), `409
+journal_review_changed`. Every 4xx writes nothing.
+
+On success, in one transaction that first locks the host row, the control plane:
+
+1. records each listed entry as accepted restored history (`schema.md` 0130) with its exact
+   attempt ID, group, revision, content digest, grant boot and connection, phase and journal
+   sequence, the time and the administrator;
+2. returns the journal gate to `pending` with no owning connection and the reconciliation
+   hold's reason to `journal_reconciliation`, which is the state a control-plane boot leaves;
+3. writes one `admin_activity` row, `host.journal.accept_restored` (severity `info`, target the
+   host, actor the admin, details `{"acknowledge":"database_restored","review":"<token>",
+   "attempt_ids":[...]}`). If the row cannot be written, nothing is accepted.
+
+It answers `200` with the review as it now reads (gate `pending`, no entries, `review: null`).
+**Accepting opens nothing.** The host stays `draining` and restricted until the agent's next
+complete inventory is reconciled, on the live connection or at the next reconnect, and that
+inventory alone decides. It writes no attempt, no approval and no restriction, changes no
+setting, no setting group and no revision, and sends the agent nothing; the agent's journal is
+untouched and an agent of any version works.
+
+In every later inventory an entry is accounted for by accepted history only if it equals the
+accepted record in every recorded field. Such an entry creates no attempt row and counts in
+the group's `accepted_attempts` fact (`agent-api.md`), so later restart approvals bind the
+same set the agent hashes. An accepted entry that comes back changed (another phase, sequence,
+digest, revision, group or grant) is unknown again: the host is quarantined, the entry is
+listed and its acceptance is void until an administrator accepts the new list. An unknown entry
+that was never accepted quarantines exactly as before, on a restored and on a never-restored
+database alike. Accepted history is deleted only with its host.
+
+A repeated request on a host that is no longer quarantined and has accepted history answers
+`200` with the current review and writes nothing: no second audit row. Two administrators
+accepting the same list at once serialize on the host row; the first accepts, the second gets
+that `200`.
+
 ### Active admission reasons on the existing Host response
 
 `Host.admission_restrictions` is an always-present array on existing Host
@@ -14251,6 +14338,8 @@ forwards free-form database reason text. No owner IDs, host addresses or user
 data appear. Manual, legacy, platform, idle and recovery owners map to their
 same-named reason; reconciliation uses `journal_reconciliation` while pending
 and `journal_quarantine` if inventory cannot be matched.
+*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865.)* The way out of a `journal_quarantine` whose only cause is history a restored database
+lacks is "Accepting restored journal history" above.
 
 The array sorts by owner kind alphabetically, then `created_at` ascending,
 then internal owner ID ascending as a stable tie-break; the ID is never served.
