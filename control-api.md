@@ -4480,6 +4480,45 @@ the session goes terminal and this endpoint answers `409` instead, which IS fata
 > who launches a session — that is inherent to browser TURN, not a property of this contract.
 > Deployments should issue ephemeral (time-limited) TURN credentials rather than a shared static
 > password. Like `signaling.token`, `ice_servers` is never written to the admin activity log.
+>
+> **Erratum, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation
+> (accreleus/quasar#1877): what a TURN relay URL says, and what it does not.** No shape and no
+> field changes. A URL in `ice_servers` says how a client may reach that server. What protects
+> that connection depends on the client's ICE implementation as well as on the URL. This note is
+> about WebRTC sessions; a WebTransport session connects to one URL and uses no ICE server.
+>
+> - **Transport, by URL.** `turn:…?transport=udp` is UDP. `turn:…?transport=tcp` is TCP.
+>   `turns:…` with no `transport` parameter is TCP, with TLS where the client's implementation
+>   does TLS to a relay. A `turns:` URL with a `transport` parameter is read differently by
+>   different implementations; an operator leaves it off. A `turn:` URL with no `transport`
+>   parameter is also read differently: a browser uses UDP only, and a GStreamer-based client
+>   (`webrtcbin`) tries UDP and TCP. An operator who wants the same behaviour everywhere writes
+>   the parameter on a `turn:` URL.
+> - **Browsers** protect the leg to a `turns:` relay with TLS.
+> - **GStreamer-based clients today do not.** For them the leg to a `turns:` relay is TCP
+>   without TLS, the same as `turn:…?transport=tcp`.
+> - **On a WebRTC session, media and input are protected end to end either way.** Video and audio
+>   are SRTP-protected with keys from a DTLS handshake between the client and the host, and the
+>   input channel is DTLS-protected. A relay, and anyone on the path to it, sees their content
+>   only as ciphertext and holds no key. What a relay leg without TLS leaves readable on that
+>   path is everything DTLS and SRTP do not cover. That is the TURN exchange itself: the
+>   `username`, the realm and nonce, the integrity values computed from the `credential`, and the
+>   addresses TURN carries (the client's address as the relay sees it, the relayed address, and
+>   the host addresses the client asks the relay to reach). It is also what the network path of a
+>   direct session shows: the ICE checks with their username fragments, the DTLS handshake, RTP
+>   headers, and packet sizes and timing. The `credential` is not sent.
+> - **What a client shows.** A client that tells its user how a session is connected labels a
+>   relayed session by the transport its own ICE implementation used to the relay (UDP, TCP or
+>   TLS), and says TLS only when that implementation made a TLS connection to the relay. It
+>   does not take the URL's scheme as the answer. A client that cannot tell which transport its
+>   implementation used shows the least protected one it may have used. A GStreamer-based client
+>   shows a `turns:` or TCP relay as "relay leg: TCP, not TLS-protected (media remains
+>   encrypted)". A client MAY let its user skip relays it would reach over TCP without TLS.
+> - **What the credentials are.** The control plane serves the `username` and `credential` its
+>   operator configured: today one static pair per TURN entry, the same for every client, on
+>   every launch and reconnect, valid until the operator changes it. The advice above to issue
+>   time-limited credentials is advice to a deployment. It is not something a client can rely
+>   on, and the `<ephemeral>` values in the example below are placeholders.
 
 **Response `201` with ICE servers configured** (the same shape on both endpoints):
 ```json
@@ -5155,7 +5194,7 @@ own rule: an unknown value reads as absent (unknown).
 
 | field | type | meaning |
 |---|---|---|
-| `revision` | integer ≥ 1 | Every distinct serialized envelope of one session has a unique value, and a later one has a larger value. A client applies a session payload (GET or SSE) **only if its `revision` is `>=` the one it already holds**, and drops it otherwise. Equal revisions carry equal envelopes. Not comparable across sessions. |
+| `revision` | integer ≥ 1 | Every distinct serialized envelope of one session has a unique value, and a later one has a larger value. A client applies a session payload (GET or SSE) **only if its `revision` is `>=` the one it already holds**, and drops it otherwise. Equal revisions carry equal envelopes, per caller: `attachment.this_device` is relative to who asks (Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation; §`attachment`, "`revision`"). Not comparable across sessions. |
 | `generation` | integer ≥ 1 | Control-plane owned. `1` at launch; incremented in the write that **commits** a swap (`app_id` moves to the target). A rollback, a rejection or an unresolved swap leaves it unchanged. |
 | `last_swap` | object or `null` | The latest swap accepted for this session, `null` before the first. `{ "swap_id": "<uuid>", "target_app_id": "<uuid>", "outcome": "in_progress" \| "completed" \| "rolled_back" \| "rejected" \| "other", "generation": <int> }`. `swap_id` is minted when `POST /v1/sessions/{id}/swap` accepts the swap; its `202` body already carries it with `outcome: "in_progress"`. `generation` is the generation the swap committed into for `completed`, and the session's generation when the swap was accepted for every other outcome. `rejected` = the agent refused the command (`ack{ok:false}`) or it was never delivered; `rolled_back` = the agent restored the previous app; `other` = the swap ended any other way (the session ended first, or the unresolved-swap sweep stopped it). |
 | `launch_phase` | enum or `null` | `queued` (`pending`), `assigned` (`assigned`), `preparing` (`starting`), `booting` (`running`, not yet `ready_to_reveal`), `ready` (`running` and `ready_to_reveal`), `other`. **`ready` is the last phase**: the server grants permission to show the stream; it does not observe what the client presents. `null` once the session is `stopping` or terminal (read `state` and `end_reason`), and on a parked session. Each generation starts at `booting`: a committed swap moves a `ready` session back to `booting` until the new app may be shown. While a swap is `in_progress` the session keeps the phase of the generation it is still showing. |
@@ -5218,8 +5257,9 @@ transport does not count.
   ran, or had its ICE fail before it connected. Because the session is already
   `stopping`, it is stored `stopped`, with `end_reason: idle_timeout`, `error_message` `null`, and
   that text in `state_detail`. Unchanged.
-- **None ever did.** The launch failed to connect. The agent sends no `stopping`: it tears the
-  session down, then reports `failed` with `end_reason: idle_timeout`, `reason_code:
+- **None ever did.** The launch failed to connect. The agent sends no `stopping`
+  *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: amended, a host with `idle_reap_stopping_v1` sends one, "With
+  `idle_reap_stopping_v1`" below)*: it tears the session down, then reports `failed` with `end_reason: idle_timeout`, `reason_code:
   client_never_connected` and the error text `idle: transport never established`. The row is
   stored `failed`, with `end_reason: idle_timeout`, `failure_code: client_never_connected`, that
   text in `error_message`, and `state_detail` as the session last reported it. The control plane
@@ -5233,12 +5273,114 @@ transport does not count.
     `running`, a launch the server refuses while that session is live (`409 home_in_use`, "is
     already running") is refused in this window too, until the `failed` report
     (accreleus/quasar#1862).
+    *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: amended. This sub-item describes a host or a control plane
+    without `idle_reap_stopping_v1`; with it the row reads `stopping` and the edge is closed,
+    "With `idle_reap_stopping_v1`" below.)*
   - **"Under this session id":** a session that adopted a runtime (§Warm Steam) counts from its
     adoption. A transport that connected for the runtime's earlier session does not count for
     the adopting one, so an adopting session whose own viewer never connects ends `failed`. A
     parked session and a held runtime have no idle reap, as before.
 
 A client reads `end_reason`, not `state`, to recognise either case: both carry `idle_timeout`.
+
+*(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1862. Additive: no route, field, code or enum value
+is new.)*
+**With `idle_reap_stopping_v1`: the never-connected reap reads `stopping` while it tears down.**
+This amends two sentences of the erratum's "None ever did" above: "The agent sends no `stopping`"
+and "The row reads `running` during the teardown". Both now describe only a host or a control
+plane without the capability (`agent-api.md` §`register`, "Idle-reap `stopping` capability"). The
+agent advertises it in `register` and the control plane echoes it in `registered`. Where both did,
+for the idle reap of a session no client's media transport ever connected to:
+- **The reports.** The agent reports `stopping` with `end_reason: idle_timeout` when it decides
+  the reap, tears the session down, then reports the same `failed` as before: `reason_code:
+  client_never_connected`, error text `idle: transport never established`.
+- **What is stored.** The row is `stopping` with `end_reason: idle_timeout` for the teardown,
+  and keeps its reservation. Then it is `failed`, with `end_reason: idle_timeout`,
+  `failure_code: client_never_connected`, that text in `error_message`, and `state_detail` as
+  last written (the agent's, or a later stop's text). The `session.failed` audit row and the
+  play-history rule are as in the erratum.
+- **The one exception.** A `failed` report on a row that is already `stopping` is stored
+  `stopped`, with `error_message` `null`; the first case above relies on it. The exception: a
+  `failed` report that carries `reason_code: client_never_connected`, on a row that is
+  `stopping` **and** whose `end_reason` is `idle_timeout`, is stored `failed`. The control plane
+  does not check what the connection advertised: an agent sends the `stopping` only with the
+  echo, so no other sequence meets the condition. This does not carry the outcome across a
+  reconnect (below). Every other `failed` on a `stopping` row is stored `stopped`, unchanged.
+  That includes one with no `reason_code` or another one, and one with this code on a row whose
+  `end_reason` another stop wrote first (the owner's or an admin's stop, a force drain, a
+  revoked entitlement): `end_reason` is first writer wins, and that stop is why the session
+  ended. A stop that arrives after the agent's `stopping` changes neither `end_reason` nor the
+  outcome.
+- **What a client observes.** A never-connected session reads `stopping` and then `failed`, where
+  it read `running` until `failed`. While it is `stopping` it reads as any stopping session:
+  `end_reason: idle_timeout`, `launch_phase: null`, `ready_to_reveal: false`, both `reconnectable`
+  members `false`. `POST /v1/sessions/{id}/signaling-token` and `…/transport-token` answer `409
+  session_not_reconnectable`, `/v1/signal` closes `4404`, and a WebTransport `hello` is answered
+  `session_ended`. Then it is `failed` exactly as the erratum says. **A client MUST NOT take
+  `stopping` to mean that the session will end `stopped`.** `stopping → failed` was always possible
+  (`schema.md` §Session state machine) and this is one more case of it. No client rule in these
+  contracts keys on a `stopping` session ending `stopped`: `signaling.md` (`4404`),
+  `transport-webtransport.md` (`session_ended`: "end; do not reconnect"),
+  `signaling-transport-failed.md` and §Launch idempotency key all treat `stopping` as "over, read
+  the record", and the rule above (read `end_reason`, not `state`) holds from the `stopping` on.
+  A client that shows the end of a session waits for the terminal state and reads `state`,
+  `end_reason` and `failure_code` there.
+- **A launch in that time.** A launch the session's home refuses is answered as for any
+  `stopping` holder: `409 home_in_use` with `session_id`, the "still shutting down" message and
+  no `reason` (§Storage, amendment 53). A client that waits out a `stopping` holder and tries
+  again launches once the `failed` is stored. This closes the known edge above. That `409` creates
+  no session record, so it binds no `Idempotency-Key`, and the client keeps one key through the
+  wait (§Launch idempotency key, "When a key is bound").
+- **`failure_code` and `error_message` arrive only with `failed`.** While the row is `stopping`
+  both are `null`, as on every `stopping` session, and a client that ends its wait there has
+  `end_reason: idle_timeout` and no more. They cannot ride on the `stopping`: `schema.md` says of
+  `sessions.failure_code` "NULL for every failure that carries no classification, and for every
+  non-failed session", and `agent-api.md` §`session_state` says "`error` is set (string) only with
+  `failed`". A client that wants to say why the session ended reads the record once more when it
+  is terminal: `failed` with `client_never_connected` is "nobody connected", and `stopped` with
+  `idle_timeout` is the idle end of a session that streamed (or of an older host, "Mixed
+  versions" below).
+- **A `DELETE` during the teardown.** A client that ends its launch wait at `stopping` may then
+  release the session with `DELETE /v1/sessions/{id}`, so one does arrive in this time. It is
+  answered `202` with the session, as for any `stopping` session, and the session still ends
+  `failed` with `failure_code: client_never_connected`: `end_reason` stays `idle_timeout` (first
+  writer wins), `stop_reason` stays `null`, and nothing but the free-text `state_detail` is
+  written. The control plane sends the agent a `session_stop`, which changes nothing there
+  (`agent-api.md` §`session_state`, "Amendment 123"). The order in which the control plane
+  stores the two writes decides (one row lock); the `202` carries the `end_reason` that won. A
+  `DELETE` that meets the `failed` being stored is answered `200` or `202`.
+  - a `DELETE` **after** the agent's `stopping`: `202`; the session ends `failed`, `end_reason:
+    idle_timeout`, `failure_code: client_never_connected`, one `session.failed` audit row;
+  - a `DELETE` **before** the agent's `stopping` (the stop wrote `end_reason` first: `user_stopped`,
+    or `admin_stopped`): `202`; the agent's `stopping` changes nothing, and the session ends
+    `stopped` with that `end_reason`, `failure_code` and `error_message` `null`, and no
+    `session.failed` audit row. Unchanged from before this amendment;
+  - a `DELETE` after the `failed`: `200` with the ended session, and nothing is written.
+- **`Retry-After` on the launch's `409`.** `POST /v1/sessions` sends `Retry-After: 2` with a
+  `409 home_in_use` whose holder is `stopping`: this reap's teardown and any other stop alike,
+  whatever the host advertised. It is the interval at which to ask again, not a bound on the
+  teardown, and it is absent when the holder is not `stopping` (that `409` does not clear by
+  waiting). No stop, from the owner or an admin, shortens it. `POST /v1/sessions/{id}/swap`
+  sends none, as before. A client that already retries this `409` on its own back-off may keep
+  doing so. **This amendment sets no bound on the teardown**, and the agent keeps none on the
+  whole of it: a client bounds its own wait.
+- **The agent's connection ends during the teardown.** A `stopping` row does not outlive its
+  agent's connection (amendment 99): when that connection drops, or when the agent registers again
+  (after a control-plane restart included), the row is ended `stopped`, with `end_reason: idle_timeout` and
+  no `failure_code`, and the agent's later `failed` is dropped. Without the capability the row is
+  `running` there, is kept through the reconnect, and ends `failed` with the code. This amendment
+  gives that case up: such a session reads as an idle end and counts as play time. A client already
+  may not read `stopped` with `idle_timeout` as "it streamed" (below).
+
+| agent | control plane | the never-connected reap |
+|---|---|---|
+| has the capability | has it | `stopping`, then `failed` with the code. A launch in between waits as for any stopping session. |
+| has the capability | does not (no echo) | The agent sends no `stopping`. As the erratum: `running` until `failed` with the code; the known edge remains. |
+| has the erratum, not the capability | has it | The same: no `stopping` is sent, and the exception is never met. |
+| before 0.6.9 | either | `stopping`, then a `failed` with no `reason_code`: stored `stopped` ("Mixed versions" below). |
+
+An agent MUST NOT send that `stopping` without the echo: a control plane without the exception
+would store the session `stopped`, which is accreleus/quasar#1795 again.
 
 **Mixed versions.** An agent from before this erratum (before 0.6.9) reports the never-connected
 case as it reports the other, and it is stored `stopped`. A control plane from amendment 108 on
@@ -5312,6 +5454,145 @@ new `revision`. A client therefore never sees two different envelopes with one `
   connection is gone (§Swap fencing); the generation's reveal latch is kept.
 - *Older control plane, newer agent:* `registered` carries no echo, so the agent sends no snapshot
   and no `end_reason`, and receives no `swap_id`.
+
+#### `attachment` — whether a client is attached, and whether it is this device (amendment 121, accreleus/quasar#1867)
+> **Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation. Additive, read-only:** one new object on every session read
+> shape that carries the lifecycle fields (`GET /v1/sessions/{id}`, the session lists, admin
+> oversight, the `202` bodies that carry a session, and every SSE `session` event). No state,
+> status code or route changes, nothing changes on signaling, and one existing rule is qualified:
+> equal `revision`s carry equal envelopes per caller ("`revision`" below). The agent wire
+> gains one upstream message behind a capability (`agent-api.md` §`media_client`). Storage:
+> `schema.md` `session_tokens.device_id`, migration 0127 or the next free number.
+
+```json
+"attachment": { "attached": true, "this_device": false }
+```
+
+| field | type | meaning |
+|---|---|---|
+| `attached` | boolean or `null` | Whether a client is attached to the session now (below). `null`: the control plane cannot tell. |
+| `this_device` | boolean or `null` | For the caller: `true` when the attached client is the caller's device, `false` when it is another one, `null` when no client is attached or the control plane cannot say for this caller (below). |
+
+**Presence.** A server implementing this amendment always serializes `attachment` with both
+keys. An older server omits it; a client then knows nothing about attachment and behaves as before.
+
+**Attached.** A client is attached to a session in one of two ways, and `attached` is `true`
+exactly while either holds:
+- **A signaling attachment:** one client signaling WebSocket the control plane accepted for the
+  session on `/v1/signal` (`signaling-transport-failed.md` §0), from its registration until that
+  socket closes, whoever closes it and for whatever reason. The control plane records both right
+  after they happen and holds no signaling for it, so a read in between may still show the state
+  before. When the write that carries the new `revision` fails, the control plane keeps serving
+  the previous attachment under the previous `revision`, and corrects it at its next successful
+  record.
+- **A WebTransport client:** the one the control plane keeps for the session from its host's
+  `media_client` reports on that host's current agent connection (`agent-api.md`
+  §`media_client`).
+
+It says that a client holds the session's signaling or its media connection. It does not say that
+media is flowing: the control plane never sees media. It is not the "connected" of §Session
+lifecycle fields (erratum to amendment 117): a WebRTC client whose signaling is attached and whose
+ICE never connects reads `attached: true`, and its session can still end `client_never_connected`.
+
+| case | `attached` | `this_device` |
+|---|---|---|
+| `pending` (no host yet; no token can attach) | `false` | `null` |
+| `assigned`, `starting` or `running`, WebRTC session, an attachment is current | `true` | per the device rule |
+| the same, no attachment (no client yet, or its socket closed) | `false` | `null` |
+| a rebuild or an in-place re-attach (`signaling.md`; `signaling-transport-failed.md`), or a fallback (§Transport fallback) | `true` while the old or the new one is current; `false` in a gap between the old one closing and the new one attaching | follows the current socket |
+| takeover (a later attach displaces the current one, close `4410`) | `true` throughout: the new socket is current from its registration, and the displaced socket closing changes nothing | moves to the new socket's device when that registration is recorded |
+| the host agent is disconnected from the control plane, a signaling attachment is current | unchanged: that reads the relay, not the agent connection. An attached socket stays attached until it closes or the session ends | unchanged |
+| `transport: "webtransport"` session, a signaling attachment is current (the client fell back to WebRTC, §Transport fallback) | `true` | per the device rule |
+| `transport: "webtransport"` session in `assigned`, `starting` or `running`, its host reported a WebTransport client | `true` | per the device rule |
+| the same, WebTransport takeover (a second `hello` is accepted) | `true` throughout: the new client is current from its `attached`, and the displaced one's `detached` changes nothing | moves to the new client's device with its `attached` |
+| the same, no signaling attachment, the control plane keeps "no client" from its host's reports on the current agent connection | `false` | `null` |
+| the same, no signaling attachment, nothing kept for the session on the host's current agent connection (the host is disconnected, has registered and not reported on the session yet, its agent does not report, or the control plane could not look up a reported client) | `null` | `null` |
+| a parked session (`kind: "parked"`): it has no viewer by construction | `false` | `null` |
+| `stopping`, `stopped` or `failed` | `false`, whatever sockets are still closing | `null` |
+
+**WebTransport.** A WebTransport client attaches to the agent, not to the control plane: its
+token is redeemed by the agent with no control-plane round trip (`transport-webtransport.md`
+§Authentication and tokens). The control plane learns of it only from the host's `media_client`
+reports, which it holds in memory with the agent connection that made them. For a live
+WebTransport session with no signaling attachment:
+- Until the control plane has accepted, on the host's current agent connection, an `attached` for
+  the session or a `detached` with no `token_hash`, the session reads `attached: null`, never
+  `false`. A client reads `null` as "unknown", not as "nobody". After that it reads what the
+  control plane keeps: `true` with a client, `false` with none.
+- The agent reports a session with no client before any client can attach, a session it cannot
+  serve over WebTransport included, so a new session reads `null` only until that report, then
+  `false` until its client's `hello`. From launch on a new WebTransport session therefore reads
+  `false` (`pending`), `null`, `false`, `true`: `null` after `false` is not an error.
+- When a host's agent connection ends, every session of that host is unknown again and reads
+  `null`. After its next registration the agent sends one `media_client` for each live
+  WebTransport session it holds, with a client or without, and each session reads `true` or
+  `false` from its own message. No session reads `false` in between.
+- A host whose agent does not implement `media_client` never reports, so its sessions stay `null`.
+- A mint is not an attach: a transport token that no `hello` has redeemed changes nothing here.
+
+When a session has both a signaling attachment and a WebTransport client (a fallback or a
+takeover across transports, until the displaced one closes), the one the control plane recorded
+later (a socket at its registration, a WebTransport client when its `attached` was accepted, a
+re-report after a registration included) is the attached client and decides `this_device`. When that one detaches while the other is still
+attached, the other is the attached client again: `attached` stays `true` and `this_device`
+follows it.
+
+**This device.** The control plane records, on each signaling token and each transport token,
+the `user_devices` row the bearer token that minted it was bound to (the launch for the first
+tokens, `POST /v1/sessions/{id}/signaling-token` and `POST /v1/sessions/{id}/transport-token` for
+every later one), or nothing when that bearer token had no device binding. The attached client's
+device is the device of the token it attached with: the token its socket consumed, or the
+transport token whose hash its host reported.
+`this_device` is `true` or `false` only when all of these hold, and `null` otherwise:
+- `attached` is `true`;
+- the caller is the session's owner (an admin reading another user's session always gets `null`);
+- the caller's bearer token is bound to a device;
+- the attached client's token was minted under a device binding (a token whose device was
+  deleted before the attach was recorded, for a WebTransport client before the report that
+  records it, counts as minted under none, and so does a reported hash that matches no transport
+  token of the session).
+
+Then `this_device` is `true` when the two devices are the same `user_devices` row, and `false`
+otherwise. "Device" is the device binding (`§Device management`): two tabs of one browser are one
+device, so both read `true` whichever of them holds the socket. A client that needs "this tab"
+knows that from its own socket.
+
+**No identity.** No session read shape gains a device id, key, name, address or user agent,
+for the attached client or for any other device, for an owner or for an admin. `this_device` is a
+comparison made by the server; `false` and `null` carry nothing that distinguishes one other
+device from another. The `attachment_id` of amendment 111 still never reaches a client, and
+neither does the `token_hash` of a `media_client`.
+
+**After a control-plane restart.** Signaling attachments are sockets on the control plane
+process, so a restart ends every one of them and the new process starts with none: a WebRTC
+session reads `attached: false` until its client attaches again (the in-place re-attach of
+`signaling.md`), even while its media still flows peer to peer. That is the true state of what
+`attached` names there: no client holds the session's signaling. A WebTransport client is not a
+socket here, and a restart does not end it: its session reads `null` until its host's agent
+reconnects and reports on it, then `true` or `false` as that report says. The device recorded on
+a token is stored, so a token minted before the restart and attached with after it still knows its
+device.
+
+**For display only.** `false` is not proof that nobody is playing: after a control-plane restart,
+and in the gap of a re-attach or a fallback, a streaming client reads `false` for a moment. A
+client uses `attachment` for display only and never stops or reaps a session on it.
+
+**`revision`.** `attachment` is part of the served envelope, with one qualification to amendment
+108's "equal revisions carry equal envelopes": `this_device` is relative to the caller, so that
+rule holds per caller (per bearer token), and `attached` is the same for every caller. A socket
+attaching, a socket closing, a takeover, and each `media_client` that changes what is kept yield a
+new `revision`, under the per-session lock of amendment 108, so the
+SSE `session` event carries the change and a client that applies the `revision` rule never shows
+a stale attachment. A host's agent connection ending or returning already yields one (amendment
+108). The startup bump of amendment 108's erratum covers the restart case above.
+
+**Authorization** is unchanged: the owner or an admin, through the routes' existing gates.
+
+**Mixed versions.** *Older server, newer client:* `attachment` is absent; the client shows nothing
+that depends on it. *Newer server, older client:* the client ignores the field. *Older agent,
+newer control plane:* the agent never advertises `media_client_v1`, is sent nothing new, and its
+WebTransport sessions with no signaling attachment read `attached: null`. *Newer agent, older control plane:* the
+capability is not echoed, so the agent sends no `media_client`.
 
 #### `kind` / `launch_progress` — parked sessions and shader progress (amendment 39, #759)
 Every session read shape gains `kind` (`"play"` or `"parked"`) and `launch_progress` (an object or
@@ -5463,7 +5744,9 @@ List, newest first, owner-scoped. Same item shape as `GET /v1/sessions/{id}`. *(
 ### `DELETE /v1/sessions/{id}` — stop
 Requests teardown: control plane sends `session_stop` to the agent (`agent-api.md`), session
 goes `stopping → stopped`, reservation released. `202` with the current session body. Idempotent
-on an already-terminal session (`200`/`202`, no error).
+on an already-terminal session (`200`/`202`, no error). *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: a stop
+during the never-connected idle reap's teardown ends `failed` instead, §Session lifecycle fields,
+"With `idle_reap_stopping_v1`".)*
 
 ### `POST /v1/sessions/{id}/swap` — swap the running app (P2-02)
 Swaps the **source app** of a live session (launcher → game, or game → game) **without tearing
