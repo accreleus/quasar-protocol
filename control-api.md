@@ -4269,8 +4269,8 @@ is the single hinge to `signaling.md`.
   `failure_code` `library_drive_unavailable` or `library_drive_unsupported` (§Library drives, "At
   launch"). The control plane writes that session's `error_message` itself; nothing the agent
   wrote about the drive is served. A launch that is pinned to a host placement skips because
-  it has a reserved root and its current connection does not support drives, or that would
-  have been placed had the skipped hosts been counted, answers `503 no_host_available` with
+  it has a reserved root and its current connection does not support drives, or that no
+  other host could serve even with every slot free while a skipped host could, answers `503 no_host_available` with
   `reason` `library_drives_unsupported` (§Library drives, "Which sessions carry a drive"). A launch scheduled without a drive its owner is assigned carries a
   `notice` with `code` `library_drive_not_used` (the same section).
 - `state` may already be `starting`/`running` by the time the client reads it — these are the
@@ -10792,7 +10792,7 @@ under":
    path it names. One transaction-scoped advisory lock, the **drive lock**, is taken by every
    drive route's write, by every write of `mounts` on an app or a runtime preset through any
    door (create, update, catalog import, and the materialization of a managed preset from an
-   image manifest), and by `DELETE /v1/apps/{id}`. It is taken after any provider-app lock and
+   image manifest), and by `DELETE /v1/apps/{id}`, `DELETE /v1/hosts/{id}` and `DELETE /v1/users/{id}`. It is taken after any provider-app lock and
    before any row lock. A scheduling transaction never takes it. A manifest whose mounts overlap
    a reserved root fails its install, as a manifest with a denied mount does. So two concurrent
    writes cannot each pass against the other's absence.
@@ -10816,8 +10816,8 @@ under":
      not arrived, or a hold awaiting repair).
 
    For each such session the `POST` is refused when a source the session records overlaps
-   *H*; **when the session has no record (`mount_sources` `NULL`: a row from before the
-   migration); and when the hold's session row is missing. A runtime whose mounts cannot be
+   *H*; **when the session has no record (`mount_sources` `NULL`: a row, or a row whose runtime it adopted,
+   from before the migration); and when the hold's session row is missing. A runtime whose mounts cannot be
    read counts as bound to every path.** The sessions and the holds are read in one statement,
    so a session that ends between two reads is not missed. The scheduling transaction, and the
    transaction that admits a swap, read the app's mounts after they hold the host row lock, so
@@ -10889,7 +10889,7 @@ write is audited (§Audit, below) and takes the drive lock (§Reserved roots, ru
 **A UUID is in canonical lowercase form in a path and in a body**
 (`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`). Any other spelling of a
 path `{id}` names no drive (`404 not_found`), and of a body's `app_id`, `host_id` or
-`subject_id` is `400 validation_failed`. **No request body takes a `null`**: a key is a value
+`subject_id` is `400 validation_failed`. **No request body of these routes takes a `null`**: a key is a value
 of its type or is left out, and an explicit `null` is `400 validation_failed`.
 
 **`GET /v1/admin/library-drives`** → `200 { "items": [LibraryDrive…], "retired": [ { "id",
@@ -11046,9 +11046,11 @@ fails its third check. A session already running there is not stopped.
   polling, no command is sent for it, and it carries no `app.mounts`. The same holds for a
   library scan, whose helper is not an app container.
 - The `503` carries `reason` `library_drives_unsupported` (the error body's existing member,
-  amendment 40) when the launch is pinned to a skipped host, or would have been placed had the
-  skipped hosts been counted. A host that is offline counts for neither: a launch pinned to
-  one is refused for that and carries no such reason. It names no host, path or user. A `503` that already
+  amendment 40) when the launch is pinned to a skipped host, or when no other host could
+  serve it even with every slot free and a skipped host could. When another host could serve
+  it but is full, the answer is `503 capacity_exhausted`, with no such reason. A host that is
+  not online (offline, disconnected or draining) counts for neither: a launch pinned to one
+  carries no such reason. It names no host, path or user. A `503` that already
   has a reason (the home's host is offline) keeps it.
 - All of it holds for every session, with or without a drive, and for a retired root as for a
   live drive. The admin's remedies are the agent, or releasing the host's roots. A host with
@@ -11281,8 +11283,8 @@ released, exactly this differs from an instance without the amendment:
 - **No successful response changes shape.** No existing read gains a field, and no drive field
   is serialized when absent: `library_drives` and `reserved_roots` are omitted from every
   command, never sent empty or `null`.
-- **An app or runtime preset write of `mounts`, through any door, and `DELETE /v1/apps/{id}`
-  take the drive lock** for their transaction (§Reserved roots, rule 1). Such a write can answer
+- **An app or runtime preset write of `mounts`, through any door, and `DELETE /v1/apps/{id}`,
+  `DELETE /v1/hosts/{id}` and `DELETE /v1/users/{id}` take the drive lock** for their transaction (§Reserved roots, rule 1). Such a write can answer
   `409 conflict` for an overlap, and a manifest install can fail for one, only when a drive or a
   retired root exists; with none, their answers are today's.
 - **Every session records its mount sources** (`schema.md` `sessions.mount_sources`), written
@@ -11309,8 +11311,11 @@ Nothing here reaches a non-admin except:
   drive id and a reason word (§At launch);
 - the fixed `error_message` "This host's agent does not support library drives." on a session
   that failed because a command was withheld from its host (§Which sessions carry a drive). A
-  session that carries no drive gets it with no `failure_code`. It names no drive, host or
-  path;
+  session that carries no drive gets it with no `failure_code`. When the command was withheld
+  because the host's reserved roots could not be read and its connection does not support
+  drives, such a session gets the fixed text "The host's state could not be read. Try again."
+  instead, also with no `failure_code`; this can happen on an instance with no drive. Neither
+  text names a drive, a host or a path;
 - the launch `201`'s `notice` with `code` `library_drive_not_used` and its fixed message, which
   names no drive and no path (§Which sessions carry a drive);
 - `reason` `library_drives_unsupported` on a `503 no_host_available`, which names no host,
@@ -11324,8 +11329,9 @@ export. Nothing the agent wrote about a drive failure is shown to a user.
 ### Audit
 
 Each accepted write writes one `admin_activity` row, actor the admin, target the drive. The row
-is written best effort after the write commits, as every `admin_activity` row is: a row that
-cannot be written is logged and the write still stands.
+is written best effort after the write commits. A row that cannot be written is logged and the
+write still stands; if the control plane stops between the two, the row is lost and nothing
+records that.
 
 | action | details |
 |---|---|
@@ -11337,9 +11343,9 @@ cannot be written is logged and the write still stands.
 
 Names and paths are stamped into `details`, so a row stays readable after the drive is gone
 (§Audit-log names). The activity log is admin-only, like the paths. A retirement that an app
-delete causes is recorded in that delete's own row, as `retired_library_drives`, the drive ids
-(at most 40, then `retired_library_drives_truncated: true`); the key is absent when it retired
-none. Minting a folder is not an admin action and
+delete causes is recorded in that delete's own row, as `retired_library_drives`, the ids of all
+the app's drives, those retired earlier included (at most 40, then
+`retired_library_drives_truncated: true`); the key is absent when the app had none. Minting a folder is not an admin action and
 is not audited.
 
 ### Mixed versions

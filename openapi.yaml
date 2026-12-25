@@ -3714,7 +3714,7 @@ paths:
             error's reason and message say which.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
   /v1/admin/library-drives/{id}:
-    parameters: [ { $ref: "#/components/parameters/PathId" } ]
+    parameters: [ { $ref: "#/components/parameters/LibraryDrivePathId" } ]
     patch:
       tags: [admin]
       summary: Rename, enable or disable a library drive (amendment 116).
@@ -3761,7 +3761,7 @@ paths:
           description: not_found - no such drive, or already retired.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
   /v1/admin/library-drives/{id}/release:
-    parameters: [ { $ref: "#/components/parameters/PathId" } ]
+    parameters: [ { $ref: "#/components/parameters/LibraryDrivePathId" } ]
     post:
       tags: [admin]
       summary: Forget a retired root (amendment 116).
@@ -3786,7 +3786,7 @@ paths:
             whose row is missing.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
   /v1/admin/library-drives/{id}/assignments:
-    parameters: [ { $ref: "#/components/parameters/PathId" } ]
+    parameters: [ { $ref: "#/components/parameters/LibraryDrivePathId" } ]
     put:
       tags: [admin]
       summary: Replace who a library drive is assigned to (amendment 116).
@@ -3811,7 +3811,7 @@ paths:
           description: not_found - no such drive, a retired one, or a subject_id that is no user.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
   /v1/admin/library-drives/{id}/folders:
-    parameters: [ { $ref: "#/components/parameters/PathId" } ]
+    parameters: [ { $ref: "#/components/parameters/LibraryDrivePathId" } ]
     get:
       tags: [admin]
       summary: The folders minted on a library drive and whose each is (amendment 116).
@@ -5228,6 +5228,12 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    LibraryDrivePathId:
+      name: id
+      in: path
+      required: true
+      description: "Canonical lowercase form; any other spelling names no drive (404 not_found)."
+      schema: { type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
     PathAppId:
       name: app_id
       in: path
@@ -5464,7 +5470,7 @@ components:
           required: [subject_type, subject_id]
           properties:
             subject_type: { type: string, enum: [user] }
-            subject_id: { type: string, format: uuid }
+            subject_id: { type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
     LibraryDrive:
       type: object
       description: "Amendment 116: one library drive. control-api.md §Library drives."
@@ -5509,8 +5515,8 @@ components:
       required: [name, app_id, host_id, host_path, container_path]
       properties:
         name: { $ref: "#/components/schemas/LibraryDriveName" }
-        app_id: { type: string, format: uuid }
-        host_id: { type: string, format: uuid }
+        app_id: { type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+        host_id: { type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
         host_path: { $ref: "#/components/schemas/LibraryDriveHostPath" }
         container_path: { $ref: "#/components/schemas/LibraryDriveContainerPath" }
         enabled: { type: boolean, default: true }
@@ -5890,8 +5896,8 @@ components:
             too_many_roots, too_many_enabled, and on the release also not_retired; and on 503
             no_host_available: library_drives_unsupported (the launch is pinned to a host that
             placement skips because it has a reserved library-drive root and its agent does not
-            support library drives, or would have been placed had the skipped hosts been
-            counted; names no host, path or user). Open string: a client treats an
+            support library drives, or no other host could serve it even with every slot free
+            and a skipped host could; names no host, path or user). Open string: a client treats an
             unknown value as absent.
     ErrorEnvelope:
       type: object
