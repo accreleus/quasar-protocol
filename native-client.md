@@ -54,7 +54,7 @@ Every field the web client sends keeps the same name, type, and meaning. Therefo
    (`profile.Probe.Codecs`). The richer per-codec `decode{}` object (below) is
    **forward-data only**, except `decode.h264.profiles` (below) — it is NOT a new eligibility hard
    gate.
-   *(Amendment 131, DRAFT, not signed:)* H.264, HEVC and AV1 are all launchable (§Decode
+   *(Amendment 131, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation:)* H.264, HEVC and AV1 are all launchable (§Decode
    capability).
 
 ## Transport model this report targets
@@ -204,13 +204,13 @@ Two coexisting representations, by design:
     within the sanitizer's `maxArrayLen`).
   - `max_height` — per-codec max decode height.
 
-  *(Amendment 131, DRAFT, not signed:)* Of `decode`, only `decode.h264.profiles` is read, for a
+  *(Amendment 131, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation:)* Of `decode`, only `decode.h264.profiles` is read, for a
   native client's H.264 profile lift (`control-api.md` §`client_type`); everything else in it, the
   whole `hevc` and `av1` entries included, is stored and not consumed. Without the list `main` is
   assumed and `high` is not. A list that is present decides alone, by exact name (`main`, `high`):
   a profile it does not name is not lifted to, `main` included.
 
-  *(Amendment 131, DRAFT, not signed, accreleus/quasar-protocol#16. This said HEVC and AV1 were
+  *(Amendment 131, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#16. This said HEVC and AV1 were
   placeholders and only H.264 was launchable.)* **H.264, HEVC and AV1 are all launchable.** The
   server picks one per session at launch: the launch profile's first rung whose codec the placed GPU
   can encode, the flat `codecs` map allows, and that this device has not failed to decode in the

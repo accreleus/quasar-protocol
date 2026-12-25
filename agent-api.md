@@ -3523,7 +3523,7 @@ public address — the control plane is the single ingress (essential for NAT/K8
 A `signaling` envelope wraps the signaling message (`offer`/`answer`/`ice`/`restart_ice`/
 `bye`/`error`):
 ```json
-// control -> node (client's answer / ICE / restart_ice; an attach itself sends nothing: Amendment 131, DRAFT, not signed)
+// control -> node (client's answer / ICE / restart_ice; an attach itself sends nothing: Amendment 131, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)
 { "type": "signaling", "session_id": "<uuid>", "msg": { "type": "answer", "sdp": "..." } }
 { "type": "signaling", "session_id": "<uuid>", "msg": { "type": "ice", "candidate": { "candidate": "...", "sdpMid": "0", "sdpMLineIndex": 0 } } }
 { "type": "signaling", "session_id": "<uuid>", "msg": { "type": "restart_ice", "pc": "video" } }
