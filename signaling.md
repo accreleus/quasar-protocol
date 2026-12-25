@@ -342,7 +342,7 @@ Two bounded recovery paths are defined:
   change the host's side of the path; it is the way to ask for an offer. A request that arrives
   before a transport has made its first offer is absorbed: that offer answers it.
 
-  *(Erratum to amendment 117, accreleus/quasar#1839, DRAFT, not signed)* **The host's
+  *(Erratum to amendment 117, accreleus/quasar#1839, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* **The host's
   candidates after a later offer.** A transport's first `offer` is followed by its candidates as
   the host gathers them. After each `offer` a transport sends that is not its first, the host
   sends again every `ice` message that transport has sent so far:
@@ -398,7 +398,7 @@ Two bounded recovery paths are defined:
   recovery had not yet sent anything MUST NOT, or two ICE-restart offers race. A client that
   takes the host's ICE as failed by then (amendment 110) rebuilds instead.
 
-  *(Erratum, accreleus/quasar#1879, DRAFT, not signed)* **Close code `1003`.** The control plane
+  *(Erratum, accreleus/quasar#1879, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* **Close code `1003`.** The control plane
   closes a signaling socket with `1003` when a frame the client sent on it is not JSON text (a
   binary frame, invalid UTF-8 or invalid JSON), before it forwards the frame. A frame over the
   size limit is closed with `1009` and is not covered by this rule. The fault is in what that
@@ -691,7 +691,7 @@ Application close codes in the 4000–4999 range so the client can react precise
 | `4500` | relay to node agent unavailable (host offline) |
 A normal end is code `1000`; the Phase 0 `{type:"bye"}`/`{type:"error"}` diagnostic messages
 still apply in-band before close.
-*(Erratum, accreleus/quasar#1879, DRAFT, not signed)* `1003`: a frame this client sent was not
+*(Erratum, accreleus/quasar#1879, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* `1003`: a frame this client sent was not
 JSON text; see §Mid-session reconnection, "Close code `1003`".
 
 Attach is explicit takeover: signaling tokens are single-use but not single-active, the last

@@ -4224,7 +4224,7 @@ is the single hinge to `signaling.md`.
     offer it has just delivered and that the client has not answered yet, and the host absorbs
     one that arrives before that `pc`'s first offer. The offer sent in reply comes from the
     transport the host already has, with the same ICE credentials.
-    *(Erratum to amendment 117, accreleus/quasar#1839, DRAFT, not signed)* After that offer the
+    *(Erratum to amendment 117, accreleus/quasar#1839, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* After that offer the
     host sends the transport's candidates again, as `ice` messages (`signaling.md` §Mid-session
     reconnection, "The host's candidates after a later offer"): the first copies went with the
     kept messages. A host from before this erratum sends none again, in the SDP or after it. With
