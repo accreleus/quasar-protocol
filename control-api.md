@@ -14145,8 +14145,8 @@ nothing changes.
 
 An identical approval replay, a repeated cancel and every refused request write no row. An
 approval that ends without an admin's cancel (for example expiry, a later edit, changed hardware
-evidence, a control-plane boot or a reconnect) writes no `host.idle_apply.cancel`; a later edit
-names it in its own `host.policy.update` row.
+evidence, a control-plane boot or a reconnect) writes no `host.idle_apply.cancel`; an edit
+through the policy route names it in its own `host.policy.update` row.
 
 ### Releasing a recovery hold (amendment 51, #656)
 
