@@ -698,7 +698,7 @@ Application close codes in the 4000–4999 range so the client can react precise
 | `4401` | token invalid / expired / already used |
 | `4404` | session not found or terminal (`stopped`/`failed`); *(amendment 23, #503)* also a session that is `stopping` |
 | `4409` | session not yet assigned to a host (retry shortly) |
-| `4410` | this attachment was taken over by a later attach (terminal for this client: render "session taken over elsewhere"; do NOT mint a replacement token or reconnect) |
+| `4410` | this attachment was taken over by a later attach, or *(amendment 133, DRAFT, not signed)* lost to one that was minted later (terminal for this client: render "session taken over elsewhere"; do NOT mint a replacement token or reconnect) |
 | `4500` | relay to node agent unavailable (host offline) |
 A normal end is code `1000`; the Phase 0 `{type:"bye"}`/`{type:"error"}` diagnostic messages
 still apply in-band before close.
@@ -706,10 +706,26 @@ still apply in-band before close.
 JSON text; see §Mid-session reconnection, "Close code `1003`".
 
 Attach is explicit takeover: signaling tokens are single-use but not single-active, the last
-attach for a session wins, and the displaced connection is closed with `4410` (added 2026-08-25;
+attach for a session wins (amendment 133, below, says which is the last), and the displaced connection is closed with `4410` (added 2026-08-25;
 previously this path closed with `1000`, which a client cannot distinguish from an ordinary
 hang-up — auto-recovering from it produced a two-tab displacement loop). A client that does not
 recognise `4410` falls into its unrecognised-code handling, same as before the amendment.
+
+> **Amendment 133, DRAFT, not signed (accreleus/quasar-protocol#100): the last mint wins. A
+> behaviour change of the relay; no message, field, close code or route is added.**
+> - **The rule.** An attach displaces the session's current socket unless that socket's token was
+>   minted later than its own. In that case the new socket is closed `4410`, before any host frame
+>   reaches it, and the current one is not touched. With no current socket, any valid token
+>   attaches. The refused attach has consumed its token. Rows R1 and R1c, and "Mint order" in §0,
+>   of `signaling-transport-failed.md` are normative.
+> - **Why.** The control plane can finish an attach after the client gave up on it and made another.
+>   It then displaced that client's live socket, and the session ended there as taken over.
+> - **What a client does.** Nothing new, for a client that makes one attach at a time (amendment
+>   110) and so uses its tokens in the order it minted them. A `4410` on the socket it is attaching
+>   with or using is a takeover, also when it is the first thing to arrive there. On a socket whose
+>   handshake it abandoned it is dropped (`signaling-transport-failed.md` C11).
+> - **WebTransport** is unchanged: the agent takes the last valid `hello`, and transport tokens are
+>   not compared with signaling tokens.
 
 ## Phase 1 simplifications (revisit, not workarounds)
 - One signaling WebSocket per session; the control plane fans messages by `session_id`.

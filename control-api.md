@@ -4426,7 +4426,9 @@ the session goes terminal and this endpoint answers `409` instead, which IS fata
   `session_not_reconnectable`, whatever its code (`signaling-transport-failed.md` C14b).
   *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 - Each successful call inserts a new `session_tokens` row. Concurrent calls are allowed and
-  produce independent tokens; consuming one does not invalidate another.
+  produce independent tokens; consuming one does not invalidate another. *(Amendment 133, DRAFT,
+  not signed, accreleus/quasar-protocol#100)* An attach is refused with `4410` while a socket whose
+  token was minted later is attached (`signaling.md` §WebSocket close codes).
 - Normal authenticated API rate limits apply. Plaintext is returned once and never logged.
 
 > **Amendment (#509, 2026-08-26) — operator-configured ICE servers on the signaling coordinates.
