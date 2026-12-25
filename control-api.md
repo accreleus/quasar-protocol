@@ -408,8 +408,9 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
 > A 4K launch profile therefore no longer disappears for a client that cannot decode 4K: it is
 > offered and resolves to its H.264 1080p floor rung. This **is** a user-visible behaviour change
 > and is recorded as a decision, not discovered later. Mitigation: a launch profile whose **top**
-> rung is ineligible while a lower one is not is classified **`risky`**, not `eligible`, so it can
-> never become `recommended_id`.
+> rung is ineligible while a lower one is not is classified **`risky`**, not `eligible`, so it is
+> not recommended over a fully eligible one *(Amendment 119, accreleus/quasar#1830, DRAFT, not
+> signed; this read "can never become `recommended_id`")*.
 >
 > Backed by `schema.md` (`launch_profiles`, `launch_profile_rungs`, `stream_profiles.codec`,
 > `sessions.stream_profile_id`, three repointed foreign keys, **migration 0036**). **`agent-api.md`
@@ -4364,7 +4365,7 @@ before the rung:
 | 0 | explicit `stream.codec` *(amendment 12: sent by the launch panel for a hand-picked codec, and by admin/diagnostic callers)* | selects the first rung with that codec. No such rung ⇒ `400 validation_failed` (unchanged). Because the codec is a placement gate, the placed GPU can always encode it; the refusals move to placement: a capable GPU exists but none is free (slots, VRAM veto) ⇒ **`503 capacity_exhausted`**; no online usable GPU can encode it ⇒ **`503 no_host_available`**; both messages name the codec. *(amendment 12: the former "host cannot encode it ⇒ `409 conflict`" arm is removed from the launch path; `409` for that condition survives only on the certification bench)* |
 | 1 | GPU encoder set *(amendment 12; was "host encoder set")* | reject a rung whose codec is not in the **placed GPU's** codec set (`agent-api.md` `capacity.gpus[].codecs`; a GPU reporting none inherits the host's `capacity.codecs`; a host reporting nothing is h264-only). The reason string stays `host_encoder` (§Codec decision) |
 | 2/3 | client decode probe | reject a rung whose codec is hard-gated and unproven *(Amendment 35, #605, signed off 2026-10-15.)* (`h265`/`av1` need an explicit `true`, and a stale or absent probe means no; `h264` is rejected only on an explicit `false` in a fresh probe). **Additionally** reject a rung whose `min_decode_height` exceeds the probe's measured decode height — new, because a rung now carries its own resolution |
-| 4 | decode-failure history | reject a rung this (user, device) previously failed to decode. **Keyed by rung id** for rows written from UI-P4 onward; a pre-UI-P4 row keyed `(launch profile, codec)` bans every rung of that launch profile using that codec, which is exactly its old meaning |
+| 4 | decode-failure history | reject a rung this (user, device) previously failed to decode. **Keyed by rung id** for rows written from UI-P4 onward; a pre-UI-P4 row keyed `(launch profile, codec)` bans every rung of that launch profile using that codec, which is exactly its old meaning. *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed, a correction; the rule is unchanged.)* Any codec counts, `h264` included. A row counts for today 14 days after the failure was last recorded, and only while the rung still has the codec that failed. A smooth session on that rung or an admin reset removes it sooner |
 | 5 | hardware encoder | reject a rung with `hardware_encoder_required` when the placed host has no hardware encoder. Explicit as a clamp for the first time: it was previously only an eligibility input, where host capability is usually unknown |
 | — | **floor** | if **no** rung survives, dispatch the **last h264 rung**, bypassing clamps 0 through 5 *(Amendment 35.)* (so an `h264: false` probe never prevents the floor) **including its own `hardware_encoder_required`**. The user picked the launch profile, eligibility already approved it, and a session that cannot resolve anything is a failed launch rather than a degraded one. Same silent-downgrade-to-H.264 posture as Sunshine/Moonlight |
 
@@ -4437,9 +4438,11 @@ codec: it answers the single video codec the host offers. Resolution is, in orde
   proven `true` (a stale/absent probe resolves to the h264 floor, because sending an undecodable
   codec is a black stream, not a quality drop); *(Amendment 35, #605, signed off 2026-10-15.)*
   h264 is rejected only on an explicit `false` in a fresh probe (`codecs.h264: false`); an absent, stale or non-boolean value accepts it, because absent is not false (`native-client.md` rule 2);
-- **clamp 4, decode-failure history** = a non-h264 codec this (user, device, profile) previously
-  failed to decode is skipped (`schema.md` `user_device_profile_history.codec`, migration 0032), so
-  the session degrades to the next candidate rather than the profile vanishing from the picker;
+- **clamp 4, decode-failure history** = *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed, a correction; the rule is
+  unchanged.)* a rung, of any codec, that this (user, device) failed to decode in the last 14 days
+  is skipped (`schema.md` `user_device_profile_history.codec`, migration 0032; §Rung resolution
+  clamp 4), so the session degrades to the next candidate rather than the profile vanishing from the
+  picker;
 - **result** = the first candidate surviving all clamps, with a **guaranteed h264 floor**
   *(Amendment 35.)* (h264 is launchable in every profile, so a session can never fail to resolve a codec. A probe's `h264: false` moves the session onto another codec the device decodes, but never removes the floor: if nothing else survives, h264 is dispatched as before, the same silent-downgrade-to-H.264 posture as Sunshine/Moonlight).
 
@@ -8040,8 +8043,9 @@ probe it is the conservative default (`1080p60`) and `confidence` is `low`.
   `display_refresh_unknown`, `display_refresh_too_low`, `browser_playout_unsupported`,
   `historical_client_performance_failed`, `probe_missing`, `probe_stale`.
   Network/decode/codec checks are skipped for an unmeasured probe field (unknown → allow);
-  host-encoder and historical-failure inputs are not yet populated in AS10-02 (reserved for
-  later issues) and are part of the contract from the start.
+  host-encoder and historical-failure inputs were part of the contract from the start and are both
+  populated *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed; this read "not yet populated in AS10-02")*: see the two
+  bullets on `host_encoder_not_supported` and `historical_client_performance_failed` below.
   `display_refresh_too_low` is advisory: a measured display below 98% of a profile's
   nominal frame rate makes that profile risky and prevents recommendation, but does not
   make an otherwise eligible profile unlaunchable.
@@ -8058,7 +8062,8 @@ probe it is the conservative default (`1080p60`) and `confidence` is `low`.
 - *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed.)* **`historical_client_performance_failed` is populated**, from
   what this device recorded in earlier sessions (`schema.md`, migration 0032). On a rung it means
   the device failed to decode that rung: the rung is `ineligible` until a smooth session on it, an
-  admin reset, or expiry (today 14 days). On a launch profile see "What this endpoint returns after
+  admin reset, or expiry (today 14 days after the failure was last recorded; a new failure on the
+  rung starts the 14 days again). On a launch profile see "What this endpoint returns after
   UI-P4" below.
 - Debug/internal profiles (`720p30`) are **never** returned.
 
@@ -8098,19 +8103,26 @@ retained as the record of what changed. The new shape:
   4K launch profile no longer vanishes for a client that cannot decode 4K, it is offered and
   resolves to its H.264 floor rung. Refusing to start is worse than starting lower.
 - **A launch profile whose TOP rung is ineligible while a lower one is not is `risky`, not
-  `eligible`.** `recommended_id` only ever picks a fully eligible entry, so a launch profile that
-  is *going* to fall through can never become the recommendation. Without this rule the inverted
+  `eligible`.** *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed; this read "only ever picks a fully
+  eligible entry".)* With a fresh probe `recommended_id` picks a fully eligible entry whenever there
+  is one, so a launch profile that is *going* to fall through is not recommended over one that is
+  not. With no fresh probe, or with nothing fully eligible, it names a fallback whatever its verdict
+  and `confidence` is `low`. Without this rule the inverted
   semantics would silently recommend a "4K" profile that always streams 1080p.
 - *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed.)* **`historical_client_performance_failed` on a launch profile
   makes it `ineligible` at first** (today 24 h after the failure was last recorded). **Once the
   failure is old enough to retry, the profile is `risky` with the same code, even when every rung is
   `eligible`**, and `POST /v1/sessions` accepts it. A smooth session on the profile clears the
-  failure, another failing one hides the profile again for the same period, and with neither it
-  expires (today 14 days). With a fresh probe `recommended_id` does not name a `risky` profile while
+  failure. A failed retry records it again, which renews both periods: the profile is hidden for
+  another 24 h, and the 14 days start again. With neither, the failure expires (today 14 days after
+  it was last recorded). With a fresh probe `recommended_id` does not name a `risky` profile while
   another is fully `eligible`; with no fresh probe it is the conservative default whatever that
   profile's verdict. The code may also stand on a launch profile whose rungs carry it: with no
   fresh probe a launch can only dispatch H.264, so a profile whose every H.264 rung has a counting
   failure is `ineligible` with it.
+  **Compatibility:** no field or code is new. A client that explains a profile's verdict from its
+  rungs shows a retry-due profile (`risky`, every rung `eligible`) as a clean choice, without the
+  warning. It is still launchable, and at most one failure is recorded per retry period.
 - **`nominal` echoes the TOP rung's numbers and is advertised, not resolved.** It exists so a
   picker and the admin app-editor preview have something to render. It is **not** what the session
   will stream if a rung falls through; the session's own `stream` block is. Clients must not treat
@@ -8142,6 +8154,9 @@ retained as the record of what changed. The new shape:
 - **Whole user, not one device**, because no admin route lists a user's devices.
 - **Effect:** the user's next `GET /v1/me/profiles` and `POST /v1/sessions` see no recorded failure.
   Running sessions are not touched, and one that is still failing records its failure again.
+- **Any account:** `{id}` may be another admin's account, or the caller's own.
+- **Atomic with its audit row:** the rows and the audit row commit together. If either write fails,
+  the answer is `500 internal` and nothing was cleared.
 - **Idempotent:** with nothing to clear it answers `200 {"cleared": 0}`.
 - `401` / `403` per §Authorization; an unknown user, or an `{id}` that is not a UUID, is
   `404 not_found`.

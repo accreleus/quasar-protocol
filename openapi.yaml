@@ -1361,7 +1361,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
     delete:
       tags: [users]
-      summary: "Delete the user's recorded client-performance failures, on all devices (Amendment 119, accreleus/quasar#1830, DRAFT, not signed)."
+      summary: "Delete the user's recorded client-performance failures, on all devices (Amendment 119)."
       x-required-role: admin
       responses:
         "200":
@@ -9721,9 +9721,9 @@ components:
         profile is `eligible` if ANY rung is - which INVERTS the pre-UI-P4 semantics on purpose, so
         a 4K launch profile no longer vanishes for a client that cannot decode 4K; it is offered
         and resolves to its H.264 floor rung. Counterweight: a launch profile whose TOP rung is
-        ineligible while a lower one is not is classified `risky`, NOT `eligible`, so it can never
-        become recommended_id - without that rule the inverted semantics would silently recommend
-        a "4K" profile that always streams 1080p. Amendment 119, accreleus/quasar#1830, DRAFT, not signed:
+        ineligible while a lower one is not is classified `risky`, NOT `eligible`, so with a fresh
+        probe it is not recommended over a fully eligible one - without that rule the inverted
+        semantics would silently recommend a "4K" profile that always streams 1080p. Amendment 119:
         `historical_client_performance_failed` on a launch profile makes it `ineligible` at first.
         Once the failure is old enough to retry, the profile is `risky` with the same code, even
         when every rung is `eligible`.
