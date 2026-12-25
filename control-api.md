@@ -7302,7 +7302,7 @@ admin write writes one `admin_activity` row, actor the admin:
 | `compat_tool.default.set` | `instance` | `tool_id`, `previous_tool_id`, and `tag`/`sha512` of each GE tool named |
 | `compat_tool.mapping.set`, `compat_tool.mapping.clear` | type `compat_tool_mapping`, id `steam:<appid>` | `tool_id`, `forced`, the previous values, and `tag`/`sha512` of each GE tool named |
 | `compat_tool.delete` | the tool | `tag`, `sha512`, `host_ids: []` (never enabled, so on no host) |
-| `compat_tool.force_remove` | the tool | `tag`, `sha512`, `host_ids` (every host in scope), `mappings_cleared`, `default_cleared`, `sessions_stopped`, and the stopped session ids (at most 100) |
+| `compat_tool.force_remove` | the tool | `tag`, `sha512`, `host_ids` (every host in scope), `mappings_cleared`, `default_cleared`, `sessions_stopped`, and the stopped session ids (at most 100). *(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* `sessions_stop_failed: true` when stopping them did not complete; the stop is retried, and what a retry stops is not added to the row |
 
 The control plane's own marks are audited with a `null` actor (the system): `compat_tool.name_conflict`
 (target the tool; details `tag`, `sha512`, the reported `name`, the reporting `host_id`, `run_id`)
