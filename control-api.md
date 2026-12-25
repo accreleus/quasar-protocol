@@ -7398,8 +7398,8 @@ All of it is computed under the share locks of §Usable, *(Amendment 132, signed
 accreleus/quasar-protocol#29 item 24)* just before the assign is sent (§Usable, "Where it is
 evaluated"), not in the scheduling transaction.
 *(Amendment 134, DRAFT, not signed, accreleus/quasar#1886: a behaviour change; every such launch used to start without its tools.)*
-If that read fails or takes more than 2 s, the control plane sends no `compat_tools` and records
-nothing, and what follows depends on the game's per-game mapping as placement read it:
+For a launch that adopts nothing, if that read fails or takes more than 2 s, the control plane sends
+no `compat_tools` and records nothing, and what follows depends on the game's per-game mapping as placement read it:
 - The mapping named a **GE** tool: the session ends `failed`, as when the tool stops being usable
   after placement (§Effective mapping, "Placement"): `error_message` starts `compat_tool_missing: `
   and says the setting could not be read, and the agent is sent no `session_assign`. A new launch
@@ -7407,13 +7407,15 @@ nothing, and what follows depends on the game's per-game mapping as placement re
 - Any other launch (no per-game mapping, a mapping to a Valve tool, the Steam parent app itself, a
   parked start) starts with Steam's own default.
 
-The same split holds when the connection the assign would go out on does not advertise
+For a launch that adopts nothing, the same split holds when the connection the assign would go out on does not advertise
 `compat_tools_v1` (the host's agent was replaced by an older one after placement): a launch whose
 mapping named a GE tool ends `failed` as above, and `error_message` says the host's agent is too old.
 Any other launch starts with no `compat_tools`.
 
-An adoption does not take this read: it keeps the parked session's tools (§Hot Loading). The
-control plane records `mount` on the session (`schema.md` `sessions.compat_tool_names`). Template
+An adoption does not take this read: it keeps the parked session's tools (§Hot Loading). Its
+`compat_tools` comes from an earlier read without the locks, and the agent uses it only if it builds
+the session fresh; the block is omitted when that read fails or the connection does not advertise
+`compat_tools_v1`. The control plane records `mount` on the session (`schema.md` `sessions.compat_tool_names`). Template
 preparation runs never receive
 `compat_tools`, so no mapping is baked into a template.
 
