@@ -4165,8 +4165,8 @@ paths:
         UPDATE, so it serializes with launches holding its share lock; the stop step is recorded
         (force_remove_pending_at) and re-run at startup and every 60 s; it targets only sessions
         created at or before that time and clears when none of those remain live, nor any take-over
-        that may have been built fresh with the tool, which it waits on without stopping
-        (Amendment 142, DRAFT, not signed); a repeat on a disabled tool stops any remaining holders. Audited as
+        that may have been built fresh with the tool, which it waits on without stopping until it is
+        known (Amendment 142, DRAFT, not signed); a repeat on a disabled tool stops any remaining holders. Audited as
         compat_tool.force_remove.
       x-required-role: admin
       security: [ { bearerAuth: [] } ]

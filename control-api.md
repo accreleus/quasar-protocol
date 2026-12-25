@@ -6854,15 +6854,20 @@ transaction's last statement. After commit, the **stop
 step** stops, as an admin `DELETE /v1/sessions/{id}` does, every live session whose
 `sessions.compat_tool_names` holds the tool's Steam name. The stop step targets only sessions
 created at or before `force_remove_pending_at`; the mark clears when none of those remain live.
+So no running session keeps it mounted, and every host's removal runs without waiting on
+`in_use`.
 *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*
 **A take-over whose build is not known.** While `adopt_session_id` is set, the control plane does not
-know whether the agent adopted the parked Steam or built the session fresh. When only
-`compat_tool_names_sent` holds the name, the stop step does not stop that session: if it adopted, it
-does not have the tool mounted. The mark stays set, and so does the promise below, until the session
-ends or is known to be a fresh build, which the next pass stops. An adoption that took place is never
-reported, so there the mark waits for the session's end.
-So no running session keeps it mounted, and every host's removal runs without waiting on
-`in_use`. The stop step is **crash-safe**: while `force_remove_pending_at` is set, the control
+know whether the agent adopted the parked Steam or built the session fresh. Such a session **may
+hold** the tool when its `compat_tool_names_sent` has the name, or when the session it adopts still
+has `adopt_session_id` set and has the name in its own `compat_tool_names_sent`. When its
+`compat_tool_names` does not have the name, the stop step does not stop it, as it may not have the
+tool mounted. The mark stays set until the session ends or is known to be a fresh build with the tool,
+which the next pass stops. Until then that session may keep it mounted and its host's removal may wait
+(`in_use`). An adoption that took place is never reported, so there the mark waits for the session's
+end. A session that holds or may hold the tool when it is force-removed does not park when its game
+exits: the supersede step above cleared its `park_on_end`.
+The stop step is **crash-safe**: while `force_remove_pending_at` is set, the control
 plane re-runs it at startup and every 60 s. It works on an already-disabled tool too: a
 repeat `force-remove` sets the mark again and stops every session that still holds the name.
 `200 { "tool": CompatTool, "mappings_cleared": 3, "default_cleared": false, "sessions_stopped": 2 }`.
@@ -7082,7 +7087,7 @@ Exactly four things read it, and they read the same predicate:
 | placement (§Effective mapping, "Placement") | a launch whose per-game mapping names a GE tool may go only to a host where that tool is usable |
 | `session_assign.compat_tools.mount` | the GE tools usable on the placed host |
 | `session_assign.compat_tools.entries` (the wrapper's mapping) | Valve builds that are usable, and GE tools in `mount` |
-| `force-remove` | the sessions whose `compat_tool_names` holds the tool's name, i.e. every session that had it mounted |
+| `force-remove` | the sessions whose `compat_tool_names` holds the tool's name, i.e. every session that had it mounted; *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)* and, to wait on without stopping, those that may hold it ("A take-over whose build is not known" above) |
 
 **Where it is evaluated.** *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item
 24)* Placement reads it without a lock. When the control plane is about to send `session_assign`, it
@@ -7098,11 +7103,14 @@ about to send to `compat_tool_names_sent` and `compat_mapping_revision_sent`. Th
 session's `compat_tool_names` and `compat_mapping_revision` in the write that sets `adopt_session_id`
 to `NULL`, on the adopted runtime's cleanup proof: the agent built the session fresh, so it mounts
 what the assign carried. When the session had already ended and another adopted its runtime, that
-proof gives them to the other session. When the proof came before the assign, the row adopts nothing
-any more and the assign writes the names itself. Every write
+proof gives them to the other session. A park on exit also writes them to the session it ends, when
+that proof arrived but could not be applied. When the proof came before the assign, the row adopts
+nothing any more and the assign writes the names itself. Every write
 that can make a tool unusable (disable, `force-remove`, setting a mark) first locks the row
 `FOR UPDATE`. So a launch and such a write serialize on the row: a launch that committed first is
-already a live session with the tool in `compat_tool_names`, which `force-remove` stops; a launch
+already a live session with the tool in `compat_tool_names`, which `force-remove` stops,
+*(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*
+or, while it adopts, in `compat_tool_names_sent`, which `force-remove` waits on; a launch
 that commits after sees the tool unusable and neither mounts it nor maps to it. A mapping or
 default `PUT` takes `FOR SHARE` on the tool row first and checks usable after the lock; a tool that
 is not usable is `409 compat_tool_disabled`.
@@ -7124,7 +7132,7 @@ default `PUT` lock `instance_settings` `FOR UPDATE` first. A launch or claim tak
 | **`pin_conflict`** | the boot reconcile finds the shipped SHA-512 differs from the row's | automatically, when a release ships the row's own SHA-512 again; or `DELETE` once the row is disabled, unmapped, not the default, not installed on any host and mounted by no live session, which inserts the shipped entry in the same transaction |
 | **failed hold** (per host, tool, SHA-512 and action) | an install run fails | transient reasons (`download_failed`, `io_error`): automatically **1 hour** after the failure, when the reconciler schedules the retry (or at a reconnect after that); every reason: enable again, a new pin, or Run now for the host |
 | **deferred** run | `insufficient_disk`, `in_use` | the framework's ladder, with freshly computed params (§Install job) |
-| **force-remove pending** (`force_remove_pending_at` set) | `force-remove` | automatically, once no session created at or before `force_remove_pending_at` whose `compat_tool_names` holds the tool's name remains live, *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)* nor one whose build is not known and whose `compat_tool_names_sent` holds it |
+| **force-remove pending** (`force_remove_pending_at` set) | `force-remove` | automatically, once no session created at or before `force_remove_pending_at` whose `compat_tool_names` holds the tool's name remains live, *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)* nor one that may hold it ("A take-over whose build is not known" above) |
 
 ### Install job — `compat_tools.converge`
 
