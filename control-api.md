@@ -4061,10 +4061,55 @@ is the single hinge to `signaling.md`.
   `409 capacity_unavailable` here; P2-01 supersedes it with the codes above — see the amendment
   note at the top of this file.)*
 - `signaling.token` is single-use, short-TTL (default 60 s), stored **hashed** on the session
-  (`signaling_token_hash`). It is returned plaintext only here. The client must connect promptly.
+  (`signaling_token_hash`). It is returned plaintext only here. A client that uses this token
+  connects within its TTL. *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation:)* it need not use it: see "Holding
+  the first attach" below.
 - The response returns as soon as the session is `assigned` (reservation committed, assign sent
-  to the agent). The client then connects to `signaling.url?token=…` and watches the session
-  advance `assigned → starting → running` via signaling/`GET`.
+  to the agent). The client then connects to `signaling.url?token=…`, at once or once the session
+  is `running` (amendment 117, below), and watches the session advance
+  `assigned → starting → running` via signaling/`GET`.
+- *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation. A clarification: it states what the server already does and
+  changes no shape, status code or behaviour.)* **Holding the first attach.** A client MAY hold
+  its first attach until the session is `running`, on every launch and on either transport: the
+  signaling connect, and the WebTransport `hello` (`transport-webtransport.md` §Hello). Nothing on
+  the server waits for a client before `running`:
+  - **Signaling.** With no signaling socket attached, the control plane keeps the host's messages
+    for the session (its offers and candidates; up to 256 messages, and past that it drops `ice`
+    before anything else) and delivers them, in order, to the first attach. They are kept in the
+    control plane's memory and do not survive its restart, which a `running` session does. A
+    client that attaches to a `running` session and receives no `offer` for a `pc` asks for one:
+    it sends `restart_ice` for that `pc` (`signaling.md` §Mid-session reconnection, "it is the way
+    to ask for an offer"). It may send it at once on the attach, for each `pc`, without waiting to
+    see whether an offer comes: the control plane drops a `restart_ice` for a `pc` whose kept
+    offer it has just delivered and that the client has not answered yet, and the host absorbs
+    one that arrives before that `pc`'s first offer. The offer sent in reply comes from the
+    transport the host already has, with the same ICE credentials, and the host does not send
+    again the candidates it gathered before, in the SDP or after it: they went with the kept
+    messages. That connection then completes only through the host's checks towards the client's
+    own candidates (the client learns the host as a peer-reflexive candidate). Where the host can
+    reach none of them it does not complete, and the session ends by its idle period.
+  - **WebTransport.** An otherwise valid `hello` that arrives before the session's media exists is
+    answered `session_not_ready` and consumes nothing, so an early `hello` gains nothing. Once the
+    agent holds the assignment it checks the token first: a token that has expired by then is
+    `auth_failed`, whether the media exists or not.
+  - **The launch.** The app boots, and `launch_phase` and `ready_to_reveal` advance, with or
+    without a client (`agent-api.md` §`session_assign`, "Timing": transport readiness is
+    independent of `ready_to_reveal`).
+  - **Tokens.** The launch's `signaling.token` and transport token (60 s each) may expire unused;
+    nothing is decided on an unredeemed token. A client that attaches after that mints a fresh one
+    (`POST /v1/sessions/{id}/signaling-token`, `POST /v1/sessions/{id}/transport-token`); both
+    routes allow `assigned`, `starting` and `running`. Until the agent has processed
+    `session_assign` it holds no WebTransport session for the id, so it refuses a new transport
+    token and the route answers `409 transport_unavailable` for a session that will serve
+    WebTransport. From that cause the `409` is temporary: a client SHOULD NOT read it as "use
+    WebRTC" while the session is `assigned`, and SHOULD ask again once the session is `starting`
+    or `running` (§`POST /v1/sessions/{id}/transport-token`).
+
+  The first clock that needs a client starts no earlier than `running`: the agent's idle period
+  (§Session lifecycle fields, "`idle_timeout` on a session no client attached to"). A client that
+  holds its attach reads `state` (`GET /v1/sessions/{id}` or the event stream), attaches when it
+  is `running`, and abandons the attach when it is `stopping` or terminal. Connecting at once, as
+  before, stays valid.
 - `state` may already be `starting`/`running` by the time the client reads it — these are the
   `schema.md` states verbatim.
 
@@ -4822,7 +4867,7 @@ own rule: an unknown value reads as absent (unknown).
 | `end_reason` | enum or `null` | Why the session ended. `null` while the session is live; set in the write that moves it to `stopping`, or in its terminal transition when it skips `stopping`. **First writer wins**: a later stop, report or reap never replaces it. Values below. Served beside `stop_reason`, which is **deprecated** but kept, still written and still served exactly as amendment 24 says. |
 | `failure_code` | (existing open string) | Now **written in the same transaction as the terminal transition**, so a reader that sees `failed` sees its code. Documented values: `app_exited_early` (§`failure_code`), `app_never_presented` (the app never presented within the agent's boot budget; already emitted), and `answer_rejected` (the agent rejected the client's SDP answer or transport parameters, so no stream could start; an incompatible codec is one possible cause). Still an open string: a client treats an unknown value as no classification. |
 | `reconnectable` | object | `{ "signaling": <bool>, "transport": <bool> }`: *(erratum, review 2)* each says whether its route's eligibility holds at read time: `POST /v1/sessions/{id}/signaling-token`, resp. `POST /v1/sessions/{id}/transport-token`. `signaling` = the session is `assigned`, `starting` or `running` and its host agent is connected. `transport` = the same, and the session's `transport` is `webtransport` and its host's endpoint is usable. So `transport` is `false` on every WebRTC session (the route answers `409 transport_unavailable`), and either is `false` on a `stopping` or terminal session (`409 session_not_reconnectable`) or while the host agent reconnects (`503 agent_not_connected`, retryable). A route can still refuse a call that `true` predicted: rate limits, and the transport route's per-request agent ack (5 s, `503`). Read-only advice; the routes stay the authority. |
-| `budgets` | object | The clocks the server runs, so a client times its copy against the server's. `{ "start_timeout_s": <int>, "swap_ready_timeout_s": <int>, "app_boot_timeout_s": <int\|null>, "reveal_cap_s": <int\|null> }`. `start_timeout_s`: the control plane's start watchdog, from `starting` to `running` (today 90); past it the session fails with `end_reason: start_timed_out`. `swap_ready_timeout_s`: how long an accepted swap may stay unresolved before the control plane ends the session (amendment 23, today 120). `app_boot_timeout_s` and `reveal_cap_s`: the agent's boot budget and reveal cap for the current generation, from the valid snapshot; `null` when unknown or off. |
+| `budgets` | object | The clocks the server runs, so a client times its copy against the server's. `{ "start_timeout_s": <int>, "swap_ready_timeout_s": <int>, "app_boot_timeout_s": <int\|null>, "reveal_cap_s": <int\|null> }`. `start_timeout_s`: the control plane's start watchdog (today 90); past it the session fails with `end_reason: start_timed_out`. *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a correction of the wording:)* it runs from the agent's ack of `session_start` to `running`, not from `starting`: the session is still `assigned` at that ack, and whatever it then spends in `assigned` (a fresh build after a declined adoption waits there for the old runtime to stop, and the agent finishes its own pull or build of the session's image there) is charged to the same clock. **`assigned` has no clock of its own and no served bound.** Before that ack it is bounded by the control plane's waits for the agent's `session_assign` and `session_start` acks (today 10 s each), and, for a launch whose image the host must first build or pull (a lazy template's first launch), by that preparation, which comes before the assign (today up to 15 minutes). `swap_ready_timeout_s`: how long an accepted swap may stay unresolved before the control plane ends the session (amendment 23, today 120). `app_boot_timeout_s` and `reveal_cap_s`: the agent's boot budget and reveal cap for the current generation, from the valid snapshot; `null` when unknown or off. |
 
 **`end_reason` values.** Who writes each is informative; the first writer wins whoever it is.
 
@@ -4844,6 +4889,24 @@ own rule: an unknown value reads as absent (unknown).
 | `client_disconnected` | the agent ended the session when its viewer's connection closed, without an idle period | agent |
 | `agent_restarted` | the agent restarted and could not keep the session | agent |
 | `other` | anything else, including a row that ended before this amendment, a parked session's end, a `session_stop` `reason: error`, and an older agent's end with nothing above to say | — |
+
+*(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation. A clarification of what the agent already does.)*
+**`idle_timeout` on a session no client attached to.** This is the session no client tried to
+attach to. The clock is the agent's, not the control plane's. It starts when the session is
+`running` (the host's first offer), or, for a session with an app, when that app first presents;
+while the app is still booting it does not run, and the agent's boot budget
+(`budgets.app_boot_timeout_s`; none when `null`) is the bound instead. An attach that was tried
+moves the start. A transport that failed (the host saw the client's video ICE fail, or its
+WebTransport client leave) starts the period at that failure, also while the app is still
+booting. A transport the host replaced (`signaling.md`, amendment 27) gets the whole period again
+from its own start. If no client's media
+transport has connected for the whole idle period from that instant (the host setting
+`idle_timeout_secs`, default 120; `0` turns the reap off), the agent ends the session: it reports
+`stopping` with `end_reason: idle_timeout`, then a failure whose text is `idle: transport never
+established`. Because the session is already `stopping`, it is stored `stopped`, with
+`end_reason: idle_timeout`, `error_message` `null`, and that text in `state_detail`. Whether this
+case should end `failed` instead is open (accreleus/quasar#1795); a client reads `end_reason`, not
+`state`, to recognise it.
 
 A `session_stop` sent by the control plane maps its `reason` to `end_reason` in the same write:
 `user_requested` → `user_stopped`, `admin` → `admin_stopped`, `entitlement_revoked`,
@@ -5453,7 +5516,13 @@ It reports the fallback as a trace event (§Session trace) of the new type **`tr
 
 `reason` is an open string, `^[a-z0-9_]{1,64}$`; the client's vocabulary is `connect_timeout`,
 `connect_failed`, `auth_failed`, `unsupported_version`, `takeover_rate_limited`,
-`decoder_unsupported`, `decode_error`, `stream_lost` and `internal`. On ingest the control plane
+`decoder_unsupported`, `decode_error`, `stream_lost` and `internal`. *(Amendment 117, DRAFT, not
+signed, a clarification:)* a client whose connect deadline passes reports `connect_timeout`
+whatever it was waiting on: no `hello_ack`, a `session_not_ready` retry budget that ran out
+(`transport-webtransport.md` §Hello), or a `hello` it was still holding. The WebRTC attach does
+not need an earlier `hello`: a client that never sent one attaches to a `webtransport` session's
+signaling like any other, PyroWave sessions included (the agent then encodes the standard codec
+for it, `codec-pyrowave.md` §Switching codec, `webrtc`). On ingest the control plane
 also writes `reason` to `sessions.transport_fallback_reason` while the session is non-terminal,
 latest wins; a malformed reason is dropped. This is observability, never session state: nothing
 is decided on it. The trace allow-list (`trace-format.md`, in the quasar repository) gains the
@@ -5483,6 +5552,13 @@ answers only after the agent's `ack{ok:true}`.
 - `409 session_not_reconnectable`: terminal or stopping, as for the signaling token.
 - `409 transport_unavailable` *(new code)*: the session's `transport` is `webrtc`, or its host's
   endpoint is no longer usable. The client uses WebRTC (`signaling-token`) instead.
+  *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a clarification:)* also when the agent refuses the token
+  because it holds no WebTransport session for the id. That lasts when the agent could not serve
+  WebTransport for the session at its `session_assign` (`agent-api.md`, amendment 54). It is
+  temporary while the agent has not processed `session_assign` yet, which can only be while the
+  session is `assigned` (its image is still being prepared, or the assign is in flight). The
+  response does not say which: a client that gets it while the session is `assigned` SHOULD ask
+  again once the session is `starting` or `running` before it gives up on WebTransport.
 - `503 agent_not_connected`: retryable, exactly as for the signaling token; also when the agent
   has not acked within 5 s.
 
