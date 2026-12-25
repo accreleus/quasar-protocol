@@ -32,3 +32,11 @@ shape signaling. See `../docs/completed/phase1-plan.md` (archived; Phase 1 is co
   `sessions`) that replaces Wolf's TOML, plus the migration tooling choice. Authoritative DDL lives
   in `../migrations/`. Defines the **session state machine** and **resource model** the other docs reference.
 - `signaling.md` (P1-D section) — the authenticated-signaling extension described above.
+
+## Writing an amendment
+- Sign-off and provenance notes (who signed, when, under whose delegation, "DRAFT, not signed") go in
+  the prose contracts (`*.md`) next to the amended text. They never go in an `openapi.yaml`
+  `description`, nor in any other text a generator copies into client code: client generators turn
+  descriptions into doc comments. A description may name its amendment by number ("Amendment 118,
+  optional: …") and nothing more about its history.
+- A draft marks the prose with "Amendment N, DRAFT, not signed"; signing replaces that marker.
