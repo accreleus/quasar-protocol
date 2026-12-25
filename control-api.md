@@ -4579,6 +4579,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `instance.settings.updated` · `home_layout.{set,cleared}` *(amendment 101)* · `user.{role_changed,disabled,enabled,quota_changed,deleted}` ·
 `invite.{minted,revoked}` · `device_sign_in.{approved,denied,issued}` *(amendment 102)* · `device_pairing.{approved,denied,contested,issued}` *(amendment 103)* · `image.{installed,uninstalled,pinned,unpinned,updated,synced}` ·
 `library_drive.{create,update,assign,delete,release}` *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* ·
+`library_drive.refused` *(Amendment 143, DRAFT, not signed)* ·
 `library_drive.{folder_prepare,folder_accept,folder_detach}` *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*.
 That list is **documentation, not an enum** — `action` is a free string in both `schema.md`
 and this contract, and a consumer must render an unrecognized value rather than reject it.
@@ -10983,7 +10984,7 @@ and nothing else. Every write and every delete below changes rows only.
 - *(Amendment 143, DRAFT, not signed)* `aliases` (optional on write, default `[]`; always in an
   answer, in byte order): other absolute paths on the host that lead to the root's directory, or to
   a part of what is in it. Pooled storage has them: one share under a pooled path and under a path
-  on each disk. At most 8. **An alias reserves a name and does nothing else**: it is never bound,
+  on each disk. There is no limit per drive; the 64 names per host cap them (below). **An alias reserves a name and does nothing else**: it is never bound,
   and nobody checks where it leads. **Aliases can be added later and never taken away.** Added,
   because a pool gains disks, and a drive that could not follow would have to be released and
   declared again, which forgets whose folder is whose. Never taken away, because a mount or a
@@ -11199,14 +11200,21 @@ The agent:
 
 A homes root that changes is compared at the next of these writes, not when it changes.
 
+**The two last rows of the control plane, and the agent's second row, apply only while a host has a
+drive** that is declared, or retired and not yet released: any host for the control plane's two, that
+host for the agent's. The `POST` that declares the first drive is held to them too. An
+installation with no drive sees none of them.
+
 **An app that already has a mount the two last rows of the control plane refuse** keeps working for
 as long as no root is reserved on any host. The first drive's `POST` is then refused, and `message`
 names the app or preset and both paths; the admin changes that mount and declares the drive again.
 
 A host has at most 64 reserved roots; a `POST` beyond that is refused `409 conflict` until one
 is released. *(Amendment 143, DRAFT, not signed)* Aliases count, so a `PATCH` that adds one can be
-refused the same way. Each host has its own 64, live and retired together; four drives with 8 aliases
-each take 36.
+refused the same way. Each host has its own 64, live and retired together, and no drive has a limit of
+its own. The admin sees the refusal on the write (`reason` `too_many_roots`): `message` says how many
+names the host has, how many this write adds and that the limit is 64, and that releasing a retired
+drive frees its root and aliases. Nothing is stored; every drive the host already has keeps working.
 
 **Deleting a drive retires it. It does not release its root.** A retired drive is not a drive
 any more: no drive route but `POST …/{id}/release` and `GET …/{id}/folders` answers for it, no
@@ -11252,7 +11260,7 @@ U+202F, U+205F and U+3000. A name that breaks the rule is refused; the server do
 
 | condition | status | code |
 |---|---|---|
-| malformed body, a body over the limit, unknown key, wrong type, a `name` outside its rule, a path that fails rules 1–6, *(Amendment 143, DRAFT, not signed)* more than 8 `aliases`, or an app that is not a root Steam provider app with an effective managed home | `400` | `validation_failed` (`message` names the rule) |
+| malformed body, a body over the limit, unknown key, wrong type, a `name` outside its rule, a path that fails rules 1–6, or an app that is not a root Steam provider app with an effective managed home | `400` | `validation_failed` (`message` names the rule) |
 | no such app or host | `404` | `not_found` |
 | the pair (`app_id`, `host_id`) already has a drive with this `name` or a *C* that fails rule 7; *C* collides with the home container path or a declared destination; *H* fails a reserved-roots rule (a declared source, a managed home's host path, another root, a source a runtime on that host may still be bound to, or the 64); *(Amendment 143, DRAFT, not signed)* a declared source breaks a rule of "Which names are compared"; the pair already has 4 enabled drives and the new drive is enabled | `409` | `conflict` (`reason` and `message` say which) |
 
@@ -11661,7 +11669,15 @@ command: the checks that touch the disk and the helper run in the time the sessi
 `library_drive_unavailable` it takes from the agent's report only `library_drive.id` and
 `library_drive.reason`, and only when the id is in the session's scheduled set and the reason is
 one of the enumerated words (`agent-api.md`). `error_message` is then `Library drive <id> is not
-available (<reason>).`; otherwise `A library drive is not available.` The report's `error`,
+available (<reason>).`; otherwise `A library drive is not available.` *(Amendment 143, DRAFT, not signed)*
+**When the name at fault belongs to another drive, the admin is told which.** A bad root or alias of
+one drive can fail the launch of a session that carries another on that host, because the agent
+compares every reserved name. So the control plane also reads `library_drive.path`, and uses it only
+when it equals, byte for byte, a reserved name of that session's host; otherwise it is ignored. The
+`<id>` in the text is then the drive the name was declared on, retired ones included, whether or not
+the session carries it. The path is never in that text, as a user reads it. The admin reads it in the
+activity log: one `library_drive.refused` row (§Audit) names the drive, the root or alias, and the
+reason. The report's `error`,
 `detail` and `app_log_tail` are discarded and stored nowhere a session read serves:
 `state_detail` and `app_log_tail` are `null` for these failures. For
 `library_drive_unsupported` the text says the host's agent does not support library drives.
@@ -11871,6 +11887,7 @@ written fails the write, and neither is stored.
 | `library_drive.assign` | `subjects`, the user ids and `"all"` (at most 40, then `subjects_truncated: true`), and `previous_subjects` the same way (then `previous_subjects_truncated: true`) |
 | `library_drive.delete` | the retirement: `name`, `app_id`, `host_id`, `host_path`, `container_path` |
 | `library_drive.release` | `name`, `host_id`, `host_path`, and `folders`, the number of folder records forgotten |
+| `library_drive.refused` | *(Amendment 143, DRAFT, not signed)* `name`, `host_id`, `path` (the root or alias at fault), `is_alias`, `reason` and `session_id`. Not a write: the actor is `null` (the system) and the target is the drive the name was declared on. Written after the session's `failed`, which never waits for it |
 | `library_drive.folder_prepare` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` |
 | `library_drive.folder_accept` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` |
 | `library_drive.folder_detach` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` (absent for a folder of no user), and `existing_library`, the state the folder had |

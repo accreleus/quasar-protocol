@@ -5613,14 +5613,14 @@ components:
         admin releases it. Admin-only - served on no non-admin read.
     LibraryDriveAliases:
       type: array
-      maxItems: 8
+      maxItems: 63
       uniqueItems: true
       items: { $ref: "#/components/schemas/LibraryDriveHostPath" }
       description: >-
         Amendment 143. Other absolute paths on the host that lead to the root or to part of what is
         in it, in byte order in an answer. Each is held to the path rules of host_path and reserved
         as it is; none is ever bound or checked on the host. Aliases can be added and never removed.
-        Admin-only.
+        No limit per drive - a host's roots and aliases together are at most 64. Admin-only.
     LibraryDriveContainerPath:
       type: string
       maxLength: 1024

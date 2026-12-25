@@ -392,7 +392,7 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > Steam library". **Compatibility:** an older agent never advertises the capability and is never
 > sent the command; an older control plane never sends it.
 
-> **Amendment 143, DRAFT, not signed — library drives: names and engine options (accreleus/quasar#1831), relaxes amendment 116.** No message changes shape.
+> **Amendment 143, DRAFT, not signed — library drives: names and engine options (accreleus/quasar#1831), relaxes amendment 116.** One optional key is added, `library_drive.path`.
 > **(1)** A drive's bind is held by what the engine is told and by what it reports of the created
 > container, no longer by proof from each running container; `nosuid` and `nodev` become a SHOULD
 > (§`session_assign`, `library_drives`, "What must be true of the bind"). **(2)** "The realized
@@ -400,7 +400,7 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > sources, and `control-api.md` §Library drives, "Which names are compared", lists every such
 > comparison of either side. **(3)** `reserved_roots` also carries the aliases of a drive's root, as
 > further entries. **(4)** One new refusal: a source under another read-write source of the same
-> command. **(5)** The agent's check on mounts inside a home is repeated right before every launch.
+> command. **(5)** A `failed` report's `library_drive` may carry `path`, the reserved name at fault.
 > **Compatibility:** amendment 116 has been in no release, so no behaviour migrates.
 
 ## Transport: one persistent, node-initiated WebSocket
@@ -1323,11 +1323,11 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   `sessions.failure_code` in the transaction that writes the `failed`. *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 >   `"library_drive_unavailable"`: the agent could not mount a library drive it was sent. That
 >   report also carries **`library_drive`: `{ "id", "reason" }`**, the drive and one enumerated
->   word (§`session_assign`, `library_drives`, "The failure"). An agent sends this value only on
+>   word, *(Amendment 143, DRAFT, not signed)* and for two of those words `path` (§`session_assign`, `library_drives`, "The failure"). An agent sends this value only on
 >   the `failed` report of a session it was sent `library_drives` for. The control plane accepts
 >   it only for such a session and only when it commits `failed` for that report; otherwise it
 >   discards the value and the payload. When it accepts, it builds the user's text from those
->   two and discards the report's `error`, `detail` and `app_log_tail`
+>   two (and `path`, *(Amendment 143, DRAFT, not signed)*) and discards the report's `error`, `detail` and `app_log_tail`
 >   (`control-api.md` §Library drives, "At launch"). **Never load-bearing for lifecycle**: state transitions key on `state` alone,
 >   never on `reason_code`. *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: one exception, "Amendment 123" below.)*
 >   *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
@@ -2575,7 +2575,8 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >      and a trailing `/` removed); the agent resolves nothing for this comparison.
 >      *(Amendment 143, DRAFT, not signed)* The same holds for every entry of
 >      `reserved_roots`, because an alias of the root arrives there and is not marked as one; one
->      that fails is reported with the first drive's `id`.
+>      that fails is reported with the first drive's `id` and with `path`, that entry as sent
+>      ("The failure", below).
 >   3. *The session's complete mount set.* `container_path` is not equal to, under or containing
 >      the destination of anything the app container will have mounted: every `app.mounts`
 >      entry (the managed home and a shared Steam library among them); the compatibility-tools
@@ -2692,7 +2693,11 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   run or timed out), `bind_failed`, `bind_unverified`, and `changed` (an adoption whose drives
 >   differ, below). `error` is the fixed string `library drive unavailable`, and no `detail` or
 >   `app_log_tail` is sent: the path and the cause go to the agent's log only. The control
->   plane writes what the user reads.
+>   plane writes what the user reads. *(Amendment 143, DRAFT, not signed)* One exception: when the
+>   `reason` is `overlaps_host_root` or `root_in_use`, `library_drive` also carries `path`, the
+>   reserved name that failed, byte for byte as it was sent (the first, when several fail). The
+>   agent cannot tell which drive a name belongs to; the control plane can, and tells the admin
+>   (`control-api.md` §Library drives, "At launch"). It names no other path.
 > - **Adoption.** A session that adopts a runtime (`adopt_session_id`, a claim or a park)
 >   compares the `library_drives` it was sent with the set the runtime was built with, by `id`,
 >   `folder` and both paths; `created` is not compared. Equal, both absent included: it keeps
@@ -2727,7 +2732,6 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   one exception is a shared Steam data directory (`control-api.md` §A shared Steam library): an
 >   entry whose source is under the agent's homes root and whose destination lies inside the
 >   managed home's.
-> - *(Amendment 143, DRAFT, not signed)* The agent's check on mounts inside a home is repeated right before every launch.
 > - **A drive root is declared by its real path.** The agent resolves nothing for this
 >   comparison of names, and a reserved root that does not exist on the host is compared as
 >   written. A symlink in a reserved root's own path is the operator's responsibility.
