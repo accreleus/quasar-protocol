@@ -8720,7 +8720,8 @@ route. Owner-or-admin (same ownership rule as the trace-events POST; unknown id 
   "view": "5f0c…",                      // uuid, one per recording (a WebRTC fallback starts another)
   "v": 1,                               // record format; 1 is the only value
   "transport": "webtransport",          // "webtransport" | "webrtc"
-  "base_unix_ms": 1735689600000.0,      // client clock; the records' arrival times count from it
+  "base_unix_ms": 1735689600000.0,      // client clock, the one POST .../trace/clock measures
+                                        // client_offset_ms against; arrival times count from it
   "base_capture_us": 1735689590000000,  // agent's wall clock, Unix µs; webtransport only
   "chunk": 0, "chunks": 8,              // this chunk's index, and how many the recording has
   "overwritten": 0,                     // records the client's bounded buffer dropped, oldest first
@@ -8728,6 +8729,10 @@ route. Owner-or-admin (same ownership rule as the trace-events POST; unknown id 
   "data": "<base64>" }                  // whole records, little-endian, back to back
 // 202 — accepted (no body)
 ```
+
+`client`, `transport`, `chunks` and `overwritten` are the same in every chunk of a view; the read
+reports the first stored chunk's. `chunks` is fixed when the view's first chunk is sent.
+`base_unix_ms` and `base_capture_us` are per chunk: a chunk's records count from its own.
 
 **When.** Any time from the session's creation until **10 minutes after it ended**; later is
 `409 conflict`. A client may upload during the stream or after it; the server treats both alike.
@@ -8737,26 +8742,30 @@ all set was **not measured**; it is never sent as 0.
 
 | offset | type | field | meaning |
 |---|---|---|---|
-| 0 | u32 | `seq` | Frame number, rising by one per frame sent. WebTransport: the wire `frame_seq` unwrapped (its low 16 bits are the wire value; a reconnect may jump). WebRTC: the browser's `presentedFrames`. |
-| 4 | u32 | `key` | WebTransport: the frame's `capture_us`, as 0.1 ms after `base_capture_us`. WebRTC: the frame's RTP timestamp. |
+| 0 | u32 | `seq` | WebTransport: frame number, rising by one per frame sent: the wire `frame_seq` unwrapped (its low 16 bits are the wire value); after a reconnect it may jump or repeat. WebRTC: the browser's `presentedFrames`, which counts presented frames and may restart; a gap is a presented frame the page was not told of, not a lost one. |
+| 4 | u32 | `key` | WebTransport: the frame's `capture_us`, as 0.1 ms after `base_capture_us`; a frame captured before that is not measured. WebRTC: the frame's RTP timestamp; `0xFFFFFFFF` reads as not measured. |
 | 8 | u32 | `arrival` | First fragment's arrival, 0.1 ms after `base_unix_ms`. WebRTC: when the browser had the whole frame, the only arrival it reports. Always measured: a record without it is ignored on read. |
-| 12 | u16 | `last_arrival` | Last fragment's arrival, after `arrival`. WebRTC: not measured. |
+| 12 | u16 | `last_arrival` | Arrival of the last fragment, or of the repair that rebuilt it, after `arrival`. WebRTC: not measured. |
 | 14 | u16 | `decode_in` | When the frame was handed on for decoding, after `arrival`. WebRTC: not measured. |
 | 16 | u16 | `decode` | How long the decode took. PyroWave: not measured, the decode runs on the GPU. |
 | 18 | u16 | `present` | The display frame that showed it, after `arrival`. Not measured: the frame was never shown. |
-| 20 | u32 | `size` | Payload bytes received. WebRTC: not measured. |
-| 24 | u8 | `lost` | Fragments found missing, each counted once whether or not a resend then arrived. WebRTC: not measured. |
+| 20 | u32 | `size` | Payload bytes held, rebuilt fragments included. WebRTC: not measured. |
+| 24 | u8 | `lost` | Fragments found missing, each counted once whether or not a resend then arrived. On an incomplete frame it may be fewer than the fragments missing. WebRTC: not measured. |
 | 25 | u8 | `repaired` | Fragments rebuilt from FEC, never also in `lost`. WebRTC: not measured. |
-| 26 | u16 | `flags` | bit 0 keyframe; bit 1 incomplete (closed with fragments missing); bit 2 overdrawn (drawn, then covered by a later frame before the display showed it); bit 3 page hidden at arrival. Other bits are 0 and ignored. |
+| 26 | u16 | `flags` | bit 0 keyframe; bit 1 incomplete (closed with fragments missing); bit 2 overdrawn (drawn, then covered by a later frame before the display showed it); bit 3 page hidden when the record was made. Other bits are 0 and ignored. |
 
 - **Saturation.** The largest measured value is one below "not measured": a `u16` time of `0xFFFE`
-  reads as **6553.4 ms or more**, and a `u8` count of `0xFE` as **254 or more**.
-- A frame none of whose fragments arrived has no record: it is a gap in `seq`.
-- A WebRTC client whose browser does not report when a frame arrived records nothing.
+  reads as **6553.4 ms or more**, and a `u8` count of `0xFE` as **254 or more**. A `u32` of `0xFFFFFFFE` is that or more
+  (`arrival`: 119.3 h).
+- WebTransport: a frame none of whose fragments arrived has no record (a gap in `seq`), nor has one
+  still incomplete when the connection or the stream ended, or when a stream reconfiguration dropped
+  it. WebRTC: only presented frames have a record, and a client whose browser does not report when a
+  frame arrived records nothing.
 - A frame that was decoded or completed but never shown has no `present`.
 
 **Limits.** All are checked by the server; the client is untrusted.
-- The body is at most **384 KiB**, refused before it is decoded, and `data` decodes to at most
+- The body is at most **384 KiB**, refused before it is decoded: a larger one is
+  `400 validation_failed`. `data` decodes to at most
   **256 KiB** (9362 records), a non-zero whole number of `record_bytes`.
 - `v` is `1`, `record_bytes` is `28`, `view` is a uuid, `0 <= chunk < chunks <= 16`, and
   `overwritten` is not negative, and `base_capture_us`, when sent, is `0` to `2^53`. Anything else
@@ -8767,7 +8776,8 @@ all set was **not measured**; it is never sent as 0.
   retry is safe; the first one stands.
 - A `base_unix_ms` more than 24 hours from the server's clock drops the chunk and counts it in the
   bundle's `ingest` object, `202`, as for every client timestamp.
-- Rate-limited per session (`429 rate_limited`), apart from the other telemetry routes.
+- Rate-limited per session, apart from the other telemetry routes: 16 posts at once, then one per
+  2 s (`429 rate_limited`). On `429` a client waits 2 s and sends the same chunk again.
 
 **Kept apart from the trace.** The chunks are stored as `session_trace_events` rows of the reserved
 type `client.frames` (`schema.md`) and age out with the session's other events. That type is
@@ -8828,7 +8838,7 @@ answers `200` with empty arrays.
   `received` never arrived. `frames[].view` is an index into `views`.
 - `ts_unix_ms` is the arrival on the client's clock. `host_ts_unix_ms` is the same instant on the
   host's clock, by the session's `clock`; null while that is unmeasured. `capture_ts_unix_ms` is
-  the frame's `capture_us` in ms, already on the host's clock and so exact whatever `clock` says; it
+  the frame's `capture_us` in ms, already on the host's clock and so exact to 0.1 ms whatever `clock` says; it
   is the join to the host's timeline, and null on WebRTC, which has `rtp_timestamp` instead.
 - The four `_ms` durations keep the record's own reference points (`decode_ms` is a length, the
   others count from `ts_unix_ms`).

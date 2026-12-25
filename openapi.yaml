@@ -2389,7 +2389,7 @@ paths:
     post:
       tags: [sessions]
       summary: Client uploads one chunk of its session's per-frame records (owner or admin).
-      description: "Amendment 126. Accepted until 10 minutes after the session ended. A chunk the session already holds is accepted and not stored again."
+      description: "Amendment 126. Accepted until 10 minutes after the session ended. A chunk the session already holds is accepted and not stored again. 16 posts at once, then one per 2 s; on 429 wait 2 s and send the same chunk again. A body over 384 KiB is 400."
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/TraceFramesRequest" } } }
@@ -10897,11 +10897,11 @@ components:
       required: [view, v, transport, base_unix_ms, chunk, chunks, overwritten, record_bytes, data]
       properties:
         client: { type: string, enum: [browser, native], description: "Optional reporter discriminator. Absent ⇒ browser." }
-        view: { type: string, format: uuid, description: "One per recording." }
+        view: { type: string, format: uuid, description: "One per recording. client, transport, chunks and overwritten are the same in every chunk of a view." }
         v: { type: integer, enum: [1] }
         transport: { type: string, enum: [webtransport, webrtc] }
-        base_unix_ms: { type: number, description: "Client clock. The records' arrival times count from it." }
-        base_capture_us: { type: integer, format: int64, minimum: 0, maximum: 9007199254740992, description: "Agent's wall clock, Unix microseconds. WebTransport only." }
+        base_unix_ms: { type: number, description: "The client clock that client_offset_ms is measured against. This chunk's arrival times count from it." }
+        base_capture_us: { type: integer, format: int64, minimum: 0, maximum: 9007199254740992, description: "Agent's wall clock, Unix microseconds. This chunk's capture times count from it. WebTransport only." }
         chunk: { type: integer, minimum: 0, maximum: 15 }
         chunks: { type: integer, minimum: 1, maximum: 16 }
         overwritten: { type: integer, minimum: 0, description: "Records the client's bounded buffer dropped, oldest first." }
@@ -11000,16 +11000,16 @@ components:
       required: [view, seq, ts_unix_ms, host_ts_unix_ms, capture_ts_unix_ms, rtp_timestamp, last_arrival_ms, decode_in_ms, decode_ms, present_ms, size_bytes, lost, repaired, keyframe, incomplete, overdrawn, hidden]
       properties:
         view: { type: integer, description: "Index into views." }
-        seq: { type: [integer, "null"], format: int64 }
+        seq: { type: [integer, "null"], format: int64, description: "WebTransport: the unwrapped frame number, one per frame sent. WebRTC: the browser's presentedFrames; a gap is not a lost frame." }
         ts_unix_ms: { type: number, description: "First arrival, client clock." }
         host_ts_unix_ms: { type: [number, "null"], description: "The same instant on the host's clock; null while the clock offset is unmeasured." }
-        capture_ts_unix_ms: { type: [number, "null"], description: "The frame's capture_us, host clock. WebTransport only." }
+        capture_ts_unix_ms: { type: [number, "null"], description: "The frame's capture_us to 0.1 ms, host clock. WebTransport only." }
         rtp_timestamp: { type: [integer, "null"], format: int64, description: "WebRTC only." }
-        last_arrival_ms: { type: [number, "null"], description: "After ts_unix_ms. 6553.4 means that or more, here and in the other durations." }
+        last_arrival_ms: { type: [number, "null"], description: "The last fragment or the repair that rebuilt it, after ts_unix_ms. 6553.4 means that or more, here and in the other durations." }
         decode_in_ms: { type: [number, "null"], description: "After ts_unix_ms." }
         decode_ms: { type: [number, "null"], description: "Length of the decode." }
         present_ms: { type: [number, "null"], description: "After ts_unix_ms; null when the frame was never shown." }
-        size_bytes: { type: [integer, "null"], format: int64 }
+        size_bytes: { type: [integer, "null"], format: int64, description: "Payload held, rebuilt fragments included." }
         lost: { type: [integer, "null"], description: "Fragments; 254 means that or more." }
         repaired: { type: [integer, "null"], description: "Fragments; 254 means that or more." }
         keyframe: { type: boolean }
