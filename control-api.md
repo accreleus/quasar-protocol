@@ -12648,7 +12648,7 @@ publishes no signature, `signature_invalid` when a signature does not verify or 
 fetched. A client meeting an unrecognized value still renders it verbatim.
 *(Amendment 14, #353, appends `recipe_unsupported`, `owner_conflict`, `backup_failed`,
 `backup_unconfirmed` and `interrupted` after them, produced only by an owned machine —
-§"RH06 — Quasar-owned installation", "Failure reasons".)* *(Amendment 136, DRAFT, not signed, accreleus/quasar#1870:
+§"RH06 — Quasar-owned installation", "Failure reasons".)* *(Amendment 136, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1870:
 appends `rolled_back` after those, a control-plane update an operator's `restore` undid.)*
 
 **`EligibilityReason` gains two values, appended to amendment 1's fixed precedence.** They are
@@ -14855,7 +14855,7 @@ moves. Full meanings are `agent-api.md` §`release_state`; in one line each:
 | `backup_failed` | control plane | a migrating release on a Quasar-owned database, and the pre-update dump could not be taken; refused before the old control plane stopped — nothing changed |
 | `backup_unconfirmed` | control plane | a migrating release on an operator-supplied database, applied without `external_backup_confirmed: true`; refused at admission — nothing changed |
 | `interrupted` | both | the actor, the engine or the machine restarted before the old container was taken out of service; settled as nothing changed, never retried on its own |
-| `rolled_back` | control plane | *(Amendment 136, DRAFT, not signed, accreleus/quasar#1870: appended, a sixth)* the update succeeded and the operator's `restore` then undid it ("A restore undoes the update it goes back below", below) |
+| `rolled_back` | control plane | *(Amendment 136, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1870: appended, a sixth)* the update succeeded and the operator's `restore` then undid it ("A restore undoes the update it goes back below", below) |
 
 Only an owned machine produces them. `interrupted` is a `failed` attempt with this reason; the
 state vocabulary is unchanged. *(Clarification, #362.)* In a request naming several components, `interrupted` describes the component being replaced when the restart came: that component was not changed and later ones were never touched, while components earlier in the list that were already replaced and verified stay on their new digests (ADR 0004 amendment, "one service per failure"), and `output` names them. For the recovery actor's own component, its old container counts as taken out of service once the running actor has released the machine's lease to its successor. **`signature_missing` and `signature_invalid`** are confirmed as
@@ -14922,7 +14922,7 @@ control plane — the version the dump was taken from. Quasar never runs an olde
 a newer schema (ADR 0002). The command's syntax belongs to the recovery actor and is not frozen here;
 a client shows `output` as it arrives.
 
-*(Amendment 136, DRAFT, not signed, accreleus/quasar#1870. Additive: one reason value.)* **A restore undoes the update it
+*(Amendment 136, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1870. Additive: one reason value.)* **A restore undoes the update it
 goes back below.** The pre-update dump is taken while its own attempt is open, so a restored database
 holds that attempt open again, and the restored control plane reads its outcome from the recovery
 actor. When that update had succeeded:
