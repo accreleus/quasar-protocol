@@ -2369,10 +2369,11 @@ check. At most 1000 rows, enforced by the API.
 | column | type | notes |
 |---|---|---|
 | `id` | `UUID` PRIMARY KEY DEFAULT `gen_random_uuid()` | |
-| `name` | `TEXT` NOT NULL | `CHECK (char_length(name) BETWEEN 1 AND 64)`. The admin's label; the only column besides `enabled` and `retired_at` a route changes. |
+| `name` | `TEXT` NOT NULL | `CHECK (char_length(name) BETWEEN 1 AND 64)`. The admin's label; the only column besides `enabled`, `retired_at` *(Amendment 143, DRAFT, not signed)* and `aliases` a route changes. |
 | `app_id` | `UUID` NULL → `apps(id)` **ON DELETE SET NULL** | the library provider app the drive serves; fixed at creation. A root app with `library_provider = 'steam'` and an effective managed home (amendment 82) at write time, enforced by the API. NULL only on a retired row: the app's delete retires its drives in the same transaction, so the root stays reserved after the app is gone. |
 | `host_id` | `UUID` NOT NULL → `hosts(id)` **ON DELETE CASCADE** | the host that holds the directory; fixed at creation. `CASCADE`: a deleted host is no longer known to the control plane, and neither are its roots. |
 | `host_path` | `TEXT` NOT NULL | `CHECK (octet_length(host_path) <= 1024 AND host_path ~ '^/' AND host_path <> '/')`. The drive's root on the host; fixed at creation. It is never bound into a session: only a user's folder in it is. The full path rules are the API's and the agent's (`control-api.md` §Library drives, "Path rules"); the CHECK is the floor. **Admin-only**: no non-admin read serves it. |
+| `aliases` | `TEXT[]` NOT NULL DEFAULT `'{}'` | *(Amendment 143, DRAFT, not signed)* `CHECK (cardinality(aliases) <= 8)`. Migration 0135. Other absolute paths on the host that lead to the root or to part of it, as the admin declared them, in byte order. Reserved as `host_path` is and never bound (`control-api.md` §Library drives, "The drive"). Entries are only ever added. The path rules are the API's. **Admin-only**, as `host_path`. |
 | `container_path` | `TEXT` NOT NULL | `CHECK (octet_length(container_path) <= 1024 AND container_path ~ '^(/[A-Za-z0-9._-]+)+$')`. Where a session sees its folder; fixed at creation. **This grammar is injection containment**: the value is written into `QUASAR_LIBRARY_DRIVES` and into `libraryfolders.vdf`, so it is checked here, at the API, at the agent and in the Steam image's wrapper. |
 | `enabled` | `BOOLEAN` NOT NULL DEFAULT `true` | a disabled drive is carried by no session scheduled from then on; a live session keeps what it was scheduled with. |
 | `retired_at` | `TIMESTAMPTZ` NULL | set by `DELETE /v1/admin/library-drives/{id}` and by the delete of the drive's app; never cleared. A retired row is no drive: it is listed only as a retired root, scheduled into no session, and has no assignments. **Its root is still reserved.** A row is deleted in three ways and no other: `POST …/{id}/release`, the delete of its host (cascade), and the migration's down. |
@@ -2398,6 +2399,9 @@ source a runtime on that host may still be bound to (`sessions.mount_sources`, r
 session whose cleanup is not proven); no collision
 with the home container path or a declared destination; at most 64 rows per host; and at most 4
 enabled, unretired drives per (`app_id`, `host_id`). That limit counts enabled rows only.
+*(Amendment 143, DRAFT, not signed)* An alias is held to all of it as a root is, and the 64 count
+roots and aliases together. While any root is reserved, the declared mount sources are also held to
+two rules among themselves (`control-api.md` §Library drives, "Which names are compared").
 
 ## `library_drive_assignments` *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 > *New table, same migration. Who a drive is assigned to, in the entitlement's subject shape
@@ -2922,6 +2926,7 @@ control-plane/migrations/
   0132_library_drives.up.sql -- (library drives, accreleus/quasar#1831. Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation. ADDITIVE -- three new tables, two nullable columns; no data change, no backfill. Number: 0132, above every migration of 0.6.9 and 0.6.10.) CREATE TABLE library_drives (id, name, app_id, host_id, host_path, container_path, enabled, retired_at, created_at, updated_at, the retired CHECK, one unique index and two partial unique indexes); CREATE TABLE library_drive_assignments (drive_id, subject_type, subject_id, created_at, the shape CHECK, two partial unique indexes, one index); CREATE TABLE library_drive_folders (folder, drive_id, user_id, bound_at, detached_at, created_at, one partial unique index, one index); ALTER TABLE sessions ADD COLUMN library_drives JSONB NULL, ADD COLUMN mount_sources TEXT[] NULL. The down REFUSES while a runtime may still hold a drive (below).
   0133_compat_tools_sent.up.sql -- (what an assign sent, Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911. ADDITIVE -- two nullable columns; no data change, no backfill. Number: 0133 or the next free one at landing. Every migration with a lower number must be in the same build or an earlier one: a database already at this number skips lower ones.) ALTER TABLE sessions ADD COLUMN compat_tool_names_sent TEXT[] NULL, ADD COLUMN compat_mapping_revision_sent BIGINT NULL. DOWN: drops both columns; it never refuses. The loss is what was sent: a take-over built fresh keeps the parked session's names again. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
   0134_existing_libraries.up.sql -- (existing Steam libraries, accreleus/quasar#1887. Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation. ADDITIVE -- one nullable column; no data change, no backfill. Number: 0134 or the next free one at landing, above 0132. Every migration with a lower number must be in the same build or an earlier one: a database already at this number skips lower ones.) ALTER TABLE library_drive_folders ADD COLUMN existing_library TEXT NULL CHECK (existing_library IN ('awaiting','accepted')). The down changes rows before it drops the column (below); it never refuses. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
+  0135_library_drive_aliases.up.sql -- (aliases of a library drive's root, accreleus/quasar#1831. Amendment 143, DRAFT, not signed. ADDITIVE -- one defaulted column; no data change, no backfill. Number: 0135 or the next free one at landing, above 0132. Every migration with a lower number must be in the same build or an earlier one: a database already at this number skips lower ones.) ALTER TABLE library_drives ADD COLUMN aliases TEXT[] NOT NULL DEFAULT '{}' CHECK (cardinality(aliases) <= 8). DOWN: drops the column; it never refuses. The loss is the aliases: an app mount may name one again. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
 ```
 The golang-migrate CLI can target this path directly:
 `migrate -path control-plane/migrations -database "$DATABASE_URL" up`
@@ -3121,6 +3126,13 @@ minted by a launch and reads NULL.
 
 It never refuses and touches no file. It loses which folders were existing libraries: after a
 later up they read NULL, so an admin can no longer detach them.
+
+### 0135 — aliases of a library drive's root *(Amendment 143, DRAFT, not signed)*
+
+Number: 0135 or the next free one at landing, above 0132. Adds `library_drives.aliases`. It is a
+migration of its own, not an edit of 0132: a database that already ran 0132 from a development build
+would never get the column. No data change: every existing drive has no alias. The down drops the
+column and never refuses. After it, the names that were aliases are reserved no longer.
 
 ## Steam preparation persistence (2026-09-06, Quasar #145)
 
