@@ -7355,7 +7355,7 @@ the Steam parent app itself (or a parked start) names no game and has no tool co
 stops being usable on the chosen host after placement and before the assign (§Usable, "Where it is
 evaluated"), the launch was already accepted, so it is not a `503`: the session ends `failed` with
 an `error_message` that starts `compat_tool_missing: `, and the agent is sent no `session_assign`.
-*(Amendment 134, DRAFT, not signed, accreleus/quasar#1886)* It ends the same way when the control
+*(Amendment 134, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1886)* It ends the same way when the control
 plane cannot read the mapping at that point ("What the session receives", below).
 
 *(Amendment 71, accreleus/quasar#1178.)* **A swap** into a derived Steam game whose per-game
@@ -7397,7 +7397,7 @@ host whose connection advertised `compat_tools_v1`, the control plane sends
 All of it is computed under the share locks of §Usable, *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation,
 accreleus/quasar-protocol#29 item 24)* just before the assign is sent (§Usable, "Where it is
 evaluated"), not in the scheduling transaction.
-*(Amendment 134, DRAFT, not signed, accreleus/quasar#1886: a behaviour change; every such launch used to start without its tools.)*
+*(Amendment 134, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1886: a behaviour change; every such launch used to start without its tools.)*
 For a launch that adopts nothing, if that read fails or takes more than 2 s, the control plane sends
 no `compat_tools` and records nothing, and what follows depends on the game's per-game mapping as placement read it:
 - The mapping named a **GE** tool: the session ends `failed`, as when the tool stops being usable
