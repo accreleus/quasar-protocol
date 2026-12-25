@@ -2311,7 +2311,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   2. *Sources.* `host_path` is not equal to, under or containing its homes root, its template
 >      root, its compatibility-tools directory, or the source of any `app.mounts` entry of this
 >      assignment. Each path is compared as written, after lexical cleaning only (repeated `/`,
->      `.` components and a trailing `/` removed); the agent resolves nothing (`reserved_roots`,
+>      `.` components and a trailing `/` removed); the agent resolves nothing for this comparison (`reserved_roots`,
 >      below, states the limit).
 >   3. *The session's complete mount set.* `container_path` is not equal to, under or containing
 >      the destination of anything the app container will have mounted: every `app.mounts`
@@ -2416,7 +2416,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   carries `reserved_roots` when the source of any `app.mounts` entry of that command is equal
 >   to, under or containing one of them. Both paths are compared as written, after lexical
 >   cleaning only (repeated `/`, `.` components and a trailing `/` removed).
-> - **A drive root is declared by its real path.** The agent resolves nothing: host symlinks, in
+> - **A drive root is declared by its real path.** The agent resolves nothing for this comparison: host symlinks, in
 >   a root's ancestors or in an ordinary mount's source, are the operator's responsibility and
 >   are not caught. A reserved root that does not exist on the host is compared as written. One
 >   limit is stated, not closed: a declared mount nested under a `:rw` mount a user can write to

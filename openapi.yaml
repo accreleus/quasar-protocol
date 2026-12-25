@@ -3686,8 +3686,8 @@ paths:
         Amendment 116, DRAFT, not signed. Retires the drive - it stops being a drive, its
         assignments are removed and no session is scheduled with it, but its row stays as a
         retired root and its directory stays reserved. Its folder records are kept. Always
-        accepted - no session is stopped and no file on the host is touched. Only the release
-        route forgets the root. Audited as library_drive.delete.
+        accepted - no session is stopped and no file on the host is touched. The root stays
+        reserved until it is forgotten. Audited as library_drive.delete.
       x-required-role: admin
       security: [ { bearerAuth: [] } ]
       responses:

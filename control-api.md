@@ -3480,8 +3480,8 @@ Admin-only. Removes an app from the catalog entirely.
   migration `0014`). *(Phase 2: its **entitlements** cascade away too — `entitlements.app_id` is
   `ON DELETE CASCADE`. An entitlement to an app that no longer exists has no meaning, and leaving
   one behind would silently re-grant access if the id were ever reused.)* *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* Its
-  library drives are retired in the same transaction: their roots stay reserved until an admin
-  releases them, and no file on any host is touched (§Library drives, "Reserved roots").
+  library drives are retired in the same transaction: their roots stay reserved until they are
+  forgotten, and no file on any host is touched (§Library drives, "Reserved roots").
 - *(Amendment 22)* **Refuse deleting a provider's only app while discovery is on.** `409
   provider_enabled` when the app has a `library_provider`, no other app has that provider, and
   library discovery is enabled: the next reconcile would create a new provider app open to
@@ -9924,8 +9924,11 @@ under":
    a reserved root fails its install, as a manifest with a denied mount does. So two concurrent
    writes cannot each pass against the other's absence.
 2. **Sessions already scheduled.** The scheduling transaction, and the transaction that admits a
-   swap, record on the session the cleaned source of every mount the command will carry,
-   declared or added at dispatch (`schema.md` `sessions.mount_sources`). A `POST` of a drive
+   swap, record on the session the cleaned source of every mount the command will carry
+   (`schema.md` `sessions.mount_sources`); a source resolved only in a later dispatch
+   transaction, as the managed home's is, is recorded before the command is enqueued. A claim
+   and a park also record every source the row they adopt recorded, beside their own: an
+   adopted runtime keeps the mounts it was built with. A `POST` of a drive
    locks its host's row, as scheduling does, and is refused `409 conflict` while any
    non-terminal session on that host records a source that overlaps *H*. A non-terminal session
    on that host with no record (`mount_sources` `NULL`: a row from before the migration) counts
