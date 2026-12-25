@@ -13844,6 +13844,29 @@ after durable nonacceptance proof. Existing media probes run at startup and
 on relevant device, driver, settings or failure triggers; an unchanged
 passing result does not churn waiting approval.
 
+*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1801)*
+
+**An applied Automatic group follows the facts.** When the current evidence resolves an
+`applied` restart group with an `automatic` choice to content whose digest differs from
+`applied_digest`, the group is served as `pending` with that candidate in `approval_preview`,
+at the same revision, and `desired_digest` is the candidate's. `applied_revision` and
+`applied_digest` keep naming what was applied, and the host keeps running it until an
+administrator approves the candidate under the rules above.
+
+- The digest decides, and it covers every value of the group, so a changed deployment value
+  beside an Automatic one counts. A changed prerequisite alone (a new driver identity, a new
+  probe result) does not, nor does a fact reported for the first time that leaves the resolved
+  values as they were. Automatic that does not resolve (no passing probe, more than one
+  eligible GPU, a host that is offline) is not a different resolution: the group stays `applied`.
+- This is derived from current evidence on each read. A report creates no approval, attempt or
+  revision, and a fact that goes back leaves nothing behind.
+- While an approval or attempt is open on the host, no second candidate is available.
+- If an approval for such a candidate ends without starting and the facts go back, so that the
+  resolved digest again equals `applied_digest` and the current connection's **verified** active
+  snapshot, the group is served as `applied` without an approval, as for a deployment baseline
+  above. A seed cannot take this path, and a `failed` group stays `failed`.
+- A group without an `automatic` choice is unaffected.
+
 *(Amendment 114, accreleus/quasar#1808, optional, additive, signed off 2026-12-16 (delegated sign-off, reported to the owner))*
 
 **Review warnings.** `approval_preview` may carry **`warnings[]`**: advice the admin
