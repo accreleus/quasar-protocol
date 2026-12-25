@@ -6862,8 +6862,8 @@ know whether the agent adopted the parked Steam or built the session fresh. Such
 hold** the tool when its `compat_tool_names_sent` has the name, or when the session it adopts still
 has `adopt_session_id` set and has the name in its own `compat_tool_names_sent`. When its
 `compat_tool_names` does not have the name, the stop step does not stop it, as it may not have the
-tool mounted. The mark stays set until the session ends or is known to be a fresh build with the tool,
-which the next pass stops. Until then that session may keep it mounted and its host's removal may wait
+tool mounted. The mark stays set until the session ends, is known to be a fresh build without the tool,
+or is known to be one with it, which the next pass stops. Until then that session may keep it mounted and its host's removal may wait
 (`in_use`). An adoption that took place is never reported, so there the mark waits for the session's
 end. A session that holds or may hold the tool when it is force-removed does not park when its game
 exits: the supersede step above cleared its `park_on_end`.
@@ -7539,7 +7539,8 @@ read the mapping just before the write and commits just after it is not caught.
 The claim of a parked session (§Warm Steam, "Claim") gains a **sixth check**: when the launch
 names a game whose **per-game mapping** names a GE tool, that tool's Steam name is in the parked
 session's `compat_tool_names` (it was mounted when that Steam started) *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*
-and, while the parked session's `adopt_session_id` is set, in its `compat_tool_names_sent` too. A parked
+and, while the parked session's `adopt_session_id` is set, in its `compat_tool_names_sent` too (a park
+still warming with a list it needs not recorded yet passes: §Warm Steam, "Claim"). A parked
 Steam started before its host finished installing the tool fails the check and is superseded like
 any other failed check. A claim copies the parked session's `compat_tool_names` onto the adopting
 session, and takes its `compat_tools` share locks before locking any session row (§Usable, "Lock
@@ -7802,7 +7803,8 @@ check-4 difference, on a host without `adopt_restream_v1`), `no_room` (check 5) 
 (check 6). *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 27)* Check 6 is
 evaluated before check 5, so a claim that fails both logs `compat_tool`. A parked session that is
 still warming and has no `compat_tool_names` recorded yet (`NULL`) passes check 6, so it is left to
-finish as above. Check 1 is
+finish as above *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*; so does one still warming whose
+`adopt_session_id` is set and that has no `compat_tool_names_sent` recorded yet. Check 1 is
 never logged: a launch claims only a parked session of its own family, so check 1 cannot fail for
 it. A claim lost to a racing launch (above) is not a supersede and is not logged here. `cause` is
 logged, never served. A claim that adopts with a stream other than the parked session's logs
