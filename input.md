@@ -57,29 +57,33 @@ Offset ~= `ts - (tc + RTT/2)`, RTT from matched ping/pong. Combine with a frame-
 { "t": "pong", "id": 17, "tc": 123456.7, "ts": 998877.1, "frames": { "captured": 48211, "encoded": 48207 } }
 ```
 
-- `frames.captured` (unsigned integer): video frames the session's capture has produced since the
-  session started.
+- `frames.captured` (unsigned integer): video frames the session's capture has produced, counted
+  from a start the host chooses (a session that adopts a warm runtime may start above zero).
 - `frames.encoded` (unsigned integer): video frames that have left the encoder of the stream the
-  session's client is sent, since the session started. On a session streaming PyroWave
+  session's client is sent, counted from the same kind of start. On a session streaming PyroWave
   (`codec-pyrowave.md`) that is the PyroWave encoder, otherwise the session's H.264, H.265 or AV1
   encoder.
 
-Both members are present whenever the object is. Each only ever increases within one session,
-across an app swap, a size or rate step, a codec switch and a rebuilt encoder alike. The value
-itself means nothing, only its change between two `pong`s; and the two are counted at different
-points, so a client compares each with its own earlier value, never one with the other.
+Both members are present whenever the object is. A host that cannot count encoded frames for a
+session omits `frames`; it never sends a zero that stands still. Neither ever decreases within one
+session, across an app swap, a size or rate step, a codec switch and a rebuilt encoder alike. The
+value itself means nothing, only its change between two `pong`s; and the two are counted at
+different points, so a client compares each with its own earlier value, never one with the other.
 
 What a client may conclude from two `pong`s of one session:
 
-- **`encoded` is larger in the later one, and no video arrived between them:** the host is
-  producing video, and the loss is after the encoder (the transport or the path).
+- **`encoded` is larger in the later one, and no video arrived between them:** the host's encoder
+  is producing video. Over one pair the newest frames can still be on their way, because a `pong`
+  can overtake them; over several pairs, with `encoded` larger each time and still no video, what
+  keeps it from this client is after the encoder: the host's sender (which may be holding video
+  back from this client, as after a take-over or until a key frame), the transport or the path.
 - **`captured` is larger and `encoded` is not:** the host captured frames that had not left its
   encoder by the later `pong`. Over one pair that can be a frame still being encoded; over several
-  it is a host that captures and does not encode.
+  it is a host whose encoder is stalled or being rebuilt.
 - **Neither is larger:** nothing, by itself. A host makes no promise about how often it produces a
   frame, and an unchanged screen may produce none.
 
-This object changes no other rule. Nothing in amendment 111 reads it: the triggers of
+This object changes no other rule. Nothing in amendment 111 reads it: the rows of
 `signaling-transport-failed.md` (C13, C15 among them) and every client rule there are as they
 were, and no rule of this document or of `signaling.md` depends on it.
 

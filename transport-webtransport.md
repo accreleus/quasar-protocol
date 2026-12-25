@@ -417,9 +417,9 @@ carry `frames`, the host's frame counters, with the members, the meaning and the
   "frames": { "captured": 48211, "encoded": 48207 } }                          // agent → client
 ```
 
-A client's `pong` never carries it. An agent that predates this amendment leaves it out, and a
-client then concludes nothing; a client that predates it ignores the field (§Channels: a
-receiver ignores fields it does not know). It changes no rule of this document: liveness, the
+A client's `pong` never carries it. An agent that predates this amendment, or that cannot count a
+session's encoded frames, leaves it out, and a client then concludes nothing; a client that
+predates it ignores the field (§Channels: a receiver ignores fields it does not know). It changes no rule of this document: liveness, the
 fallback and the recovery rules read what they read before.
 
 ### Bye and error (either direction)
