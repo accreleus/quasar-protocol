@@ -2606,7 +2606,9 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   agent's own image that reaches the roots of this assignment and nothing else of the host,
 >   with no network and no devices, running as "The drive identity" says. It has 30 s for the
 >   assignment.
->   - *The root.* A directory, not a symlink, owned by the drive identity, with no group or
+>   - *The root.* A directory *(Erratum to amendment 143, DRAFT, not signed)* (a symlink at the
+>     root's own path is not detected, because the engine follows it when it binds the root:
+>     "A drive root is declared by its real path" below), owned by the drive identity, with no group or
 >     other write bit (`mode & 022 == 0`). The operator makes it so. Anything else is
 >     `root_unsafe`. The helper's own bind of a root holds outcome 4: a root that does not
 >     exist is `root_unsafe`, whichever step finds it missing, and nothing is created.
