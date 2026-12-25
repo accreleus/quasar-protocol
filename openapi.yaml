@@ -6418,7 +6418,11 @@ components:
           description: >-
             First-run-experience §S5. Machine-readable classification of a terminal failure -
             "app_exited_early"; amendment 108 documents "app_never_presented" and "answer_rejected" and
-            writes it in the same transaction as the terminal transition. Sits beside error_message (free-text prose that may be
+            writes it in the same transaction as the terminal transition.
+            Erratum to amendment 117: also "client_never_connected", the agent's idle reap of a
+            session no client's media transport ever connected to; that session ends failed with
+            end_reason idle_timeout.
+            Sits beside error_message (free-text prose that may be
             rewritten freely); the UI branches on THIS. Always serialized; null unless a failure
             warranted it.
         app_log_tail:
