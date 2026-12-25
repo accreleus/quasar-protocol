@@ -3709,8 +3709,9 @@ paths:
             equal to, containing or under another reserved root of the host (retired ones
             included), the source of a mount declared on any app or runtime preset, the host
             path of a managed home recorded for that host, or a mount source a runtime on that
-            host may still be bound to (a session that is non-terminal or the historical session
-            of an unresolved managed-home cleanup hold; a session with no record, and a hold whose
+            host may still be bound to (a session that is non-terminal, or ended with teardown_held
+            or adopter_stop_pending true, or the historical session of an unresolved managed-home
+            cleanup hold; a session with no record, and a hold whose
             session row is missing, count as overlapping); the host already has 64 reserved
             roots;
             or the app and host already have 4 enabled drives and the new drive is enabled. The
@@ -3784,7 +3785,8 @@ paths:
         "409":
           description: >-
             conflict - the drive is not retired, or a session whose scheduled set names it is
-            non-terminal or is the historical session of an unresolved managed-home cleanup hold,
+            non-terminal, or ended with teardown_held or adopter_stop_pending true, or is the
+            historical session of an unresolved managed-home cleanup hold,
             a hold awaiting repair included, or such a hold on the drive's host names a session
             whose row is missing.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }

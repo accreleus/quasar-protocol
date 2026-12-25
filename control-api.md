@@ -10837,7 +10837,7 @@ into a pending row nothing could ever claim.
 > reserved root whose agent does not support drives is not scheduled on or sent a command that
 > builds an app container), one more `notice` code on the launch `201`, `reason` words on a
 > drive write's `409`, a seventh claim check and one more park-on-exit condition for
-> a parked Steam, and one migration (`schema.md`, 0128). The agent
+> a parked Steam, and one migration (`schema.md`, 0132). The agent
 > side is `agent-api.md` amendment 116: a `register` capability, two `session_assign` fields,
 > one `session_swap_app` field and a `session_state` field. What an instance with no drive sees
 > is stated exactly in "An instance with no drive", below. Design: ADR 0016 in accreleus/quasar;
@@ -10994,11 +10994,20 @@ under":
    while its container runs on (`agent-api.md` §`session_state`, `runtime_held`), and the
    control plane can restart before it stops that runtime. So the test is cleanup proof, not
    the row's state. **A runtime counts as still bound until its cleanup is proven**, which is
-   while either holds:
+   while any of these holds:
    - its session on that host is non-terminal;
+   - its session ended and has `teardown_held` true (amendment 124): the control plane ended the
+     row, and the host has neither stopped listing the session nor reported its end;
+   - its session ended and has `adopter_stop_pending` true (amendment 127): it was to adopt a
+     runtime, and the agent may still be building or stopping an app under its own id;
    - an unresolved managed-home cleanup hold of a claim on that host names its session as the
      historical session (`schema.md`, RH05: a held or released runtime whose terminal proof has
      not arrived, or a hold awaiting repair).
+
+   All four are read from the database, so a control-plane restart changes no answer. The cleanup
+   reconcile repeats `session_stop` for a session marked `adopter_stop_pending` that no hold
+   covers (neither its own id nor the one it was to adopt is a hold's historical session), as it
+   does for a hold, so a lost stop does not keep a root in use for good.
 
    For each such session the `POST` is refused when a source the session records overlaps
    *H*; **when the session has no record (`mount_sources` `NULL`: a row, or a row whose runtime it adopted,
@@ -11139,7 +11148,8 @@ reach the folders. The in-use refusal sits on the release, the step that gives t
 
 **`POST /v1/admin/library-drives/{id}/release`** — forgets a retired root and its folder
 records. No body. `204`; `404 not_found`; `409 conflict` when the drive is not retired, or
-while any session whose scheduled set names it is non-terminal or is the historical session of
+while any session whose scheduled set names it is non-terminal, has `teardown_held` or
+`adopter_stop_pending` true (§Reserved roots, rule 2), or is the historical session of
 an unresolved managed-home cleanup hold (`schema.md`, RH05), a hold awaiting repair included,
 and while such a hold on the drive's host names a session whose row is missing: a runtime whose
 scheduled set cannot be read counts as holding the drive. A
@@ -11374,8 +11384,9 @@ What a drive write can do to a held runtime is therefore only this: after a disa
 retirement or an unassignment the runtime still has the folder bound and Steam may still write
 to it until the runtime stops. Nothing else can bind that folder in that time, and a root cannot
 be released, and so cannot be declared again, while a session whose scheduled set names it is
-non-terminal or is the historical session of an unresolved managed-home cleanup hold, or while
-such a hold on that host names a session whose row is missing (§Admin routes, the release).
+non-terminal, has `teardown_held` or `adopter_stop_pending` true, or is the historical session of
+an unresolved managed-home cleanup hold, or while such a hold on that host names a session whose
+row is missing (§Admin routes, the release).
 
 ### Swaps
 
@@ -11518,9 +11529,8 @@ export. Nothing the agent wrote about a drive failure is shown to a user.
 ### Audit
 
 Each accepted write writes one `admin_activity` row, actor the admin, target the drive. The row
-is written best effort after the write commits. A row that cannot be written is logged and the
-write still stands; if the control plane stops between the two, the row is lost and nothing
-records that.
+is written in the transaction that makes the write (accreleus/quasar#1856): a row that cannot be
+written fails the write, and neither is stored.
 
 | action | details |
 |---|---|
