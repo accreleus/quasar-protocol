@@ -75,12 +75,20 @@ The host translates each message to a compositor input call (`gst-wayland-displa
   presents pads `0` to `n − 1`, all created with the session's app container, because the
   container's device set is fixed when it is created. A pad that gets no input reads as a
   connected controller at rest.
-- **The node agent presents one pad, `0`** (`n = 1`). It drops a `gp` with any other number, and
-  logs the first drop of each number per session. Presenting more pads is a host change, with no
-  wire change.
+- **The node agent presents `n` pads, set per host from `1` to `4` (default `1`).** It drops a
+  `gp` whose number is `n` or higher, and logs the first drop of each number per session. `n` is
+  fixed when the app container's devices are created and holds through a take-over and a
+  reconnect. A session that adopts a runtime (`agent-api.md` §`session_assign`,
+  `adopt_session_id`) has that runtime's `n`, even if the host's setting has changed since; one
+  built fresh has the host's current `n`. The client is not told `n` or that a `gp` was dropped;
+  it numbers and sends as above whatever `n` is. No wire change. *(Amended,
+  accreleus/quasar#1466, ADR 0015, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under
+  the owner's delegation: this bullet read "presents one pad, `0`"; at the default the host
+  behaves as before.)*
 
-No message shape changes. Mixed versions: a host from before this amendment merges every number
-into its one pad, so two controllers still overwrite each other there. A web client from before
+No message shape changes. Mixed versions: a host from before amendment 80 merges every number
+into its one pad, so two controllers still overwrite each other there; a host at `n = 1` drops
+every number but `0`. A web client from before
 it sends `Gamepad.index`; ADR 0002 moves the control plane, which serves the web client, before
 any host, so an amended agent meets an amended web client. A native client numbers densely too.
 
