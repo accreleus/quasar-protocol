@@ -4096,11 +4096,15 @@ is the single hinge to `signaling.md`.
     see whether an offer comes: the control plane drops a `restart_ice` for a `pc` whose kept
     offer it has just delivered and that the client has not answered yet, and the host absorbs
     one that arrives before that `pc`'s first offer. The offer sent in reply comes from the
-    transport the host already has, with the same ICE credentials, and the host does not send
-    again the candidates it gathered before, in the SDP or after it: they went with the kept
-    messages. That connection then completes only through the host's checks towards the client's
-    own candidates (the client learns the host as a peer-reflexive candidate). Where the host can
-    reach none of them it does not complete, and the session ends by its idle period.
+    transport the host already has, with the same ICE credentials.
+    *(Erratum to amendment 117, accreleus/quasar#1839, DRAFT, not signed)* After that offer the
+    host sends the transport's candidates again, as `ice` messages (`signaling.md` §Mid-session
+    reconnection, "The host's candidates after a later offer"): the first copies went with the
+    kept messages. A host from before this erratum sends none again, in the SDP or after it. With
+    such a host the connection completes only through the host's checks towards the client's own
+    candidates (the client learns the host as a peer-reflexive candidate); where the host can
+    reach none of them it does not complete, and the session ends by its idle period. A client
+    cannot tell the two hosts apart and does nothing different for either.
   - **WebTransport.** An otherwise valid `hello` that arrives before the session's media exists is
     answered `session_not_ready` and consumes nothing, so an early `hello` gains nothing. Once the
     agent holds the assignment it checks the token first: a token that has expired by then is

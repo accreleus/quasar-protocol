@@ -342,6 +342,31 @@ Two bounded recovery paths are defined:
   change the host's side of the path; it is the way to ask for an offer. A request that arrives
   before a transport has made its first offer is absorbed: that offer answers it.
 
+  *(Erratum to amendment 117, accreleus/quasar#1839, DRAFT, not signed)* **The host's
+  candidates after a later offer.** A transport's first `offer` is followed by its candidates as
+  the host gathers them. After each `offer` a transport sends that is not its first, the host
+  sends again every `ice` message that transport has sent so far:
+  - **Which offers.** Every offer made for `restart_ice` or for a late answer (amendment 27), and
+    an offer sent again unchanged while it awaits its answer (`signaling-transport-failed.md` G5).
+    Not a transport's first offer, amendment 27's further offer from a new transport included:
+    its candidates are new and are trickled once.
+  - **What is sent.** Each `ice` message as it was first sent, in the same order, once per such
+    offer: candidates of every type (host, server-reflexive, relayed, and one that carries an
+    mDNS name in place of an address), and the end-of-candidates message (an `ice` whose
+    `candidate` string is empty) if the transport has sent it. No field is added and nothing
+    marks a repeat. The host gathers nothing for it (amendment 27). A host may bound what it
+    repeats per transport, no lower than 64 messages, and then repeats the earliest.
+  - **Order.** They follow the offer they belong to and never precede it. A candidate the
+    transport gathers after that is trickled as before, and repeated after the next such offer.
+  - **The relay** forwards a repeat, and keeps it for a session with no socket attached, as any
+    `ice`.
+  - **The client.** It adds each to the peer connection that applied that offer, as it does any
+    `ice`. One that peer connection already holds changes nothing: a repeat is not an error, and
+    a client MUST NOT end or rebuild anything because of one.
+  - **An older host** sends no candidate twice. A client cannot tell and need not;
+    `control-api.md` §`POST /v1/sessions`, "Holding the first attach", says what a client that
+    never received the first copies can then expect.
+
   *(Amendment 110, accreleus/quasar-protocol#94; errata, accreleus/photon#64 and #93.)* This path is
   for transient loss: the host's ICE is still alive. Once the host's ICE has failed (consent
   expiry, about 29 s without connectivity), `restart_ice` cannot recover the peer connection,

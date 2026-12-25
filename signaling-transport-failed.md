@@ -270,6 +270,10 @@ transport's answerable offer, or none.
 A G5 resend is not new: it keeps its number. G7's lapse alone does not change `ans`: a local
 description that is still answerable stays so.
 
+*(Erratum to amendment 117, accreleus/quasar#1839, DRAFT, not signed)* The gate's rows name
+offers only. An offer sent under G1, G5, G7, G8 or G9 is followed by `T`'s candidates again
+(`signaling.md` §Mid-session reconnection, "The host's candidates after a later offer").
+
 **The idle deadline (per session)**
 
 | # | State | Event | Sent | Recorded | Dropped |
