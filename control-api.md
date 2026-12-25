@@ -1150,6 +1150,9 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `POST /v1/admin/library-drives/{id}/release` | **admin** | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* forget a retired root and its folder records; what is on disk is then the operator's |
 | `PUT /v1/admin/library-drives/{id}/assignments` | **admin** | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* replace who the drive is assigned to: everyone, or named users. There is no non-admin view of a drive, its paths or its subjects |
 | `GET /v1/admin/library-drives/{id}/folders` | **admin** | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* the folders minted on the drive and the user each belongs to. The only read that pairs a folder name with a user |
+| `POST /v1/admin/library-drives/{id}/folders` | **admin** | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* mint a folder that waits for a Steam library one user already has (§An existing Steam library) |
+| `POST /v1/admin/library-drives/{id}/folders/{folder}/accept` | **admin** | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* have the host check the library the operator moved there; when it passes, the folder is the user's |
+| `POST /v1/admin/library-drives/{id}/folders/{folder}/detach` | **admin** | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* forget that such a folder is the user's. No file is touched |
 | `GET /v1/admin/runtime-presets`, `GET /v1/admin/runtime-presets/{id}` | **admin** | *(UI-P3)* read the shared runtime presets, each with its `used_by` app list |
 | `POST /v1/admin/runtime-presets` | **admin** | *(UI-P3)* create a runtime preset |
 | `PATCH /v1/admin/runtime-presets/{id}` | **admin** | *(UI-P3)* edit a runtime preset — takes effect on the **next launch** of every app using it, with no app edit |
@@ -4573,7 +4576,8 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `session.{stop,capture,launched,failed}` · `job.{run,update}` · `instance.secret.{set,cleared}` ·
 `instance.settings.updated` · `home_layout.{set,cleared}` *(amendment 101)* · `user.{role_changed,disabled,enabled,quota_changed,deleted}` ·
 `invite.{minted,revoked}` · `device_sign_in.{approved,denied,issued}` *(amendment 102)* · `device_pairing.{approved,denied,contested,issued}` *(amendment 103)* · `image.{installed,uninstalled,pinned,unpinned,updated,synced}` ·
-`library_drive.{create,update,assign,delete,release}` *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*.
+`library_drive.{create,update,assign,delete,release}` *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* ·
+`library_drive.{folder_prepare,folder_accept,folder_detach}` *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*.
 That list is **documentation, not an enum** — `action` is a free string in both `schema.md`
 and this contract, and a consumer must render an unrecognized value rather than reject it.
 Filter semantics, the severity derivation table, and the `details` shape of each newly-recorded
@@ -10903,10 +10907,13 @@ the user. It is kept when the user is unassigned, so a user who gets the drive b
 games. No later user is ever given it, after the account is deleted or after the record is
 detached (§At launch, "`created`"). The agent
 is sent a folder name and never whose it is, so §The agent never learns a user holds as written.
+*(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* An admin can have the name minted earlier, for a Steam
+library that user already has (§An existing Steam library).
 
 **Not part of this amendment:**
 - **Binding an existing library as it lies.** Every drive is per user, and a root is never
-  bound into a session.
+  bound into a session. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* This still holds: an existing
+  library is moved into its user's folder.
 - **Library scans of a drive.** No scan job, scan helper or report changes, and amendment 25 is
   untouched. Games installed on a drive appear in Steam and get no Quasar tile until a later
   amendment. A `libraryfolders.vdf` entry that names a drive's container path maps to nothing
@@ -11231,6 +11238,146 @@ each is, by `username`, then `created_at`, and last the folders of no user (`use
 the account was deleted) by `created_at`. `detached_at` is `null` unless the record is detached
 (§At launch, "`created`"); a detached folder is still listed under its user. Not paginated. `404 not_found`. This is
 the only place a folder name is paired with a user, and it is admin-only.
+*(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* Each item also carries `existing_library`: `"awaiting"`,
+`"accepted"` or `null` (§An existing Steam library). The order is unchanged. The answers of that
+section's first two routes are one such item, so they pair the two as well, to an admin only.
+
+### An existing Steam library *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
+
+> *Additive and admin-gated (accreleus/quasar#1887): three admin routes, one field on the items
+> of the folder list, a seventh carry rule, more `reason` words on their `409`s and one migration
+> (`schema.md`, 0134). The agent side is `agent-api.md` amendment 140: one `register` capability,
+> one command and one result. `session_assign` and `session_swap_app` do not change.*
+
+An admin can give one user a Steam library that already exists on the drive's host. It becomes
+that user's folder on the drive, and there is no other kind of drive: the control plane names a
+folder, which **waits**; the operator moves the library into it on the host; the host's agent
+checks it; and only then can a session carry it. From then on it is the user's folder like any
+other, and nobody else's.
+
+**What the operator does on the host, after the first route and before the second:** closes every
+Steam that uses the library; makes `<host_path>/<folder>` with mode `0700`; moves the library's
+`steamapps` directory, and its `libraryfolder.vdf` when it has one, into it, on the same
+filesystem; and makes the drive identity (`agent-api.md`, "The drive identity") the owner of the
+folder and of all that is in it. **Quasar moves, deletes, renames and re-owns no file**, in these
+routes as in the others.
+
+**What a client tells the admin together with those steps, so before anything is moved:** the
+library's old path stops working; the owner of every file in it changes; the user can change and
+remove every game in it and read all it holds, old saves and other launchers' sign-ins included;
+and its games appear in Steam and get no Quasar tile, and a tile they have today through an app
+mount goes when that mount does ("Not part of this amendment", above).
+
+**`existing_library`** is a folder record's state: `null` for a folder a launch minted,
+`"awaiting"` once the first route minted it, `"accepted"` once the second passed. A detached
+record keeps the value it had.
+
+**The host offers the check** when its current connection supports drives (§At launch) and
+advertised `library_drive_check_v1` in the same `register` (`agent-api.md`). The check builds no
+app container, so rule 3 of §Reserved roots does not hold it back and it carries no
+`reserved_roots`.
+
+In each table below the first row that applies is the answer. A retired drive answers `404` to
+all three routes: no session carries it, and its release frees its folders.
+
+**`POST /v1/admin/library-drives/{id}/folders`** — body `{ "user_id": "<uuid>" }`. Mints a folder
+for that user, as a launch does (§At launch, "Minting"), that waits. `201` with its folder item,
+`existing_library` `"awaiting"`. The user need not be a subject of the drive and the drive need
+not be enabled; a session carries the folder only by all the rules of §Which sessions carry a
+drive.
+
+| condition | status | code, `reason` |
+|---|---|---|
+| `{id}` is not in canonical form | `404` | `not_found` |
+| malformed body, a body over the limit, unknown key, `null`, or no canonical `user_id` | `400` | `validation_failed` |
+| no such drive, a retired one, or no such user | `404` | `not_found` |
+| the user has a folder record on this drive that is not detached, a waiting one included | `409` | `conflict`, `folder_taken` |
+| the drive's host has no agent connection | `503` | `agent_not_connected` |
+| the host does not offer the check | `409` | `conflict`, `check_unsupported` |
+
+No route clears `folder_taken` for a folder a launch minted. A client then names the two ways left:
+another drive, or moving the games into that folder with the user's Steam closed, which Quasar does
+not check.
+
+**`POST /v1/admin/library-drives/{id}/folders/{folder}/accept`** — body `{ "sole_use": true }`:
+the admin's word that no other Steam uses this library and none will. Nothing can detect one, so
+the control plane does not guess, and any other value is refused. The agent then checks the
+folder (`agent-api.md` §`library_drive_check`). `200` when the check passed: the folder item,
+`existing_library` `"accepted"`, with one more key, `free_bytes`, the space free to the drive
+identity on the folder's filesystem, or `null` when it is not known. Little space is no refusal,
+because nothing is copied; a client warns below 2 GiB (2147483648). **A folder already accepted,
+not detached and still a user's answers `200`** with `free_bytes` `null`: no check runs, nothing is written and
+nothing is audited.
+
+| condition | status | code, `reason` |
+|---|---|---|
+| `{id}` or `{folder}` is not in canonical form | `404` | `not_found` |
+| malformed body, a body over the limit, unknown key, `null`, or `sole_use` absent or not `true` | `400` | `validation_failed` |
+| no such drive, a retired one, or the folder is not one of its folders | `404` | `not_found` |
+| the folder does not wait: its record is detached, is of no user, or was minted by a launch | `409` | `conflict`, `not_awaiting` |
+| the host has no agent connection, or that connection ends before its result arrives | `503` | `agent_not_connected` |
+| the host does not offer the check | `409` | `conflict`, `check_unsupported` |
+| no result within 40 s of sending the check | `409` | `conflict`, `check_timed_out` |
+| the check failed | `409` | `conflict`, the agent's word: `invalid`, `overlaps_host_root`, `not_allowed`, `identity`, `root_unsafe`, `marker_missing`, `folder_missing`, `folder_unsafe`, `read_only`, `not_a_library`, `unexpected_files`, `owner_mismatch` or `helper_failed` |
+| the check passed, and the drive or the folder no longer passes the third or the fourth row | as there | as there |
+
+The control plane writes `message` itself. For `unexpected_files` it holds the names the agent
+sent, at most 5, and for `owner_mismatch` the count; a client shows it as plain text. A name is
+stored nowhere and is in no log of the control plane.
+
+**`POST /v1/admin/library-drives/{id}/folders/{folder}/detach`** — no body. `204`. The control
+plane forgets that the folder is the user's: the record is detached (`detached_at`), keeps its
+user, and is never scheduled again. No file is touched, and it needs no agent. The operator can
+then move the library back, as it is by then: Steam may have updated or removed games, and the
+owner stays what it was made. When the user still carries the drive, their next launch mints a
+new, empty folder. **A record of an existing library that is already detached answers `204`**,
+and nothing is written or audited.
+
+| condition | status | code, `reason` |
+|---|---|---|
+| `{id}` or `{folder}` is not in canonical form; no such drive, a retired one, or the folder is not one of its folders | `404` | `not_found` |
+| `existing_library` is `null` | `409` | `conflict`, `not_existing_library` |
+| the folder is accepted, not detached, and a runtime may still have it bound: a session whose scheduled set names it is non-terminal (a parked one included), has `teardown_held` or `adopter_stop_pending` true, or is the historical session of an unresolved managed-home cleanup hold, one awaiting repair included; or such a hold on the drive's host names a session whose row is missing | `409` | `conflict`, `in_use` |
+
+That is the release's test, for one folder; its `message` says whether waiting clears it, as for
+every `in_use`, and what clears it is the same (§Admin routes). A folder that waits is in no
+scheduled set, so its detach is never `in_use`.
+
+**Locks.** Each write takes the drive lock, then the drive's row `FOR UPDATE`, then the folder
+record `FOR UPDATE`; the first route takes a key share on the user in between. A scheduling
+transaction share-locks the drive's row before it reads the folder record (§At launch,
+"The scheduled set"), so each sees the other. **No transaction is open and no lock is held while the agent
+checks.** The transaction that accepts a folder starts after the result has arrived, and repeats
+the record's tests under those locks before it writes. Detach reads the sessions and the holds in
+one statement, after the locks.
+
+**What a crash or a lost answer leaves.** Until that transaction commits, the folder still waits,
+nothing is audited and nothing changed on the host, whether the check passed, failed, timed out
+or was never answered: the admin calls again. Once it has committed, a repeat of the call is the
+`200` above. A result nobody waits for any more is discarded. A prepare whose answer was lost
+answers `folder_taken` when repeated, and the folder list shows the waiting folder. A database
+restored from before the accept shows the folder waiting again; that user's sessions run without
+the drive until an admin accepts it once more.
+
+**What happens at the same moment:**
+- *Two admins prepare a folder for one user on one drive:* one gets `201`, the other
+  `folder_taken`.
+- *Two accept one folder:* both checks run, and they only read. One writes and is audited; the
+  other finds the folder accepted and answers `200` with `free_bytes` `null`.
+- *Accept and detach:* the first to commit decides. An accept that comes second answers
+  `not_awaiting`; a detach that comes second detaches an accepted folder.
+- *Prepare and the user's first launch:* one folder. When the launch is first, prepare answers
+  `folder_taken`; when prepare is first, the session is scheduled without the drive.
+- *Accept and a launch:* the session carries the accepted folder, or is scheduled without the
+  drive. It never gets a folder that waits, nor a second one. A session of that user that is
+  already running stays without the drive: a swap of it to an app that would now carry the drive is
+  `409 session_not_swappable` (§Swaps), and the user gets the library at their next launch.
+- *Accept and a retirement, or the delete of the user:* the first to commit decides, by the third
+  and the fourth row.
+
+**The check is true of its moment.** Every launch still checks the root, the marker, the folder
+and its owner itself, and never creates an accepted folder: one that is gone fails the launch
+with `folder_missing` (`agent-api.md`, "The folder, `created: true`").
 
 ### Which sessions carry a drive
 
@@ -11261,6 +11408,12 @@ A session **carries** a drive when all of these hold:
    scheduled without the drive, as under rule 5, rather than failing every launch of that
    app. A destination added only at dispatch is the agent's to catch (`agent-api.md`, check 3),
    and that one fails the launch.
+7. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* **The owner's folder on the drive does not wait**: their
+   record there that is not detached, when they have one, is not `"awaiting"` (§An existing Steam
+   library). Otherwise the session is scheduled without the drive, no folder is minted, and this
+   rule gives no `notice`. Rules 5 and 6 are decided first and keep theirs. A scheduling transaction decides this on the
+   record it reads after it has locked the drive's row, and every set computed for a comparison
+   (a claim, a park, a swap) follows the same rule.
 
 **A launch scheduled without a drive under rule 5 or 6 carries the `201`'s `notice`**, as a
 sharing launch without the library does (§A shared Steam library), saying only that a library
@@ -11345,10 +11498,14 @@ minted again.
 
 **`created`: the agent creates a folder only when it is new, and only the control plane says
 so.** `created` is `true` when a session has already bound this folder and `false` when none
-has. The agent creates the directory only for `false`, and then refuses one that already
+has. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* It is also `true` for an accepted folder
+(§An existing Steam library), from its first launch on.
+The agent creates the directory only for `false`, and then refuses one that already
 exists; for `true` it never creates and the directory must be there (`agent-api.md`, "The
 folder"). So a directory the control plane did not mint, or minted and never had made, is never
-bound.
+bound. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* The one directory the operator makes under a minted
+name is an existing library's, and it is bound only once the agent has checked it and an admin
+has accepted it.
 
 - The control plane marks a folder bound in the transaction that stores the first `running` of
   a session whose scheduled set holds it.
@@ -11360,6 +11517,9 @@ bound.
   descriptor may have been handed to a connection, it marks the folder's record detached
   (`detached_at`). A bound dispatch that was never handed over costs one detached record. The record keeps its user. A detached record is never scheduled again, and
   the user's next launch mints a new folder. A directory that was made stays on the host.
+- *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* A record is detached in one other way: by an admin, and
+  only an existing library's (`POST …/folders/{folder}/detach`). A failed launch never detaches an
+  accepted folder, because its `created` is `true`.
 - The number of detached folders a user can leave is not bounded in this amendment, at most one
   per drive per launch; each is attributed to its user in `GET …/{id}/folders`. Nor is the number
   of folders ephemeral users leave on a drive with the `all` subject: each who carries it gets
@@ -11413,7 +11573,8 @@ Both leave the launch's `201` as it is: the failure arrives on the session, as a
 assignment does. Neither is retryable by the caller. The admin's remedies are the host (allow
 list, root, marker, disk, agent version) or `enabled: false`. For `folder_missing` the operator
 can make the directory again: the folders route names it, and it must be owned by the drive's
-identity. For `root_in_use` another app container on the host still has the root bound; the
+identity. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* For an accepted folder the operator puts the
+library back instead: an empty directory passes the launch and shows no games. For `root_in_use` another app container on the host still has the root bound; the
 launch succeeds once that container is gone.
 
 **A root declared over where a host keeps its homes** before any home is recorded there passes
@@ -11468,8 +11629,9 @@ carry a drive).
   whatever has changed since it started. **When the scheduled set is empty and the target would
   carry a drive on that host for the session's owner, the swap is refused `409
   session_not_swappable`**: the target would reach Steam without a drive its owner is assigned.
-  This covers a session scheduled without the drive under rule 5 or 6 and a session that started
-  before the assignment alike. The target is launched on its own.
+  This covers a session scheduled without the drive under rule 5, 6 or 7 and a session that started
+  before the assignment or the acceptance alike *(rule 7 and the acceptance:
+  Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*. The target is launched on its own.
 - **Different Steam data:** the swap is admitted only when the session's scheduled set is empty
   and the target would carry no drive on that host for the session's owner. Otherwise it is
   `409 session_not_swappable`: the session would take a drive into an app that must not have
@@ -11586,6 +11748,11 @@ Nothing here reaches a non-admin except:
 - `reason` `library_drives_unsupported` on a `503 no_host_available`, which names no host,
   path or user.
 
+*(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* An existing library adds nothing to this list, for the user
+it is prepared for either: until it is accepted, their sessions are those of a user without the
+drive. The three routes, `existing_library`, and every name and count of a check are for admins
+only.
+
 No route outside
 `/v1/admin/library-drives` serves a drive, a `host_path`, a `container_path`, a folder name or
 a subject, and `sessions.library_drives` is on no session read shape and in no diagnostic
@@ -11605,13 +11772,19 @@ written fails the write, and neither is stored.
 | `library_drive.assign` | `subjects`, the user ids and `"all"` (at most 40, then `subjects_truncated: true`), and `previous_subjects` the same way (then `previous_subjects_truncated: true`) |
 | `library_drive.delete` | the retirement: `name`, `app_id`, `host_id`, `host_path`, `container_path` |
 | `library_drive.release` | `name`, `host_id`, `host_path`, and `folders`, the number of folder records forgotten |
+| `library_drive.folder_prepare` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` |
+| `library_drive.folder_accept` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` |
+| `library_drive.folder_detach` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` (absent for a folder of no user), and `existing_library`, the state the folder had |
 
 Names and paths are stamped into `details`, so a row stays readable after the drive is gone
 (§Audit-log names). The activity log is admin-only, like the paths. A retirement that an app
 delete causes is recorded in that delete's own row, as `retired_library_drives`, the ids of all
 the app's drives, those retired earlier included (at most 40, then
 `retired_library_drives_truncated: true`); the key is absent when the app had none. Minting a folder is not an admin action and
-is not audited.
+is not audited. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* That is a launch's minting; an admin's is
+`library_drive.folder_prepare`. Its three rows leave out the folder's name, so the folder list
+stays the only read that states the pairing. A prepare row's time is the folder's `created_at`, so
+an admin can still match the two after the account is gone.
 
 ### Mixed versions
 
@@ -11643,6 +11816,10 @@ By ADR 0002 the control plane is updated first.
   shows as any `409 session_not_swappable`.
 - **A Steam image without the wrapper step.** The drive is bound and Steam is not told of it;
   the user can add the folder in Steam by hand. Nothing fails.
+- *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* **An agent without `library_drive_check_v1`** is never sent
+  the check: preparing and accepting a folder answer `check_unsupported`, and detach works. A
+  folder already accepted needs no further check, so any agent that supports drives binds it. An
+  older client ignores `existing_library`.
 
 ---
 
