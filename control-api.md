@@ -8113,16 +8113,20 @@ retained as the record of what changed. The new shape:
   makes it `ineligible` at first** (today 24 h after the failure was last recorded). **Once the
   failure is old enough to retry, the profile is `risky` with the same code, even when every rung is
   `eligible`**, and `POST /v1/sessions` accepts it. A smooth session on the profile clears the
-  failure. A failed retry records it again, which renews both periods: the profile is hidden for
-  another 24 h, and the 14 days start again. With neither, the failure expires (today 14 days after
-  it was last recorded). With a fresh probe `recommended_id` does not name a `risky` profile while
+  failure, unless the session's launched or live size, its launched frame rate or its codec differs
+  from its rung's: such a session records nothing. A failed retry records it again, with the same
+  exception and unless the host itself was short of frames, which renews both periods: the profile
+  is hidden for another 24 h, and the 14 days start again. With neither, the failure expires (today
+  14 days after it was last recorded). With a fresh probe `recommended_id` does not name a `risky` profile while
   another is fully `eligible`; with no fresh probe it is the conservative default whatever that
   profile's verdict. The code may also stand on a launch profile whose rungs carry it: with no
   fresh probe a launch can only dispatch H.264, so a profile whose every H.264 rung has a counting
   failure is `ineligible` with it.
   **Compatibility:** no field or code is new. A client that explains a profile's verdict from its
   rungs shows a retry-due profile (`risky`, every rung `eligible`) as a clean choice, without the
-  warning. It is still launchable, and at most one failure is recorded per retry period.
+  warning. It is still launchable. A failing session renews the failure's time on every sustained
+  sample, so both periods count from its last one. Launches by an admin, or with a `stream` size,
+  frame rate, bitrate or `h264_profile`, skip this gate and can renew the failure at any time.
 - **`nominal` echoes the TOP rung's numbers and is advertised, not resolved.** It exists so a
   picker and the admin app-editor preview have something to render. It is **not** what the session
   will stream if a rung falls through; the session's own `stream` block is. Clients must not treat
