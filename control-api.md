@@ -1061,6 +1061,9 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
   `match_code_mismatch` (409, *amendment 103* — a pairing approve carried a match code that is
   not the one the redeemed phone shows; the body carries `attempts_left` as a top-level sibling
   of `error`, and the third wrong code denies the pairing, §Reverse QR sign-in),
+  `idempotency_key_reused` (409, *amendment 120, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation* — `POST /v1/sessions`
+  carried an `Idempotency-Key` that already names one of the caller's sessions, with a body that
+  is a different launch; the remedy is a new key, §Launch idempotency key),
   `rate_limited` (429), `client_too_old` (426, *P9-08 / #380* — the presented client version is
   below the operator-configured floor; the body carries `min_client_version` (+
   `latest_client_version` when configured) as top-level siblings of the `error` envelope),
@@ -1448,6 +1451,9 @@ Revokes the presented bearer token (`auth_tokens.revoked_at = now()`). `204`. Id
 // 200
 { "user": { "id": "<uuid>", "email": "...", "username": "...", "role": "user", "created_at": "..." } }
 ```
+*(Amendment 120, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1866, additive.)* The `200` also carries
+`"launch_idempotency_v1": true`, beside `user`, on a control plane that honours `Idempotency-Key`
+on `POST /v1/sessions` (§Launch idempotency key, "The capability"). Absent on an older one.
 
 > Token refresh and "list my active tokens/sessions" are deliberate Phase-2 additions; the
 > `auth_tokens` table already supports them. Not in the frozen Phase-1 surface.
@@ -4026,6 +4032,11 @@ is the single hinge to `signaling.md`.
 - *(Amendment 39, #759:)* a launch of a Steam parent app or one of its derived tiles by a caller
   who holds a parked session may adopt it rather than place a new one; the request and the `201`
   are unchanged (§Warm Steam, "Claim").
+- *(Amendment 120, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1866:)* the request may carry an
+  `Idempotency-Key` header. A repeat of a launch that already made a session answers `200` with
+  that session and launches nothing (§Launch idempotency key, below). A client repeats freely
+  only where `GET /v1/me` advertises `launch_idempotency_v1`. Without the header nothing
+  changes.
 - The scheduler reserves transactionally against `gpus` availability (`schema.md`), and first
   enforces the caller's per-user session quota. Rejections (see §Admission control for the exact
   rule) — in all of which **no session row persists** (quota/availability is checked before the
@@ -4114,6 +4125,124 @@ is the single hinge to `signaling.md`.
   before, stays valid.
 - `state` may already be `starting`/`running` by the time the client reads it — these are the
   `schema.md` states verbatim.
+
+### Launch idempotency key
+
+> *(Amendment 120, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1866.)* *Additive: one optional request
+> header on `POST /v1/sessions`, one new success status (`200`) and one new error code
+> (`idempotency_key_reused`, `409`) that only a request carrying the header can receive, one
+> optional field on the session body, and one optional field on `GET /v1/me`. A request without
+> the header is answered exactly as before. `agent-api.md`, `signaling.md` and `input.md` are
+> unchanged: a host sees nothing of this.*
+
+When the answer to `POST /v1/sessions` is lost, the client cannot tell whether the launch
+happened, and a blind repeat can launch twice. A client that sends a key with the launch can
+repeat it safely, on a control plane that says it honours the key.
+
+**The capability.** `GET /v1/me` carries **`"launch_idempotency_v1": true`** beside `user` on a
+control plane that implements this section. Absent or `false` means it does not: a control plane
+from before this amendment ignores the header, and a repeat there can launch twice. A client
+reads the capability before it launches, from the `GET /v1/me` it already makes when it starts.
+**A client MAY repeat a `POST /v1/sessions` freely, with the same key and body, only when the
+capability is advertised. Without it, or before it has read it, a client repeats a launch whose
+answer was lost at most once.** The header may be sent either way: an older control plane
+ignores it.
+
+**The header.** `Idempotency-Key: <key>` on `POST /v1/sessions`, optional. The key is opaque to
+the server: 16 to 64 characters from `A-Z`, `a-z`, `0-9`, `-` and `_`. A random UUID in its
+usual text form fits and is what a client SHOULD send. The value is bare: it is not the quoted
+string of the IETF `Idempotency-Key` draft, and a quoted value is malformed. A header that is
+present and not of that form (empty, quoted, too short, too long, another character, or sent
+more than once) is `400 validation_failed`; it is never ignored. No other route reads the
+header.
+
+It is a header, not a body field, for two reasons. A control plane from before this amendment
+refuses a body with a field it does not know (`400`), and ignores a header it does not know, so
+a client can send the key to any control plane. And the key is not part of what is launched: the
+body stays the launch, and "the same launch" below has a plain meaning.
+
+**One key, one session.** A key belongs to the user who sent it: the same key from another user
+is unrelated. For one user, a key makes at most one session. A client uses a new key for each
+launch the user asks for, and the same key for every repeat of that one launch.
+
+**How long a key is remembered.** For as long as the session record exists, whatever the
+session's state. Nothing removes session records by age, so a key outlives any launch wait: the
+minutes of a launch, a 15-minute image build included, and the session's whole life after it.
+After the session ended, a repeat still answers `200` with the ended session. A session record
+goes only with what it belongs to: it is deleted when its user, its app or its host is deleted.
+Once the record is gone the key is free, and a repeat is judged as a new launch: after a host
+was deleted it launches again, and after the app was deleted it is `404`.
+
+**What a request with a key gets.** After authentication and the `400`s that need only the
+request itself (the header's form; the body's JSON, members and fixed vocabularies), and before
+anything else about the launch is judged, a `400` for an unknown `profile_id` or for a codec the
+profile has no rung for included:
+
+| The user's key | Answer |
+|---|---|
+| names no session | The launch runs as it does without a key. If it creates a session record, the key is bound to it (below). |
+| names a session, and the body is the same launch | **`200`** `{ "session": { … } }`: that session as `GET /v1/sessions/{id}` serves it now, in whatever state it is in, ended or failed included. Nothing is launched, placed, reserved or stopped. |
+| names a session, and the body is a different launch | **`409 idempotency_key_reused`**. Nothing is launched and the session is untouched. The client has reused a key for a second launch, which is a client fault; the remedy is a new key. |
+
+Entitlement, the profile rules, the quota, the home and capacity are not judged again for a
+repeat: the `200` says what the launch became, not whether it would be admitted now.
+
+**`200` is not `201`.** `201` means this request made the session, and carries `signaling` (and
+`transport_options`, `notice`) as before. `200` means an earlier request with this key made it,
+and carries `session` alone: the first answer's `signaling.token` is stored hashed and cannot be
+given again, and the `200` mints nothing. A client that reads `200` goes on as a client that
+returns to a session does. If the session is not `stopping` or terminal it follows the session and,
+once it is `assigned`, `starting` or `running`, mints its own coordinates (`POST /v1/sessions/{id}/signaling-token`,
+`POST /v1/sessions/{id}/transport-token`) to attach; if the session is `stopping` or terminal,
+the launch happened and is over, and the client shows that (`end_reason`, `failure_code`).
+**A client that reads `200` with a failed or ended session does not repeat that key again: to
+launch again it sends a new launch with a new key.**
+
+**The same launch.** Two bodies are the same launch when they are equal as JSON values: the same
+members with the same values, whatever the member order or the whitespace. A member that is
+absent or `null` equals only one that is absent or `null`, except `mic` and `pyrowave`, where
+absent equals `false`. So `"stream": {}` is not an absent `stream`: the two are different
+launches. The server keeps a digest of the body for the comparison, not the body. Nothing else
+is compared: not the device, not the client version.
+
+**When a key is bound.** A key is bound exactly when a session record is created. A response
+that created no record leaves the key free, whatever its status; a response that follows a
+created record (the `201`, and any error answered after the insert, which leaves the record
+`failed`) has bound it, and a repeat answers `200` with that record. The refusals of §`POST
+/v1/sessions` in which "no session row persists" create no record: the `400`s, the `403`, the
+`404`, the `409`s and the `503`s decided before or inside the scheduling transaction. A repeat
+after one of those is judged as a new launch, so a client keeps one key through its waits on
+`Retry-After` and on a previous session that is still `stopping`. An error answered after the
+insert is rare and keeps its status: a `500`, a `409 conflict` or a `400` for a codec the placed
+host turned out not to encode, a `409 home_conflict` or `409 home_not_provisioned` found when the home was mounted. A client
+need not tell the two kinds apart by status: it repeats with the same key, and reads `200` with
+the failed session where a record was created.
+
+**A launch with a key finishes without its client.** Once the session record is created, a
+launch that carried a key is completed by the control plane whether or not the client is still
+connected, within a bound the control plane sets. A client that dropped after the insert therefore
+finds, on its repeat, the session its launch made and not one that failed because it left.
+
+**A repeat while the first request is still being processed.** Two requests with one user's
+key, at the same time or overlapping, make one session: never a second session, and never a
+`409` for the same launch. One is answered `201`. The other waits only until the first has
+committed its session record, and is then answered `200` with the session as it is at that
+moment, typically `assigned` and possibly before the first request has resolved the stream: its
+`stream`, `stream_profile_id` and `transport` may still be the values the record was created
+with. It does not wait for the first request's answer. The client follows the session from
+there as it does after a reload (`GET /v1/sessions/{id}` or the events). (A repeat with a
+different body is `409 idempotency_key_reused` here too.)
+
+**The echo.** A session made by a request with a key carries **`idempotency_key`**, the key as
+sent, on every session body (`201`, `200`, `GET /v1/sessions/{id}`, the lists, the events). A
+session made without one has no such field: it is omitted, never `null`. The echo is for
+matching a session to the launch that made it; whether a repeat is safe is told by the
+capability, not by the echo. The key is not a secret and grants nothing: it only ever selects
+one of its own user's sessions.
+
+Only `POST /v1/sessions` binds a key. A parked session (§Warm Steam) never has one; a launch
+that claims a parked session makes a new session record, which carries the launch's key like any
+other.
 
 ### `POST /v1/sessions/{id}/signaling-token` — reconnect signaling
 
