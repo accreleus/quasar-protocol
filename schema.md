@@ -3688,8 +3688,8 @@ changed since dispatch, the claim stays reserved. The running transition
 updates only an existing claim; it never inserts or revives one. This is the
 global lock order for the family: session rows (if needed, ascending ID) →
 claim row → `user_homes` row. The admin host-delete path first locks the host
-row `FOR UPDATE` to prevent new session reservations, then locks that host's
-nonterminal session rows `FOR UPDATE` in ID order, **before**
+row `FOR UPDATE` to prevent new session reservations, then locks all of that
+host's session rows, ended ones included, `FOR UPDATE` in ID order, **before**
 tombstoning that host's homes and before the `DELETE` fires the claim tombstone
 trigger and later session FK cascade. Tombstone and
 GC-confirm paths lock the claim before the home row. A direct SQL host delete
@@ -3756,13 +3756,24 @@ removal.
 ### Transaction order and migration ownership
 
 The launch/reservation order is: per-user advisory lock (namespace 1) →
-canonical parent app row `FOR KEY SHARE` → launched tile/app row `FOR KEY SHARE`
-if different → entitlement `FOR SHARE` → per-GPU advisory lock (namespace 2)
-→ selected host row, then GPU row → inventory and restriction gate → placement
-row `FOR SHARE` → image fences for required `(host,image)` pairs `FOR SHARE` in
+per-app advisory locks (namespace 5), shared, on the parent, the tile and a
+shared home's app → canonical parent app row `FOR KEY SHARE` → launched tile/app
+row `FOR KEY SHARE` if different → per-GPU advisory lock (namespace 2)
+→ selected host row, then GPU row → inventory and restriction gate →
+entitlement `FOR SHARE` → placement row `FOR SHARE` → image fences for required `(host,image)` pairs `FOR SHARE` in
 deterministic image-ID order → managed home claim keyed by user and parent →
 session reservation. Locking both parent and tile before entitlement matches
-parent/tile deletion's app-before-entitlement order. Placement removal and
+parent/tile deletion's app-before-entitlement order. App deletion takes that
+app's namespace 5 lock exclusively before any row.
+*(Erratum, accreleus/quasar#1871, DRAFT, not signed, 2026-12-25: this put the
+entitlement lock before the GPU lock and the host row, did not name namespace 5,
+and had a host delete lock only nonterminal sessions, above. A library scan
+report holds the host row while it revokes, so the old order deadlocked with it.
+A revoke still cannot slip past a launch: the launch reads the entitlement
+`FOR SHARE` in the transaction that inserts the session, so a revoke either
+commits first and the launch is refused, or waits until the session is
+committed. An earlier read without a lock only decides which error is
+answered.)* Placement removal and
 reservation lock the same placement row. A fence row is precreated or inserted
 with `ON CONFLICT DO NOTHING` before taking its lock. Placement/requirement
 writers lock parent app → placement `FOR UPDATE` → image fence `FOR UPDATE`;
