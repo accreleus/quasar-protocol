@@ -1339,10 +1339,11 @@ row is a signaling token, so the default needs no backfill.
 *(Amendment 121, DRAFT, not signed, accreleus/quasar#1867, migration 0127 or the next free
 number.)* The table gains `device_id UUID NULL REFERENCES user_devices(id) ON DELETE SET NULL`:
 the device the bearer token that minted this token was bound to, NULL when it had no device
-binding. Written once at the mint and never updated. It is read when a `signaling` token is
-consumed, to serve `attachment.this_device` (`control-api.md` §`attachment`), and is never
-serialized. Only `signaling` rows carry it; a `transport` row reads NULL. Additive and nullable:
-every existing row reads NULL, no backfill.
+binding. Written once at the mint, on `signaling` and `transport` rows alike, and never updated.
+It is read to serve `attachment.this_device` (`control-api.md` §`attachment`): when a `signaling`
+token is consumed, and when a host reports the hash of a `transport` token its client attached
+with (`agent-api.md` §`media_client`). It is never serialized. Additive and nullable: every
+existing row reads NULL, no backfill.
 
 ## `admin_activity`
 
