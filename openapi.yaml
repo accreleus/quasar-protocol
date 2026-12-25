@@ -3691,7 +3691,7 @@ paths:
         and an effective managed home (amendment 82). host_path and container_path are held to
         path rules 1-7 (control-api.md §Library drives, "Path rules"), which the agent applies
         again every time it is sent the drive. app_id, host_id and both paths are fixed at
-        creation; aliases (amendment 143) can be added later. Every drive is per user - each user gets a folder the control plane names at
+        creation; aliases (amendment 143) can be added and removed later. Every drive is per user - each user gets a folder the control plane names at
         random, and the directory itself is never bound into a session. Declaring a drive on a
         connected host whose agent does not support drives removes that host from placement for
         everyone until it does. From this call until it
@@ -3737,9 +3737,9 @@ paths:
     parameters: [ { $ref: "#/components/parameters/LibraryDrivePathId" } ]
     patch:
       tags: [admin]
-      summary: Rename, enable or disable a library drive, or add aliases (amendments 116 and 143).
+      summary: Rename, enable or disable a library drive, or add or remove aliases (amendments 116 and 143).
       description: >-
-        Amendment 116. name, enabled and add_aliases (amendment 143) are the only writable fields. A PATCH that only
+        Amendment 116. name, enabled, add_aliases and remove_aliases (amendment 143) are the only writable fields. A PATCH that only
         disables is always accepted and takes the drive out of every session scheduled from then on. No
         session is stopped, a parked one included - each keeps the drives it was scheduled with.
         A repeat of the current values is a no-op. A body over 65,536 bytes is
@@ -5619,7 +5619,7 @@ components:
       description: >-
         Amendment 143. Other absolute paths on the host that lead to the root or to part of what is
         in it, in byte order in an answer. Each is held to the path rules of host_path and reserved
-        as it is; none is ever bound or checked on the host. Aliases can be added and never removed.
+        as it is; none is ever bound or checked on the host. Aliases can be added and removed later.
         No limit per drive - a host's roots and aliases together are at most 64, so more than 63
         entries, or one entry twice, is 400 validation_failed. Admin-only.
     LibraryDriveContainerPath:
@@ -5717,12 +5717,15 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: "Amendment 116, and 143 for add_aliases: the only writable fields."
+      description: "Amendment 116, and 143 for the two alias fields: the only writable fields."
       properties:
         name: { $ref: "#/components/schemas/LibraryDriveName" }
         enabled: { type: boolean }
         add_aliases:
-          description: "Amendment 143: names to add. One the drive already has is no change; no route removes one."
+          description: "Amendment 143: names to add. One the drive already has is no change."
+          allOf: [ { $ref: "#/components/schemas/LibraryDriveAliases" } ]
+        remove_aliases:
+          description: "Amendment 143: names to remove. One the drive has not is no change. The same name in add_aliases too is 400 validation_failed."
           allOf: [ { $ref: "#/components/schemas/LibraryDriveAliases" } ]
     LibraryDriveAssignments:
       type: object

@@ -10925,7 +10925,7 @@ into a pending row nothing could ever claim.
 > where this text and the ADR differ, this text is the contract.*
 >
 > *(Amendment 143, DRAFT, not signed)* *Relaxes amendment 116 (accreleus/quasar#1831): one more
-> field, `aliases` (`add_aliases` on the `PATCH`), two more `reason` words, one optional key in the
+> field, `aliases` (`add_aliases` and `remove_aliases` on the `PATCH`), two more `reason` words, one optional key in the
 > agent's failure (`library_drive.path`), one more activity row (`library_drive.refused`), one column (`schema.md`, 0135), and "Which names are
 > compared", which replaces the check of what the engine bound. Amendment 116 has been in no
 > release, so no behaviour migrates.*
@@ -10986,12 +10986,18 @@ and nothing else. Every write and every delete below changes rows only.
   answer, in byte order): other absolute paths on the host that lead to the root's directory, or to
   a part of what is in it. Pooled storage has them: one share under a pooled path and under a path
   on each disk. There is no limit per drive; the 64 names per host cap them (below). **An alias reserves a name and does nothing else**: it is never bound,
-  and nobody checks where it leads. **Aliases can be added later and never taken away.** Added,
-  because a pool gains disks, and a drive that could not follow would have to be released and
-  declared again, which forgets whose folder is whose. Never taken away, because a mount or a
-  runtime may still use the name. **A wrong alias is dear**: one that overlaps a directory of the
-  agent's own makes every launch with a drive on that host fail, and the only way out is to retire
-  the drive and release it, which forgets its folder records. More than 63 entries, or one entry
+  and nobody checks where it leads. **Aliases can be added and removed later**: a pool gains and
+  loses disks, and a mistake must not cost the record of whose folder is whose. Removing one is safe
+  for what runs, because Quasar lets nothing be mounted under a reserved name: adding it is refused
+  while a declared mount or a runtime it knows of uses it, and from then on every such mount is refused. **What it
+  gives up is the protection**: from then on the name is one nobody declared (§Reserved roots, "A name nobody
+  declared is not noticed").
+- **Quasar cannot check an alias, so the admin does.** A pooled path and a path on one disk are
+  different directories to the host, with different device and inode numbers, and the second holds only a part
+  of the first; no test tells a right alias from a wrong one. The admin page asks the admin to look at
+  each alias on the host, and to confirm it, before it saves. A wrong alias protects nothing, and one
+  that overlaps a directory of the agent's own makes every launch with a drive on that host fail until it is
+  removed; the activity log names it (`library_drive.refused`). More than 63 entries, or one entry
   twice, is `400 validation_failed`.
 - `enabled` (optional on write, default `true`): a disabled drive is carried by no session
   scheduled from then on.
@@ -11166,8 +11172,8 @@ have a second name on its host: a symlink, the same disk mounted twice, a pooled
 on one disk. When that name is neither the root nor an alias, Quasar cannot tell that it is the same
 place. **An app with a mount under such a name gives everyone who uses the app every user's folder on
 the drive**: to read, and to change unless the mount is read-only. Preventing that is the operator's
-part: declare every other name as an alias, before the drive is deleted, as a retired drive takes no
-more, and never mount one into an app. A runtime that started before the host's first drive is judged
+part: declare every other name as an alias, before the drive is deleted, as a retired drive's aliases
+cannot change, and never mount one into an app. A runtime that started before the host's first drive is judged
 by the names it was given, so declare the first drive while no session runs on that host.
 
 #### Which names are compared *(Amendment 143, DRAFT, not signed)*
@@ -11221,8 +11227,8 @@ A host has at most 64 reserved roots; a `POST` beyond that is refused `409 confl
 is released. *(Amendment 143, DRAFT, not signed)* Aliases count, so a `PATCH` that adds one can be
 refused the same way. Each host has its own 64, live and retired together, and no drive has a limit of
 its own. The admin sees the refusal on the write (`reason` `too_many_roots`): `message` says how many
-names the host has, how many this write adds and that the limit is 64, and that releasing a retired
-drive frees its root and aliases. Nothing is stored; every drive the host already has keeps working.
+names the host has, how many this write adds and that the limit is 64, and that removing an alias frees
+its name and releasing a retired drive frees its root and aliases. Nothing is stored; every drive the host already has keeps working.
 
 **Deleting a drive retires it. It does not release its root.** A retired drive is not a drive
 any more: no drive route but `POST …/{id}/release` and `GET …/{id}/folders` answers for it, no
@@ -11307,9 +11313,10 @@ the host (`DELETE /v1/hosts/{id}`) removes its drives and its retired roots, and
 with them. The host on the control plane's own machine cannot be forgotten
 (`409 host_not_removable`); there only the agent's proof clears it. The `message` says whether waiting clears it.
 
-**`PATCH /v1/admin/library-drives/{id}`** — `{ "name"?: string, "enabled"?: bool, "add_aliases"?: [string…] }`, the only
-writable fields; at least one. *(Amendment 143, DRAFT, not signed)* `add_aliases` holds names to add;
-one the drive already has is no change, and no route removes one. Only the names it adds are compared. `200` with the `LibraryDrive`. A repeat of the current values is a `200`
+**`PATCH /v1/admin/library-drives/{id}`** — `{ "name"?: string, "enabled"?: bool, "add_aliases"?: [string…], "remove_aliases"?: [string…] }`, the only
+writable fields; at least one. *(Amendment 143, DRAFT, not signed)* `add_aliases` holds names to add
+and `remove_aliases` names to remove. One the drive already has, or has not, is no change; the same name in both is
+`400 validation_failed`. Only an added name is compared, with the removed ones already gone. A removal is never refused for its own sake; a `PATCH` is applied whole or not at all. `200` with the `LibraryDrive`. A repeat of the current values is a `200`
 no-op and is not audited. Enabling re-runs the two control-plane checks above. **A `PATCH` that only
 disables is always accepted**, whatever is running: it is the admin's one switch for a drive
 that is broken or gone. One that also renames can still answer `409` `name_taken`, *(Amendment 143, DRAFT, not signed)* and one that also adds an alias that alias's refusals. `400 validation_failed`; `404 not_found` (also for a retired drive); `409 conflict`
@@ -11696,7 +11703,8 @@ can make the directory again: the folders route names it, and it must be owned b
 identity. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* For an accepted folder the operator puts the
 library back instead: an empty directory passes the launch and shows no games. For `root_in_use` another app container on the host still has a mount under a reserved name *(Amendment 143, DRAFT, not signed)*; the
 launch succeeds once that container is gone. *(Amendment 143, DRAFT, not signed)* When the activity log names
-another drive, retire that drive and release it: disabling it frees no name.
+another drive, remove the alias there; disabling that drive frees no name. When it names a root, or an
+alias of a retired drive, retire that drive and release it.
 
 **A root declared over where a host keeps its homes** passes rule 1 of §Reserved roots only when the
 control plane does not know the homes root, or when that is moved there later *(Amendment 143, DRAFT, not signed)*. From then on the agent refuses every managed-home launch on that host
@@ -11901,7 +11909,7 @@ written fails the write, and neither is stored.
 | `library_drive.folder_detach` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` (absent for a folder of no user), and `existing_library`, the state the folder had |
 
 *(Amendment 143, DRAFT, not signed)* `create`, `delete` and `release` also carry `aliases` when the
-drive has any; an `update` that adds some carries `aliases` and `previous_aliases`.
+drive has any; an `update` that adds or removes some carries `aliases` and `previous_aliases`.
 
 Names and paths are stamped into `details`, so a row stays readable after the drive is gone
 (§Audit-log names). The activity log is admin-only, like the paths. A retirement that an app
