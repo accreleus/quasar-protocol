@@ -4325,6 +4325,35 @@ the session goes terminal and this endpoint answers `409` instead, which IS fata
 > who launches a session — that is inherent to browser TURN, not a property of this contract.
 > Deployments should issue ephemeral (time-limited) TURN credentials rather than a shared static
 > password. Like `signaling.token`, `ice_servers` is never written to the admin activity log.
+>
+> **Erratum, DRAFT, not signed (accreleus/quasar#1877): what a relay URL says, and what it does
+> not.** No shape and no field changes. A URL in `ice_servers` says how a client may reach that
+> server. What protects that connection depends on the client's ICE implementation, not on the URL.
+>
+> - **Transport, by URL.** `turn:…?transport=udp` is UDP. `turn:…?transport=tcp` is TCP.
+>   `turns:…` is TCP, with TLS where the client's implementation does TLS to a relay. A `turn:`
+>   URL with no `transport` parameter is read differently by different implementations: a
+>   browser uses UDP only, and a GStreamer-based client (`webrtcbin`) tries UDP and TCP. An
+>   operator who wants the same behaviour everywhere writes the parameter.
+> - **Browsers** protect the leg to a `turns:` relay with TLS.
+> - **GStreamer-based clients today do not.** For them the leg to a `turns:` relay is TCP
+>   without TLS, the same as `turn:…?transport=tcp`.
+> - **Media and input are protected end to end either way.** Video, audio and the input channel
+>   are DTLS-protected between the client and the host. A relay, and anyone on the path to it,
+>   carries ciphertext and holds no key. What a relay leg without TLS leaves readable on that
+>   path is the TURN exchange itself: the `username`, the realm and nonce, and the integrity
+>   values computed from the `credential`. The `credential` is not sent.
+> - **What a client shows.** A client that tells its user how a session is connected labels a
+>   relayed session by the transport its own ICE implementation used to the relay (UDP, TCP or
+>   TLS), and says TLS only when that implementation made a TLS connection to the relay. It
+>   does not take the URL's scheme as the answer. A GStreamer-based client shows a `turns:` or
+>   TCP relay as "relay leg: TCP, not TLS-protected (media remains encrypted)". A client MAY
+>   let its user skip relays it would reach over TCP without TLS.
+> - **What the credentials are.** The control plane serves the `username` and `credential` its
+>   operator configured: today one static pair per TURN entry, the same for every client and
+>   every launch, valid until the operator changes it. The advice above to issue time-limited
+>   credentials is advice to a deployment. It is not something a client can rely on, and the
+>   `<ephemeral>` values in the example below are placeholders.
 
 **Response `201` with ICE servers configured** (the same shape on both endpoints):
 ```json
