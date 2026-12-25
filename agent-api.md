@@ -1327,7 +1327,8 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   the `failed` report of a session it was sent `library_drives` for. The control plane accepts
 >   it only for such a session and only when it commits `failed` for that report; otherwise it
 >   discards the value and the payload. When it accepts, it builds the user's text from those
->   two (and `path`, *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*) and discards the report's `error`, `detail` and `app_log_tail`
+>   two, *(Erratum to amendment 143, signed 2026-12-26 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* never from `path`, which only the admin sees, and discards the
+>   report's `error`, `detail` and `app_log_tail`
 >   (`control-api.md` §Library drives, "At launch"). **Never load-bearing for lifecycle**: state transitions key on `state` alone,
 >   never on `reason_code`. *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: one exception, "Amendment 123" below.)*
 >   *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
