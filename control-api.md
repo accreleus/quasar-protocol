@@ -7469,7 +7469,7 @@ the parked id to the play session in the same write that stores the play session
 non-terminal report. If the parked runtime's own cleanup proof arrives first while the play
 session is live (the agent tore it down to build fresh), the hold passes to the play session
 instead of clearing, so the home is never unheld in between.
-*(Amendment 127, DRAFT, not signed, accreleus/quasar#1654.)* It passes in the same way to a play
+*(Amendment 127, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1654.)* It passes in the same way to a play
 session that ended without reaching `running` and still owes its own cleanup proof
 (`sessions.adopter_stop_pending`, `schema.md`): the agent may still be building or stopping an app
 under the play id. Then only the play session's own proof clears the hold, and the cleanup
@@ -7585,7 +7585,7 @@ parks or releases the runtime:
   assign's `app` is the Steam parent app with `-silent`, for the case where the agent builds
   fresh. If the parked row ends before the agent adopted, the ended play row still holds the
   home and its runtime is released as below.
-  *(Amendment 127, DRAFT, not signed, accreleus/quasar#1654.)* That runtime's cleanup proof then
+  *(Amendment 127, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1654.)* That runtime's cleanup proof then
   passes the hold to the ended parked row while its `adopter_stop_pending` is true, as for a claim
   (§Claim).
   *(Amendment 106.)* A parked row is always `webrtc`, including one that holds a `webtransport`
