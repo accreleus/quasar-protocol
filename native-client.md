@@ -203,6 +203,9 @@ Two coexisting representations, by design:
   - `max_height` — per-codec max decode height.
 
   The `hevc` and `av1` entries of `decode` are stored and not consumed.
+  *(Amendment 131, DRAFT, not signed:)* `decode.h264.profiles` is read, for a native client's H.264
+  profile lift (`control-api.md` §`client_type`): without the list `main` is assumed and `high` is
+  not.
 
   *(Amendment 131, DRAFT, not signed, accreleus/quasar-protocol#16. This said HEVC and AV1 were
   placeholders and only H.264 was launchable.)* **H.264, HEVC and AV1 are all launchable.** The
