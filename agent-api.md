@@ -867,6 +867,20 @@ the agent's env): the control plane stores the latest map and returns it as `eff
 **latched** (the values the process is actually using), so a pending-restart discrepancy is
 visible by comparing `effective` against `resolved`. Absent ⇒ `effective` is null.
 *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off 2026-12-14 (delegated sign-off, reported to the owner))* The map also carries **`wt_audio_pacing`** (`on`, `keyed` or `off`) and **`wt_capacity`** (`legacy` or `v2`): the WebTransport sender settings the process latched at start from `QUASAR_WT_AUDIO_PACING` and `QUASAR_WT_CAPACITY`. These two are not catalog knobs: no override sets them and `resolved` has no value for them. So, unlike the rest of the map, they are reported as the agent resolved them, not as configured: an unset, synonymous (`1`, `true`, `0`, `false`) or unrecognised value is reported as the value the agent uses. They are not in `deployment_settings`. They name the settings, not each session's sender: whether a session uses the keyed or paced sender also depends on its encoder, codec, ABR mode and client. An older agent omits them.
+*(Amendment 128, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1784.)* **Exception to "as configured": an encoder
+fallback.** When the auto-selected `vulkan` encoder (an unset `QUASAR_ENCODER` with no override, an RH05
+`automatic` choice, or a `deployment` choice over an unset env) crashed its media probe and every
+usable GPU runs on the same fallback encoder (`nvenc` on NVIDIA, `va` on AMD and Intel), `encoder`
+names that encoder, not the configured one. While the usable GPUs
+run on different encoders it keeps the configured value. An encoder an operator chose is never
+replaced, so this never hides an override. Whether or not `encoder` changes, a fallen-back GPU's `media_probe_gpu<N>` pass and `gpus[].codecs`
+describe that GPU under the encoder it runs on, marked by the readiness check
+**`encoder_fallback_gpu<N>`** (`status: warn`, `source: host_probe`, no `blocks`), whose `summary`
+names both encoders. `deployment_settings` and the RH05 evidence, `resolved_settings` and digests keep
+the configured value. A consumer that compares `effective` with `resolved` therefore reads a
+differing `encoder` as a fallback, not a pending restart, only when the host reports an
+`encoder_fallback_gpu<N>` check and `resolved` is still the encoder that crashed. Any other
+difference keeps its meaning. The agent does not keep a fallback across its own restart.
 
 `deployment_settings` *(RH05, optional for older agents)* is a separate,
 catalog-typed map of the agent's **pre-policy deployment baseline**. An agent
@@ -990,7 +1004,10 @@ probe on this GPU for that codec — so an unknown result is not advertised, and
 restart a GPU reports `["h264"]` until its codec probes have run. The agent derives the set under
 the host's one encoder choice, from what the registry can build on this GPU's render node, minus
 any driver-compatibility exclusion that applies to this GPU, minus every codec without a passing
-probe. **Absent ⇒ the control plane reads this GPU's set as the host's `codecs`** (the
+probe. *(Amendment 128, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1784.)* A GPU on an encoder fallback
+(`effective_settings`, above) is the one exception to the host's one encoder choice: its set is
+derived under the encoder it runs on, and a codec probe passed on the crashed encoder no longer
+counts. **Absent ⇒ the control plane reads this GPU's set as the host's `codecs`** (the
 legacy-agent path; an older agent reports no per-GPU set and behaves exactly as before). Like
 `render_node` and `driver_identity` it is replaced wholesale with the `gpus` set, so a GPU whose
 report omits it stores NULL and inherits, and no keep-if-absent rule of its own applies. The
@@ -2192,6 +2209,7 @@ they can be rendered by one mapping.
 | `backup_failed` | *(appended by amendment 14)* **control-plane target only**, a migrating release on a Quasar-owned database: the pre-update dump could not be taken (the dump failed, or the machine has too little free space for it). Refused **before** the old control plane is stopped, so nothing changed. Never sent on this wire — the control-plane target is applied over its own machine's local socket — and listed here because it shares the attempt's `reason` column and one client-side mapping, like `unsupported`. |
 | `backup_unconfirmed` | *(appended by amendment 14)* **control-plane target only**, a migrating release on an operator-supplied (external) database, applied without the operator's confirmation that a current backup exists (`control-api.md` `external_backup_confirmed`). Refused at admission, so nothing changed. Never sent on this wire, for the same reason as `backup_failed`. |
 | `interrupted` | *(appended by amendment 14)* the recovery actor, the container engine or the machine restarted part-way, **before** the old container had been taken out of service, and on its next start the recovery actor settled the attempt as **nothing changed** (the partial new container is removed). It is never retried on its own; the operator or the unattended schedule starts a new attempt. An interruption **after** the old container was stopped is not this reason: the actor continues to verification and reports the ordinary outcome, restoring on failure. *(Clarification, #362.)* In a request naming several components, `interrupted` describes the component being replaced when the restart came: that component was not changed and later ones were never touched, while components earlier in the list that were already replaced and verified stay on their new digests (ADR 0004 amendment, "one service per failure"), and `output` names them. For the recovery actor's own component, its old container counts as taken out of service once the running actor has released the machine's lease to its successor. |
+| `rolled_back` | *(Amendment 136, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1870: appended)* **control-plane target only**: the update succeeded, and the operator's `restore` then put back the database from before it and the control plane that database matches. The one reason that says the update itself succeeded. Never sent on this wire, for the same reason as `backup_failed`. When it is recorded, and what `output` says: `control-api.md` §"Migrating updates", "A restore undoes the update it goes back below". |
 
 **The five amendment-14 reasons are appended** after the two signature reasons, so no existing
 identifier changes position, and they are emitted only for an `owned` host or an owned
@@ -3023,6 +3041,45 @@ during the never-connected idle reap's teardown is followed by that reap's `fail
 whatever its value. A stop the agent did not take is sent again, §Reconnection &
 reconciliation.)*
 
+*(Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1880. No message, field, value or capability is new.)*
+**The teardown bound.** An agent gives one session end **90 s** in all. The clock starts when
+the agent receives the first `session_stop` for a session it runs, or when it decides the end
+itself (an idle reap, a peer that left, a game that exited, a drain), whichever comes first. A
+repeated `session_stop` does not restart it. It is one deadline for the whole teardown, which
+every step inherits: ending the client's transports, the wait for a game to quit and finish its
+exit cloud sync, the app container's stop, the pipelines. It is not a limit per step.
+- **The cloud-sync wait gives way.** The wait for a Steam game to quit and finish its exit cloud
+  sync is at most 30 s, as before, and at most what the deadline leaves once the container
+  stops after it are kept back: two stops of the configured window
+  (`QUASAR_APP_STOP_TIMEOUT_SECS`, 10 s by default) and 12 s, so 32 s by default. An agent with
+  the default window that reaches the teardown within 28 s of the stop therefore waits the
+  whole 30 s. One that reaches it later waits less, down to nothing: that is a stop which
+  arrived while the agent was inside an app swap, which it finishes or abandons first. So does
+  one with a window above 24 s; from 39 s the kept-back time takes the whole deadline, and the
+  forced stop below can cut the window short. The game is still asked to quit, and the
+  container stop that follows gives it that stop's own window.
+- **At the deadline**, checked on each heartbeat while the agent is connected, an agent whose
+  teardown has not finished stops the session's app containers itself, by the engine's stop and
+  then its kill, and asks again every 30 s until the teardown has finished: a teardown stuck
+  before its launch can still start a container. This is what takes the home's
+  mount away when the teardown is stuck somewhere else.
+- **What it reports.** Nothing new and nothing early. The terminal `session_state` is sent only
+  when the teardown has in fact finished, and with `terminal_home_cleanup_v1` only when the
+  cleanup is proven, as before. Until then the session stays in `heartbeat.running_sessions`.
+  The deadline never makes an agent report `stopped` or `failed` for a session whose encoder,
+  pipelines or containers may still exist: an explicit `running_sessions` list without a session
+  is the agent's statement that it holds nothing of that session, unless it reported the
+  session's runtime held (`runtime_held`).
+- **What the bound is not.** It is not a promise that the terminal report arrives within 90 s.
+  A teardown stuck where the agent cannot interrupt it (an encoder or pipeline call that does
+  not return) stays listed until the agent restarts, whose boot sweep removes what is left. What
+  the control plane does with a session that stays `stopping` is in `control-api.md` §Session
+  lifecycle fields, "The teardown bound".
+- **A held runtime** (amendment 39) that is released is torn down under the same deadline. It is
+  not listed, as before.
+- **An agent without this amendment** keeps no deadline on the whole teardown. The control
+  plane's side is the same for it.
+
 *(Amendment 39, #759, approved in principle by the operator 2026-10-18; text reviewed before
 landing.)* `reason` also takes `parked_expired | parked_evicted | parked_superseded`, which stop a
 parked session: its idle deadline passed, a launch needed its room, or its user launched an app
@@ -3777,7 +3834,7 @@ public address — the control plane is the single ingress (essential for NAT/K8
 A `signaling` envelope wraps the signaling message (`offer`/`answer`/`ice`/`restart_ice`/
 `bye`/`error`):
 ```json
-// control -> node (client's answer / ICE, and a "client attached" notice)
+// control -> node (client's answer / ICE / restart_ice; an attach itself sends nothing: Amendment 131, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)
 { "type": "signaling", "session_id": "<uuid>", "msg": { "type": "answer", "sdp": "..." } }
 { "type": "signaling", "session_id": "<uuid>", "msg": { "type": "ice", "candidate": { "candidate": "...", "sdpMid": "0", "sdpMLineIndex": 0 } } }
 { "type": "signaling", "session_id": "<uuid>", "msg": { "type": "restart_ice", "pc": "video" } }
@@ -4332,9 +4389,12 @@ identifies a candidate by `(revision, content_sha256)`, not revision alone: a
 fresh attempt at the same revision with a different digest after a changed
 deployment baseline is valid only if all current prerequisites pass **and**
 `group`, `scope` and `settings` are byte-identical to the journaled candidate
-at that revision. Only deployment-resolved values in `resolved_settings` and
-their prerequisite facts may differ; any other equal-revision difference is
-`attempt_conflict`. A revision below the agent's high-water mark is rejected.
+at that revision. *(Amendment 137, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1801)* Only
+deployment-resolved and automatic-resolved values in `resolved_settings` and their
+prerequisite facts may differ; any other equal-revision difference is `attempt_conflict`.
+A changed device or driver fact may give the same `settings` another resolution at the same
+revision, and the agent checks that resolution against its own as for any offer.
+A revision below the agent's high-water mark is rejected.
 The journal retains `(group,scope,settings)` at each group's high-water
 revision across terminal results, revocation and compaction; a digest alone
 cannot enforce the equal-revision fence.

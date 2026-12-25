@@ -2148,8 +2148,11 @@ paths:
             explicit stream.codec the placed host cannot encode - that arm leaves the launch path
             (the codec is now a placement gate; see 503) and survives only on the certification
             bench. home_in_use carries Retry-After when the session holding the home is stopping.
+            home_conflict with reason teardown_pending answers a launch on a home whose last
+            session ended before its host finished ending it (control-api.md, "The teardown
+            bound"); no Retry-After.
           headers:
-            Retry-After: { description: "delta-seconds; sent with home_in_use only when the session holding the home is stopping.", schema: { type: integer, minimum: 0 } }
+            Retry-After: { description: "delta-seconds; sent with home_in_use only when the session holding the home is stopping. At most 2; see control-api.md, 'The teardown bound'.", schema: { type: integer, minimum: 0 } }
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
         "426": { $ref: "#/components/responses/ClientOrMediaEngineTooOld" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -5889,7 +5892,10 @@ components:
             (accreleus/quasar#1133), on 503 capacity_exhausted: steam_restarting, on every one a
             launch gets while the caller's parked session is stopping (a claim that fails stops
             it) or the caller's released runtime holds the home (control-api.md §Warm Steam,
-            "Claim" and "Park on exit"); the client keeps its automatic retry. Amendment 116,
+            "Claim" and "Park on exit"); the client keeps its automatic retry. On 409
+            home_conflict: teardown_pending (the home's last session ended before its host finished
+            ending it; it clears by itself, control-api.md "The teardown bound").
+            Amendment 116,
             on 409 conflict from a library-drive write: name_taken, container_path_taken,
             container_path_collides, overlaps_root, overlaps_mount, overlaps_home, in_use (a
             runtime on that host may still be bound to the path; it clears by itself),
@@ -6941,14 +6947,14 @@ components:
           type: [string, "null"]
           description: >-
             The profile the session was launched from; null for a legacy/tier/override launch.
-            UI-P4: this is now a LAUNCH PROFILE id, i.e. the USER'S PICK. The rung it resolved to
-            is stream_profile_id.
+            UI-P4: this is now a LAUNCH PROFILE id: the user's pick, or the one the server resolved
+            when none was named. The rung it resolved to is stream_profile_id.
         stream_profile_id:
           type: [string, "null"]
           description: >-
             UI-P4: the RUNG this launch resolved to (e.g. "1080p60-h264"). Always serialized; null
             for every pre-UI-P4 session and for any legacy/tier/override/console launch. profile_id
-            answers "what did the user pick", this answers "what did they get" - and because a rung
+            answers "which launch profile was launched", this answers "what did they get" - and because a rung
             carries its own resolution, the two can legitimately disagree about width/height/fps/
             bitrate. The `stream` block below is always the truth for the running session.
         stream: { $ref: "#/components/schemas/Stream" }
@@ -7217,7 +7223,7 @@ components:
       required: [app_id]
       properties:
         app_id: { type: string, format: uuid }
-        profile_id: { type: string, description: "User-facing selector (AS10-03)." }
+        profile_id: { type: string, description: "User-facing selector (AS10-03). Absent: the server resolves one, skipping a default this device cannot run (control-api.md §Launch by profile)." }
         client_type: { type: string, enum: [browser, native], description: "Absent ⇒ browser." }
         mic: { type: boolean, description: "Microphone capture request (2026-08-02). Absent ⇒ false. Granted only when instance setting mic_capture_enabled is on; an ungranted request is not an error — the session stream body reports the granted state." }
         transport: { $ref: "#/components/schemas/TransportPreference" }
@@ -8812,7 +8818,9 @@ components:
         migrating release, external database, no external_backup_confirmed) and interrupted
         (the actor, engine or machine restarted before the old container was taken out of
         service; settled, never retried). Amendment 14 also confirms signature_missing and
-        signature_invalid as members. Full per-value semantics: agent-api.md §release_state.
+        signature_invalid as members. rolled_back (control plane only) is an update that
+        succeeded and that an operator's restore of the database then undid. Full per-value
+        semantics: agent-api.md §release_state.
       enum:
         - updater_absent
         - busy
@@ -8833,6 +8841,7 @@ components:
         - backup_failed
         - backup_unconfirmed
         - interrupted
+        - rolled_back
     ApplyComponentDigest:
       type: object
       description: >-
@@ -8938,7 +8947,8 @@ components:
             NEVER a credential or an environment value. Amendment 14 (#353): a failed
             MIGRATING control-plane attempt on an owned machine is never restored
             automatically, and its output ends with the one-line restore command naming
-            pre_update_dump and the version it returns to.
+            pre_update_dump and the version it returns to. Except reason rolled_back: its
+            restore has already run, so its output names that restore and ends with no command.
         pre_update_dump:
           type: [string, "null"]
           maxLength: 255
@@ -9932,7 +9942,7 @@ components:
     GPUAvailability:
       type: object
       description: "One GPU's capacity from GET /v1/hosts/{id}/gpus."
-      required: [gpu_id, gpu_index, vendor, model, vram_mb_total, vram_mb_reserved, vram_mb_used, vram_mb_free, vram_sampled_at, slots_total, slots_reserved, active_sessions, render_node, codecs]
+      required: [gpu_id, gpu_index, vendor, model, vram_mb_total, vram_mb_reserved, vram_mb_used, vram_mb_free, vram_sampled_at, slots_total, slots_reserved, active_sessions, render_node, codecs, teardown_holds]
       properties:
         gpu_id: { type: string }
         gpu_index: { type: integer }
@@ -9982,6 +9992,18 @@ components:
             as h264-only; like HostSettingsResponse.codecs it is deliberately NOT normalised to
             ["h264"] here, because "never reported" and "reported h264 only" need different
             operator advice. HostSettingsResponse.codecs keeps serving the host union.
+        teardown_holds:
+          type: array
+          description: >-
+            Additive, always serialized. The ended sessions whose host has not finished ending
+            them: while any is listed no new session is placed on this GPU. Empty when none.
+            See control-api.md, "The teardown bound".
+          items:
+            type: object
+            required: [session_id, since]
+            properties:
+              session_id: { type: string }
+              since: { type: string, format: date-time, description: When the session's row ended. }
     GPUsResponse:
       type: object
       required: [items]
