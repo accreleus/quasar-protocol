@@ -11053,8 +11053,8 @@ under":
    §`session_assign`, `library_drives`, "No other bind of the root").
 3. **The agent.** Every `session_assign` and `session_swap_app` sent on a connection that
    supports drives carries the host's reserved roots (`agent-api.md`, `reserved_roots`), read
-   when the command is enqueued: the list is live, unlike a scheduled set. **A command whose list
-   cannot be read is not sent, on any connection:** nothing is queued, the session waiting for it
+   when the command is enqueued: the list is live, unlike a scheduled set. **While that list
+   cannot be read, neither command and no `session_start` is sent, on any connection:** nothing is queued, the session waiting for it
    ends `failed` as for any start it cannot send, and an admitted swap is resolved `rejected`. The agent refuses
    any ordinary mount whose source overlaps one, for every session, whether or not it carries
    a drive. It compares both paths as written, after lexical cleaning only, and that is not
@@ -11167,7 +11167,8 @@ runtime that happens by itself. For a hold awaiting repair, or one whose session
 only the agent's proof does it while the host has a record: the audited repair
 (`POST /v1/admin/storage/home-claims/release`) takes only a claim with no owner host. Forgetting
 the host (`DELETE /v1/hosts/{id}`) removes its drives and its retired roots, and this refusal
-with them. The `message` says whether waiting clears it.
+with them. The host on the control plane's own machine cannot be forgotten
+(`409 host_not_removable`); there only the agent's proof clears it. The `message` says whether waiting clears it.
 
 **`PATCH /v1/admin/library-drives/{id}`** — `{ "name"?: string, "enabled"?: bool }`, the only
 writable fields; at least one. `200` with the `LibraryDrive`. A repeat of the current values is a `200`
@@ -11569,7 +11570,8 @@ Nothing here reaches a non-admin except:
 No route outside
 `/v1/admin/library-drives` serves a drive, a `host_path`, a `container_path`, a folder name or
 a subject, and `sessions.library_drives` is on no session read shape and in no diagnostic
-export. Nothing the agent wrote about a drive failure is shown to a user.
+export. Apart from the agent's two fixed texts above, nothing the agent wrote about a drive
+failure is shown to a user.
 
 ### Audit
 
