@@ -4527,6 +4527,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `severity: info | warn | err`; the feed accepts the optional filters `?action=` (prefix),
 `?actor_user_id=`, `?target_type=`, `?since=` and `?q=`. The **action vocabulary in use** is
 `app.delete` · `app.entitlement.{grant,revoke,set_mode}` · `app.artwork.{set,upload,cleared,reresolve}` ·
+`app.entitlement.sessions_stopped` · `compat_tool.sessions_stopped` *(Amendment 130, DRAFT, not signed)* ·
 `app.library.rule.{set,delete}` · `library.scan.force` · `runtime_preset.{create,update,delete}` ·
 `stream_profile.*` · `launch_profile.*` · `host.{drain,uncordon,delete,restart}` ·
 `host.recovery.release` *(amendment 51)* ·
@@ -6688,7 +6689,9 @@ plane re-runs it at startup and every 60 s. It works on an already-disabled tool
 repeat `force-remove` sets the mark again and stops every session that still holds the name.
 `200 { "tool": CompatTool, "mappings_cleared": 3, "default_cleared": false, "sessions_stopped": 2 }`.
 `sessions_stopped` counts the first pass. `404 not_found`; `409 conflict` a Valve build (Quasar
-installs none). Audited as `compat_tool.force_remove` with the counts. Ending users' sessions is the point: use it only when
+installs none). Audited as `compat_tool.force_remove` with the counts.
+*(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* What the stop step
+stopped is recorded in a second row, `compat_tool.sessions_stopped` (§Audit). Ending users' sessions is the point: use it only when
 the tool itself must not run again.
 
 **`PUT /v1/admin/compat-tools/default`** — `{ "tool_id": "<uuid>|null" }`. Sets or clears the
@@ -7294,7 +7297,9 @@ claim fails like any other check and the parked session is superseded.
 ### Audit
 
 Every row names its **actor, the tool's tag and SHA-512, and the target hosts**. Each accepted
-admin write writes one `admin_activity` row, actor the admin:
+admin write writes one `admin_activity` row, actor the admin.
+*(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* A force-remove writes a second row
+once its stop step ran; the tag, SHA-512 and hosts are on the first, which it names:
 
 | action | target | details |
 |---|---|---|
@@ -7303,7 +7308,8 @@ admin write writes one `admin_activity` row, actor the admin:
 | `compat_tool.default.set` | `instance` | `tool_id`, `previous_tool_id`, and `tag`/`sha512` of each GE tool named |
 | `compat_tool.mapping.set`, `compat_tool.mapping.clear` | type `compat_tool_mapping`, id `steam:<appid>` | `tool_id`, `forced`, the previous values, and `tag`/`sha512` of each GE tool named |
 | `compat_tool.delete` | the tool | `tag`, `sha512`, `host_ids: []` (never enabled, so on no host) |
-| `compat_tool.force_remove` | the tool | `tag`, `sha512`, `host_ids` (every host in scope), `mappings_cleared`, `default_cleared`, `sessions_stopped`, and the stopped session ids (at most 100). *(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* `sessions_stop_failed: true` when stopping them did not complete; the stop is retried, and what a retry stops is not added to the row |
+| `compat_tool.force_remove` | the tool | `tag`, `sha512`, `host_ids` (every host in scope), `mappings_cleared`, `default_cleared`, `sessions_stopped`, and the stopped session ids (at most 100). *(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* the last two are no longer on this row; `compat_tool.sessions_stopped` carries them. A row written before this change keeps them, so a reader accepts both |
+| `compat_tool.sessions_stopped` | the tool | *(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* the outcome of a force-remove's first stop pass: `activity_id` (the `id` of its `compat_tool.force_remove` row), `sessions_stopped`, `stopped_session_ids` (at most 100, with `stopped_session_ids_truncated: true` when cut; `[]` when none), and `sessions_stop_failed: true` when the pass did not complete. Always written once the pass ran, also when it stopped nothing, so a missing row means "not recorded", not zero. What a later pass stops is not recorded |
 
 The control plane's own marks are audited with a `null` actor (the system): `compat_tool.name_conflict`
 (target the tool; details `tag`, `sha512`, the reported `name`, the reporting `host_id`, `run_id`)
@@ -9654,9 +9660,18 @@ presentation only** and borrows **everything executable** from its parent at lau
 > - **Audit:** the `app.entitlement.revoke` and `app.entitlement.set_mode` activity rows gain
 >   `sessions_stopped` and up to 50 `stopped_session_ids`. A stop made by the sweep has no
 >   acting admin and writes no activity row.
+>   *(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* These keys, and
+>   `sessions_stop_failed` below, are no longer on those two rows. Once the route's stop ran, it
+>   writes a second row, `app.entitlement.sessions_stopped`, with the same actor and target:
+>   `activity_id` (the first row's `id`), `sessions_stopped`, up to 50 `stopped_session_ids`
+>   (absent when none), and `sessions_stop_failed: true` when the stop did not complete. It is
+>   written also when nothing was stopped, so a missing second row means "not recorded", not
+>   zero. Mode `all` runs no stop and writes none. Rows written before this change keep the keys
+>   on the first row, so a reader accepts both.
 > - **If a route's stop fails:** the route still answers its normal `204` / `200`, because the
->   access is removed and a retried request would not sweep again. The activity row carries
->   `sessions_stop_failed: true` and the sweep stops what is left. The flag is also set when a
+>   access is removed and a retried request would not sweep again. The activity row
+>   *(Amendment 130, DRAFT, not signed, accreleus/quasar#1856)* (the second one)
+>   carries `sessions_stop_failed: true` and the sweep stops what is left. The flag is also set when a
 >   session went `stopping` but its `session_stop` could not be queued for the agent; that
 >   session is still counted and listed, and the heartbeat re-send delivers the stop.
 > - **What does not trigger it:** mode `all` stops nothing. Disabling an app (`enabled`,
@@ -11854,9 +11869,6 @@ Two new response fields on every item:
   silently-stale copy of the users table. `null` when the actor row is gone (the audit table
   keeps **no FK** on `actor_user_id` precisely so a deleted admin does not take their history
   with them) and `null` when the event had no actor.
-  *(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* Append-only means that the
-  operation that wrote a row may complete that row's `details` as its outcome becomes known, and
-  that a row takes no other update and is never deleted.
 - **`severity`: `info | warn | err`** — **derived from `action`, never stored, never
   client-supplied**, so every consumer colours the same row the same way and a stored value
   can never contradict its action:
@@ -11982,9 +11994,7 @@ the ids that matter most in practice are the nested ones, and one map with one r
 **Derived at read time and never stored**, exactly as `actor_username` and `severity` already
 are (§4 above). The log is append-only, so a rename must show the *current* name; a name
 copied into the row at write time would make the feed a silently-stale second copy of the
-tables it names. *(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* The
-operation that wrote a row may still complete that row's `details` as its outcome becomes known;
-a row takes no other update and is never deleted.
+tables it names.
 
 **Except where read time cannot answer.** When the entity has been hard-deleted there is
 nothing left to join against, and that is precisely the row an operator most wants to read.

@@ -1353,9 +1353,6 @@ existing row reads NULL, no backfill.
 Append-only administrative audit history. `actor_user_id` is nullable so deletion of a user does
 not erase history; the UUID value is retained without a foreign key. `details` is bounded sanitized
 JSONB and must never contain credentials or signaling payloads.
-*(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* The operation that
-wrote a row may complete that row's `details` as its outcome becomes known (for example, the
-sessions a removal stopped); a row takes no other update and is never deleted.
 
 ```sql
 CREATE TABLE admin_activity (
