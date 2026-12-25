@@ -11853,6 +11853,9 @@ Two new response fields on every item:
   silently-stale copy of the users table. `null` when the actor row is gone (the audit table
   keeps **no FK** on `actor_user_id` precisely so a deleted admin does not take their history
   with them) and `null` when the event had no actor.
+  *(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* Append-only means that the
+  operation that wrote a row may complete that row's `details` as its outcome becomes known, and
+  that a row takes no other update and is never deleted.
 - **`severity`: `info | warn | err`** — **derived from `action`, never stored, never
   client-supplied**, so every consumer colours the same row the same way and a stored value
   can never contradict its action:
@@ -11978,7 +11981,9 @@ the ids that matter most in practice are the nested ones, and one map with one r
 **Derived at read time and never stored**, exactly as `actor_username` and `severity` already
 are (§4 above). The log is append-only, so a rename must show the *current* name; a name
 copied into the row at write time would make the feed a silently-stale second copy of the
-tables it names.
+tables it names. *(Amendment 130, DRAFT, not signed, accreleus/quasar#1856:)* The
+operation that wrote a row may still complete that row's `details` as its outcome becomes known;
+a row takes no other update and is never deleted.
 
 **Except where read time cannot answer.** When the entity has been hard-deleted there is
 nothing left to join against, and that is precisely the row an operator most wants to read.
