@@ -13870,9 +13870,9 @@ administrator approves the candidate under the rules above.
   resolved digest again equals `applied_digest` and the current connection's **verified** active
   snapshot, the group is served as `applied` without an approval, as for a deployment baseline
   above. A seed cannot take this path. A candidate that fails leaves the group `failed` and the
-  host on its last verified configuration; it is offered again, and only a new approval or a
-  verified applied journal entry for the desired digest ends `failed`. Approving a candidate
-  stores it: the group is `pending` with the candidate's `desired_digest`, and stays so if that
+  host on its last verified configuration; it is offered again, and
+  stays `failed` until a candidate is verified applied or a new revision is saved. Approving a candidate for an
+  `applied` group stores it: the group is `pending` with the candidate's `desired_digest`, and stays so if that
   approval ends without starting. Until the readback above is available (host offline, Automatic
   unresolved), such a group is served `pending`.
 - This amendment changes nothing for a group without an `automatic` choice; the
