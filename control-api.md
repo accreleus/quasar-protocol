@@ -5060,7 +5060,7 @@ transport does not count.
   `stopping`, it is stored `stopped`, with `end_reason: idle_timeout`, `error_message` `null`, and
   that text in `state_detail`. Unchanged.
 - **None ever did.** The launch failed to connect. The agent sends no `stopping`
-  *(Amendment 123, DRAFT, not signed: amended, a host with `idle_reap_stopping_v1` sends one, "With
+  *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: amended, a host with `idle_reap_stopping_v1` sends one, "With
   `idle_reap_stopping_v1`" below)*: it tears the session down, then reports `failed` with `end_reason: idle_timeout`, `reason_code:
   client_never_connected` and the error text `idle: transport never established`. The row is
   stored `failed`, with `end_reason: idle_timeout`, `failure_code: client_never_connected`, that
@@ -5075,7 +5075,7 @@ transport does not count.
     `running`, a launch the server refuses while that session is live (`409 home_in_use`, "is
     already running") is refused in this window too, until the `failed` report
     (accreleus/quasar#1862).
-    *(Amendment 123, DRAFT, not signed: amended. This sub-item describes a host or a control plane
+    *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: amended. This sub-item describes a host or a control plane
     without `idle_reap_stopping_v1`; with it the row reads `stopping` and the edge is closed,
     "With `idle_reap_stopping_v1`" below.)*
   - **"Under this session id":** a session that adopted a runtime (§Warm Steam) counts from its
@@ -5085,7 +5085,7 @@ transport does not count.
 
 A client reads `end_reason`, not `state`, to recognise either case: both carry `idle_timeout`.
 
-*(Amendment 123, DRAFT, not signed, accreleus/quasar#1862. Additive: no route, field, code or enum value
+*(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1862. Additive: no route, field, code or enum value
 is new.)*
 **With `idle_reap_stopping_v1`: the never-connected reap reads `stopping` while it tears down.**
 This amends two sentences of the erratum's "None ever did" above: "The agent sends no `stopping`"
@@ -5167,8 +5167,8 @@ for the idle reap of a session no client's media transport ever connected to:
   doing so. **This amendment sets no bound on the teardown**, and the agent keeps none on the
   whole of it: a client bounds its own wait.
 - **The agent's connection ends during the teardown.** A `stopping` row does not outlive its
-  agent's connection (amendment 99): when that connection drops, when the agent registers again, or
-  when the control plane restarts, the row is ended `stopped`, with `end_reason: idle_timeout` and
+  agent's connection (amendment 99): when that connection drops, or when the agent registers again
+  (after a control-plane restart included), the row is ended `stopped`, with `end_reason: idle_timeout` and
   no `failure_code`, and the agent's later `failed` is dropped. Without the capability the row is
   `running` there, is kept through the reconnect, and ends `failed` with the code. This amendment
   gives that case up: such a session reads as an idle end and counts as play time. A client already
@@ -5407,7 +5407,7 @@ List, newest first, owner-scoped. Same item shape as `GET /v1/sessions/{id}`. *(
 ### `DELETE /v1/sessions/{id}` — stop
 Requests teardown: control plane sends `session_stop` to the agent (`agent-api.md`), session
 goes `stopping → stopped`, reservation released. `202` with the current session body. Idempotent
-on an already-terminal session (`200`/`202`, no error). *(Amendment 123, DRAFT, not signed: a stop
+on an already-terminal session (`200`/`202`, no error). *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: a stop
 during the never-connected idle reap's teardown ends `failed` instead, §Session lifecycle fields,
 "With `idle_reap_stopping_v1`".)*
 

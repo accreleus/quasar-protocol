@@ -664,7 +664,7 @@ and `session_state.end_reason`, and the control plane sends `swap_id`, only on a
 both sides said so. Like every capability it is bound to the connection epoch and every reconnect
 replaces it.
 
-**Idle-reap `stopping` capability.** *(Amendment 123, DRAFT, not signed, accreleus/quasar#1862.)* An agent that
+**Idle-reap `stopping` capability.** *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1862.)* An agent that
 implements "Amendment 123" of §`session_state` includes `"idle_reap_stopping_v1": true` in
 `register`. Absent or false means unsupported. A control plane that stores that report as
 `control-api.md` §Session lifecycle fields says ("With `idle_reap_stopping_v1`") echoes
@@ -1228,7 +1228,7 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   `failed` report of a session it fails because it rejected the client's SDP answer or transport
 >   parameters (an incompatible codec is one cause); the control plane copies `reason_code` to
 >   `sessions.failure_code` in the transaction that writes the `failed`. **Never load-bearing for lifecycle**: state transitions key on `state` alone,
->   never on `reason_code`. *(Amendment 123, DRAFT, not signed: one exception, "Amendment 123" below.)*
+>   never on `reason_code`. *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: one exception, "Amendment 123" below.)*
 >   *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 >   Also defined: `"client_never_connected"`, on the `failed` report of the idle reap of a session
 >   no client's media transport ever connected to (`control-api.md` §Session lifecycle fields,
@@ -1345,14 +1345,14 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   answering a `session_stop` (the control plane already wrote its reason). The control plane
 >   keeps the first reason it recorded; a later one is ignored. Like `reason_code`, never
 >   load-bearing for lifecycle.
->   *(Amendment 123, DRAFT, not signed: one exception, the row's `end_reason` is read together with
+>   *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: one exception, the row's `end_reason` is read together with
 >   `reason_code` for one transition, "Amendment 123" below.)*
 >   *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 >   The idle reap of a session no client's media transport ever connected to sends no `stopping`:
 >   its `failed`, sent once the session is torn down, carries `end_reason: idle_timeout`
 >   (`control-api.md` §Session lifecycle fields, "`idle_timeout` on a session no client attached
 >   to"). Every other idle reap sends `stopping` first, as before.
->   *(Amendment 123, DRAFT, not signed, accreleus/quasar#1862: the sentence "sends no `stopping`" above is
+>   *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1862: the sentence "sends no `stopping`" above is
 >   amended. It holds on a connection without `idle_reap_stopping_v1`. With it, this reap sends
 >   `stopping` first too: "Amendment 123" below.)*
 > - **`swap_id`: string (uuid)** on every report of a swap's progress or resolution: `swapping`,
@@ -1385,7 +1385,7 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >
 >   On a connection without the capability nothing else changes.
 
-> **Amendment 123, DRAFT, not signed — the never-connected idle reap reports `stopping`
+> **Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation — the never-connected idle reap reports `stopping`
 > (accreleus/quasar#1862).** *Additive: one capability (§`register`) and one report, which an
 > agent already sends for every other idle reap. No new field or value.* It amends one sentence
 > of the erratum to amendment 117 above ("The idle reap of a session no client's media transport
@@ -1405,9 +1405,11 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >    `reason_code: "client_never_connected"`, and the RH05 terminal proof where the agent sends
 >    one. It may repeat `end_reason: "idle_timeout"`; the control plane keeps the first.
 >
-> The agent sends the `stopping` only on a connection that echoed the capability. If it holds
-> none, or one without the echo, when the report would go out, it sends no `stopping` and the
-> `failed` alone follows. The `failed` is the same report either way; what a reconnect between
+> The agent sends the `stopping` only on a connection that echoed the capability. On one without
+> the echo it sends none and the `failed` alone follows. A `stopping` raised while the agent holds
+> no connection waits for the next one and follows the same rule there, so it can reach the control
+> plane after the teardown began; the `failed` still follows it.
+> The `failed` is the same report either way; what a reconnect between
 > the two reports does to the row is in `control-api.md` §Session lifecycle fields ("The agent's
 > connection ends during the teardown"). Every other report is unchanged: the idle reap of a
 > session that streamed sends `stopping`, then a `failed` with no `reason_code`; a held game
@@ -2128,7 +2130,7 @@ agent still ends them all, on an `owned` host exactly as on a `registry` one.
 capability in this connection's `register` and the control plane implements it; absent otherwise.
 An older control plane never sends it, so a newer agent stays on the pre-amendment wire.
 
-*(Amendment 123, DRAFT, not signed.)* `"idle_reap_stopping_v1": true` is present when the agent
+*(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.)* `"idle_reap_stopping_v1": true` is present when the agent
 advertised the capability in this connection's `register`, the control plane implements it, and
 this `registered` carries `"session_lifecycle_v1": true`; absent otherwise. An older control plane
 never sends it, so a newer agent sends no `stopping` for that reap.
@@ -2640,7 +2642,7 @@ changes nothing here. No message changes.
 ```
 `reason` ∈ `user_requested | idle_timeout | host_draining | admin | error | entitlement_revoked`.
 The agent tears down and reports `session_state: stopping` → `stopped`. The reservation is
-released when `stopped` arrives. *(Amendment 123, DRAFT, not signed: a `session_stop` that arrives
+released when `stopped` arrives. *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: a `session_stop` that arrives
 during the never-connected idle reap's teardown is followed by that reap's `failed` instead,
 §`session_state`, "Amendment 123".)* *(Amendment 23, #503, signed off by the operator 2026-10-10:
 `entitlement_revoked` is sent when the session's owner lost access to its app, `control-api.md`
