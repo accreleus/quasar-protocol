@@ -49,11 +49,10 @@ info:
 
     MEDIA ENGINE (additive). A client MAY send the request header
     `X-Quasar-Media-Engine` (`<name>` or `<name>/<version>`) on any bearer
-    endpoint. It is read on three operations only, and only where the operator
-    set a floor for that media runtime: POST /v1/sessions,
-    POST /v1/sessions/{id}/signaling-token and
-    POST /v1/sessions/{id}/transport-token, which then MAY answer
-    `426 media_engine_too_old` after the client version gate. Never a 400; a
+    endpoint. It is read on one operation only, POST /v1/sessions, and only
+    where the operator set a floor for that media runtime; the launch then MAY
+    answer `426 media_engine_too_old` after the client version gate. No other
+    operation refuses for the media engine. Never a 400; a request read as
     browser is never refused. See control-api.md §Media engine.
   x-global-request-headers:
     - $ref: "#/components/parameters/ClientVersionHeader"
@@ -2197,8 +2196,6 @@ paths:
     post:
       tags: [sessions]
       summary: Mint fresh signaling coordinates for the same live session.
-      parameters:
-        - { $ref: "#/components/parameters/MediaEngineHeader" }
       responses:
         "201":
           description: Independent single-use token created.
@@ -2206,15 +2203,12 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
-        "426": { $ref: "#/components/responses/ClientOrMediaEngineTooOld" }
         "503": { description: "agent_not_connected — the session's host agent is reconnecting. RETRYABLE: the session is alive and its media may still be flowing; retry with backoff rather than treating this as terminal." , content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /v1/sessions/{id}/transport-token:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
     post:
       tags: [sessions]
       summary: Mint a fresh WebTransport token for the same live session (amendment 54).
-      parameters:
-        - { $ref: "#/components/parameters/MediaEngineHeader" }
       description: >-
         Amendment 54 (accreleus/quasar#1026). Mirrors POST /v1/sessions/{id}/signaling-token:
         owner only, states assigned/starting/running, independent single-use tokens. The endpoint
@@ -2229,7 +2223,6 @@ paths:
         "409":
           description: "session_not_reconnectable (terminal or stopping), or transport_unavailable (the session's transport is webrtc, or its host's WebTransport endpoint is no longer usable; use signaling-token instead; amendment 117: also when the agent holds no WebTransport session for the id, which is temporary while the session is still assigned)."
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
-        "426": { $ref: "#/components/responses/ClientOrMediaEngineTooOld" }
         "503": { description: "agent_not_connected — the agent is reconnecting or did not ack within 5 s. RETRYABLE." , content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /v1/sessions/{id}/swap:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
@@ -4964,13 +4957,15 @@ components:
       required: false
       description: >-
         The media stack that plays the stream, as the client states it: `<name>` or
-        `<name>/<version>`. name is 1 to 32 of a-z 0-9 . _ - (first a letter or digit; read without
-        regard to case), an open set with gstreamer and browser in use. version is that runtime's
-        own version, strict MAJOR.MINOR.PATCH; browser carries none. A value that does not fit is
-        read as absent, never refused. Absent with X-Quasar-Client-Version present reads as
-        gstreamer with no version; absent with neither header reads as browser. Client-stated: it
-        informs compatibility and authorizes nothing. See control-api.md, Media engine.
-      schema: { type: string, maxLength: 65 }
+        `<name>/<version>`, read up to the first comma. name is 1 to 32 of a-z 0-9 . _ - (first a
+        letter or digit; read without regard to case), an open set with gstreamer, browser and
+        none in use; any other name is an unknown engine and proceeds. version is that runtime's
+        own version, strict MAJOR.MINOR.PATCH with no leading v; browser and none carry none.
+        Never refused for itself. With no header, a request carrying Origin reads as browser,
+        else one carrying X-Quasar-Client-Version reads as gstreamer with no version, else
+        browser. Read at launch only. Client-stated: it informs compatibility and authorizes
+        nothing. See control-api.md, Media engine.
+      schema: { type: string }
     ClientVersionHeader:
       name: X-Quasar-Client-Version
       in: header
@@ -5075,9 +5070,9 @@ components:
     ClientOrMediaEngineTooOld:
       description: >-
         Either client_too_old (the shared client version gate, checked first), or
-        media_engine_too_old: the media runtime the request states is below the operator's floor
-        for it, or states no version the server can read. Tell them apart by error.code. Neither
-        is retryable.
+        media_engine_too_old: the launch is read as GStreamer below the operator's floor, or of
+        no version the server can read. Tell them apart by error.code. Neither is retryable. A
+        client that knows media_engine_too_old refuses only the launch.
       content:
         application/json:
           schema:
@@ -5451,7 +5446,7 @@ components:
       type: object
       required: [code, message]
       properties:
-        code: { type: string, description: "e.g. validation_failed, unauthorized, forbidden, not_found, conflict, session_quota_exceeded, home_in_use, home_not_provisioned, parent_app_disabled, profile_ineligible, profile_not_launchable_for_app, no_host_available, capacity_exhausted, host_not_ready, restart_required, stale_revision, unsupported_source, approval_superseded, approval_expired, attempt_conflict, cancel_too_late, retry_exhausted, home_conflict, placement_ineligible, inherited_placement, recovery_uncertain, rate_limited, authorization_pending, slow_down, access_denied, expired_token, reauthentication_required (amendment 102), match_code_mismatch (amendment 103), idempotency_key_reused (amendment 120), internal. Open string, not an enum: new codes are additive and an unknown one falls through to a client's generic per-status branch." }
+        code: { type: string, description: "e.g. validation_failed, unauthorized, forbidden, not_found, conflict, session_quota_exceeded, home_in_use, home_not_provisioned, parent_app_disabled, profile_ineligible, profile_not_launchable_for_app, no_host_available, capacity_exhausted, host_not_ready, restart_required, stale_revision, unsupported_source, approval_superseded, approval_expired, attempt_conflict, cancel_too_late, retry_exhausted, home_conflict, placement_ineligible, inherited_placement, recovery_uncertain, rate_limited, authorization_pending, slow_down, access_denied, expired_token, reauthentication_required (amendment 102), match_code_mismatch (amendment 103), idempotency_key_reused (amendment 120), media_engine_too_old (amendment 125), internal. Open string, not an enum: new codes are additive and an unknown one falls through to a client's generic per-status branch." }
         message: { type: string }
         live_sessions: { type: integer, description: "Present on restart_required." }
         session_id:
@@ -5538,7 +5533,7 @@ components:
         error: { $ref: "#/components/schemas/Error" }
         min_client_version:
           type: string
-          description: "Always present on a 426 - the gate only fires when a floor is configured."
+          description: "Always present on a 426 client_too_old - the gate only fires when a floor is configured."
         latest_client_version:
           type: string
           description: "Present only when the operator configured a latest-version advisory."
