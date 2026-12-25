@@ -382,6 +382,16 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > and while its host has a reserved root the control plane schedules no session on it. An
 > older control plane sends neither, and the agent binds nothing.
 
+> **Amendment 140, DRAFT, not signed — an existing Steam library on a library drive
+> (accreleus/quasar#1887), additive.** One `register` capability, `library_drive_check_v1`, one
+> downstream command, `library_drive_check`, and its one upstream result,
+> `library_drive_check_result`. The agent looks at a library the operator moved into a drive's
+> folder and says whether a session may be given it; it changes nothing on the host. No existing
+> message, field or ack changes: a session gets an accepted folder as any folder that is there
+> (`created: true`). The routes and the rules are `control-api.md` §Library drives, "An existing
+> Steam library". **Compatibility:** an older agent never advertises the capability and is never
+> sent the command; an older control plane never sends it.
+
 ## Transport: one persistent, node-initiated WebSocket
 The node agent **dials** the control plane and holds open a single WebSocket; all agent-API
 traffic flows over it, in both directions. JSON, one message object per WS frame, discriminated
@@ -733,6 +743,12 @@ it built, and a command it received, while it advertised, on any later connectio
 that has a reserved root the control plane sends no `session_assign`, `session_start` or
 `session_swap_app` on a connection that does not advertise it (`control-api.md` §Library
 drives, "Which sessions carry a drive").
+
+**Library-check capability.** *(Amendment 140, DRAFT, not signed)* An agent includes
+`"library_drive_check_v1": true` in `register` only when it answers `library_drive_check` exactly
+as defined (§`library_drive_check`). The control plane counts it only when the same `register`
+also makes the connection one that supports drives (above); alone it is treated as absent. Absent
+or false means unsupported. It is bound to the connection epoch, and every reconnect replaces it.
 
 ### `capacity` — full capacity report
 Sent immediately after `registered`, and again whenever hardware/topology changes. Replaces
@@ -2270,6 +2286,36 @@ are gone. Draining to zero sessions first is the **control plane's** job, done b
 basis. *(Amendment 14:)* replacing the **recovery actor** alone ends no session; replacing the
 agent still ends them all, on an `owned` host exactly as on a `registry` one.
 
+### `library_drive_check_result` — what a library check found (accreleus/quasar#1887)
+> *(Amendment 140, DRAFT, not signed)* *Additive. A new upstream message, sent only as the answer
+> to a `library_drive_check`.*
+
+```json
+{ "type": "library_drive_check_result", "check_id": "<uuid>", "ok": true, "free_bytes": 182536110080 }
+{ "type": "library_drive_check_result", "check_id": "<uuid>", "ok": false,
+  "reason": "unexpected_files", "names": ["config", "userdata"] }
+{ "type": "library_drive_check_result", "check_id": "<uuid>", "ok": false,
+  "reason": "owner_mismatch", "count": 12 }
+```
+- **`check_id`** *(uuid, required)*: the command's.
+- **`ok`** *(boolean, required)*: `true` only when every test of §`library_drive_check` passed.
+- **`reason`** *(string)*: on `ok: false` only, and always there: the word of the first test that
+  failed.
+- **`names`** *(array of 1 to 5 strings)*: with `unexpected_files` only: the first names in byte
+  order, each decoded as UTF-8 with every invalid sequence replaced by U+FFFD and cut to at most
+  255 bytes at a character boundary.
+- **`count`** *(integer, 1 to 1000)*: with `owner_mismatch` only: how many entries have another
+  owner. Counting stops at 1000.
+- **`free_bytes`** *(integer)*: with `ok: true` only: the space free to an unprivileged process on
+  the folder's filesystem. Omitted when the agent could not read it.
+
+A key that does not apply is omitted, never `null`. The message carries no path: paths and causes
+go to the agent's log only.
+
+**The control plane** takes the first result for a check it still waits for, and only from the
+connection it sent the check on; any other is discarded. A result whose shape is not the above, or
+whose `reason` is not a word of §`library_drive_check`, counts as `helper_failed`.
+
 ---
 
 ## Messages — control → node (downstream)
@@ -3422,6 +3468,68 @@ capture, not of any one kind, and they hold for every kind added later:
 **Result.** Exactly one upstream `session_trace_event` with `event: "diag.<kind>"` (below).
 A capture that is accepted and then fails still reports — the same event with `error` set —
 so an admin polling on `capture_id` always terminates on something other than a timeout.
+
+### `library_drive_check` — check an existing Steam library in a drive's folder (accreleus/quasar#1887)
+> *(Amendment 140, DRAFT, not signed)* *Additive. A new downstream command, sent only on a
+> connection that supports drives and advertised `library_drive_check_v1` (§`register`).*
+
+Tells the agent to look at one folder of a library drive into which the operator has moved a Steam
+library (`control-api.md` §Library drives, "An existing Steam library"), and to say whether a
+session may be given it.
+```json
+{ "type": "library_drive_check", "check_id": "<uuid>", "drive_id": "<uuid>",
+  "host_path": "/mnt/disks/games", "folder": "4b0c2f3e-9a51-4e0b-8c1d-2f6f0a7d9e11",
+  "env": { "PUID": "1000", "PGID": "1000" } }
+```
+- **`check_id`** *(uuid, required)*: minted by the control plane, echoed in the result.
+- **`drive_id`**, **`host_path`**, **`folder`** *(required)*: a drive's `id`, root and folder name,
+  as in §`session_assign`, `library_drives`.
+- **`env`** *(object, required)*: the effective `PUID` and `PGID` of the drive's provider app,
+  merged as at launch. Each is a string and is omitted when unset; there is no other key. With them
+  the agent tests the drive identity as it would for a session, though there is none.
+
+**The one answer is `library_drive_check_result`. There is no `ack`.** The agent sends exactly one
+for every check, on the connection the check came on. When that connection is gone it sends
+nothing, then or later.
+
+**The check changes nothing.** It creates, writes, renames and removes nothing on the drive, not
+even to test that it could; it starts no app container; and it does not change which reserved roots
+the agent holds (§`session_assign`, `reserved_roots`). Two checks may run at once, and beside any
+session.
+
+**The tests, in this order. The first that fails is the `reason`.** "As for a session" means
+§`session_assign`, `library_drives`.
+
+| `reason` | it fails when |
+|---|---|
+| `invalid` | an id or `folder` is not in canonical form, `env` is not as above, or `host_path` breaks path rule 1, 2, 4 or 5 of `control-api.md` §Library drives |
+| `overlaps_host_root` | `host_path` is equal to, under or containing the agent's homes root, template root or compatibility-tools directory |
+| `not_allowed` | the mount policy does not admit `host_path` read-write, as for a session |
+| `identity` | the drive identity cannot be settled for `env`, as for a session |
+| `root_unsafe`, `marker_missing` | the root or its marker fails, as for a session |
+| `folder_missing` | `<root>/<folder>` does not exist |
+| `folder_unsafe` | it is a symlink or not a directory, the drive identity does not own it, or its permission bits (`mode & 0777`) are not `0700` |
+| `read_only` | the filesystem or the mount it lies on is read-only, read from the host's mount table |
+| `not_a_library` | it has no `steamapps` that is a real directory (a symlink is not one); or it has a `libraryfolder.vdf` that is not a regular file of at most 1 MiB; or `steamapps` directly holds no regular file named `appmanifest_*.acf` that the helper can open for reading |
+| `unexpected_files` | it directly holds anything but `steamapps` and `libraryfolder.vdf` |
+| `owner_mismatch` | an entry at most three levels below it is not owned by the drive identity's uid and gid (`steamapps` is the first level, a manifest the second, `steamapps/common/<game>` and `steamapps/compatdata/<appid>` the third) |
+| `helper_failed` | the helper could not run or timed out, or the agent could not establish one of the above |
+
+- **`owner_mismatch` comes first where it is the cause.** When a test of `not_a_library` fails only
+  because the helper may not open an entry that another owner has, the answer is `owner_mismatch`.
+- **The helper** is the one a session's drives are prepared by, as the drive identity, with an
+  empty capability set, no network and no devices, and the same 30 s. Here its bind of the root is
+  read-only and not recursive, so it sees what a session would: a mount at or below the folder does
+  not show, and a library that is only mounted there is `not_a_library`.
+- **What it reads.** Names, types, owners, modes and sizes, following no symlink, and of the root
+  only the root itself, the marker and the folder. It opens a manifest to see that it can and reads
+  nothing in it: a manifest's `LastOwner` is a Steam account id. A `libraryfolder.vdf` is not read
+  either: its content id is Steam's.
+- **What it does not find:** a wrong owner deeper than three levels, a game whose directory is a
+  symlink or another mount, and another Steam that uses the library.
+- **What stays with the launch:** `root_in_use` and the five outcomes of "What must be true of the
+  bind", which are about an app container. Every launch also repeats the tests of the root, the
+  marker, the folder and its owner.
 
 ### `config_update` — push host override knobs (host-runtime-settings-admin)
 > *Additive amendment. New downstream message; no change to any existing message. Fire-and-

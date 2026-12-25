@@ -2431,8 +2431,9 @@ in one transaction.
 | `folder` | `UUID` PRIMARY KEY DEFAULT `gen_random_uuid()` | the directory name in the drive's root. Random: derived from nothing about the user or the drive. Sent to the agent in canonical lowercase form. A value that collides with an existing row is minted again. |
 | `drive_id` | `UUID` NOT NULL → `library_drives(id)` **ON DELETE CASCADE** | a folder belongs to one drive. Retiring the drive keeps the rows; releasing it drops them. The directories stay on the host. |
 | `user_id` | `UUID` NULL → `users(id)` **ON DELETE SET NULL** | whose folder it is. `NULL` only after the account is deleted: the record stays as a folder of no user. **No row with a `NULL` user is ever scheduled into a session.** |
-| `bound_at` | `TIMESTAMPTZ` NULL | when a session first bound the folder: stamped once, in the transaction that stores the first `running` of a session whose scheduled set holds it. `NULL` means no session has. A launch's descriptor takes `created` as `bound_at IS NOT NULL`, read in its scheduling transaction. |
-| `detached_at` | `TIMESTAMPTZ` NULL | set once, never cleared: a session whose scheduled set held this folder with `created: false` reached a terminal state while `bound_at` was still `NULL`, once the session's dispatch was bound (`sessions.managed_home_id` is set), so a `session_assign` carrying the descriptor may have been handed to a connection and the control plane cannot say whether the directory was made (`control-api.md` §Library drives, "At launch"). The row **keeps its user**, so the folders route still says whose it is. **A detached row is never scheduled into a session**; the user's next launch mints a new row. Not bounded per user in this amendment. |
+| `bound_at` | `TIMESTAMPTZ` NULL | when a session first bound the folder: stamped once, in the transaction that stores the first `running` of a session whose scheduled set holds it. `NULL` means no session has. A launch's descriptor takes `created` as `bound_at IS NOT NULL`, read in its scheduling transaction. *(Amendment 140, DRAFT, not signed)* It is `bound_at IS NOT NULL OR existing_library = 'accepted'`. |
+| `detached_at` | `TIMESTAMPTZ` NULL | set once, never cleared: a session whose scheduled set held this folder with `created: false` reached a terminal state while `bound_at` was still `NULL`, once the session's dispatch was bound (`sessions.managed_home_id` is set), so a `session_assign` carrying the descriptor may have been handed to a connection and the control plane cannot say whether the directory was made (`control-api.md` §Library drives, "At launch"). The row **keeps its user**, so the folders route still says whose it is. **A detached row is never scheduled into a session**; the user's next launch mints a new row. Not bounded per user in this amendment. *(Amendment 140, DRAFT, not signed)* It is also set by `POST …/folders/{folder}/detach`, on a row whose `existing_library` is not NULL and on no other. |
+| `existing_library` | `TEXT` NULL | *(Amendment 140, DRAFT, not signed)* `CHECK (existing_library IN ('awaiting','accepted'))`. NULL: a launch minted the row. `'awaiting'`: `POST …/{id}/folders` minted it for a Steam library its user already has, and **it is scheduled into no session**. `'accepted'`: the host's agent checked that library and `POST …/folders/{folder}/accept` recorded it; it is scheduled like any folder. It goes from `'awaiting'` to `'accepted'` and changes in no other way; a detached row keeps it (`control-api.md` §Library drives, "An existing Steam library"). |
 | `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
 
 ```sql
@@ -2446,6 +2447,12 @@ concurrent insert that loses reads the winner's row), and by nothing else: no sc
 write mints one. It reads the folder record `FOR UPDATE`, and the terminal transaction that
 detaches a record locks it the same way, so each sees the other. Unassigning a user keeps the
 row, so the same folder comes back with the drive.
+
+*(Amendment 140, DRAFT, not signed)* One admin write does mint a row, as `'awaiting'`: `POST
+/v1/admin/library-drives/{id}/folders`. It holds the drive's row `FOR UPDATE`, which a scheduling
+transaction share-locks before it reads the folder row, so the two never both mint.
+`library_drive_folders_user_uk` covers a waiting row like any other: a user has at most one row on
+a drive that is not detached.
 
 **The pairing of a folder with a user is read in a scheduling transaction and nowhere else.**
 Scheduling puts a folder in a session's set only when a row that is not detached pairs it with
@@ -2911,6 +2918,7 @@ control-plane/migrations/
   0130_journal_restored_history.up.sql -- (accepted restored journal history, Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1865, ADDITIVE -- one new table; no data change, no backfill. Number: 0130 or the next free one at landing. Every migration with a lower number must be in the same build or an earlier one: a database already at this number skips lower ones.) CREATE TABLE host_journal_restored_history (host_id UUID NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, attempt_id UUID NOT NULL, group_key TEXT NOT NULL, approved_digest TEXT NOT NULL, approved_revision BIGINT NOT NULL CHECK (approved_revision >= 0), grant_boot TEXT NOT NULL, grant_connection TEXT NOT NULL, phase TEXT NOT NULL, journal_sequence BIGINT NOT NULL CHECK (journal_sequence >= 0), reported_at TIMESTAMPTZ NOT NULL DEFAULT now(), accepted_at TIMESTAMPTZ, accepted_by UUID REFERENCES users(id) ON DELETE SET NULL, review TEXT NOT NULL DEFAULT 'listed' CHECK (review IN ('listed','accepted','unlisted')), PRIMARY KEY (host_id, attempt_id), CHECK (review = 'listed' OR accepted_at IS NOT NULL), CHECK (review <> 'accepted' OR phase IN ('applied','recovered','released'))); the down drops the table.
   0131_adopter_stop_pending.up.sql -- (adopter stop pending, amendment 127, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1654, ADDITIVE -- one defaulted column; no data change, no backfill. Number: 0131 or the next free one at landing. Every migration with a lower number must be in the same build or an earlier one: a database already at this number skips lower ones.) ALTER TABLE sessions ADD COLUMN adopter_stop_pending BOOLEAN NOT NULL DEFAULT false. DOWN: drops the column; it never refuses. The loss is the marks: the cleanup proof of the runtime an ended adopter was to adopt can then release the home before that adopter has stopped. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
   0132_library_drives.up.sql -- (library drives, accreleus/quasar#1831. Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation. ADDITIVE -- three new tables, two nullable columns; no data change, no backfill. Number: 0132, above every migration of 0.6.9 and 0.6.10.) CREATE TABLE library_drives (id, name, app_id, host_id, host_path, container_path, enabled, retired_at, created_at, updated_at, the retired CHECK, one unique index and two partial unique indexes); CREATE TABLE library_drive_assignments (drive_id, subject_type, subject_id, created_at, the shape CHECK, two partial unique indexes, one index); CREATE TABLE library_drive_folders (folder, drive_id, user_id, bound_at, detached_at, created_at, one partial unique index, one index); ALTER TABLE sessions ADD COLUMN library_drives JSONB NULL, ADD COLUMN mount_sources TEXT[] NULL. The down REFUSES while a runtime may still hold a drive (below).
+  0133_existing_libraries.up.sql -- (existing Steam libraries, accreleus/quasar#1887. Amendment 140, DRAFT, not signed. ADDITIVE -- one nullable column; no data change, no backfill. Number: 0133 or the next free one at landing, above 0132. Every migration with a lower number must be in the same build or an earlier one: a database already at this number skips lower ones.) ALTER TABLE library_drive_folders ADD COLUMN existing_library TEXT NULL CHECK (existing_library IN ('awaiting','accepted')). The down changes rows before it drops the column (below); it never refuses. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
 ```
 The golang-migrate CLI can target this path directly:
 `migrate -path control-plane/migrations -database "$DATABASE_URL" up`
@@ -3084,6 +3092,23 @@ Once none holds, the down drops the two columns and the three tables. It loses t
 the assignments, the record of whose folder is whose **and every reserved root, retired ones
 included**: after it, nothing stops an app mount from naming a former root. The directories,
 the games in them and the marker files stay on each host.
+
+### 0133 — existing Steam libraries *(Amendment 140, DRAFT, not signed)*
+
+Number: 0133, or the next free one at landing, above 0132. Adds
+`library_drive_folders.existing_library`. No data change and no backfill: every existing row was
+minted by a launch and reads NULL.
+
+**The down keeps every library from being taken for a new folder.** It locks
+`library_drive_folders` (`ACCESS EXCLUSIVE`), then, before it drops the column:
+
+- sets `bound_at` to `now()` on each `'accepted'` row where it is NULL, so an older control plane
+  sends that folder with `created: true`;
+- sets `detached_at` to `now()` on each `'awaiting'` row where it is NULL, so an older control
+  plane never schedules it. That user's next launch mints a new, empty folder.
+
+It never refuses and touches no file. It loses which folders were existing libraries: after a
+later up they read NULL, so an admin can no longer detach them.
 
 ## Steam preparation persistence (2026-09-06, Quasar #145)
 

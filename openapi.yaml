@@ -3837,6 +3837,111 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [admin]
+      summary: Mint a folder that waits for a Steam library one user already has (amendment 140).
+      description: >-
+        Amendment 140. The control plane names the folder and no session carries it until it is
+        accepted; the user's sessions run without this drive until then. The operator then moves
+        the library into it on the host. The user need not be a subject of the drive and the drive
+        need not be enabled. No file is touched. A body over 65,536 bytes is 400
+        validation_failed. Audited as library_drive.folder_prepare. control-api.md §Library
+        drives, "An existing Steam library".
+      x-required-role: admin
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LibraryDriveFolderPrepare" } } }
+      responses:
+        "201":
+          description: The folder, with existing_library awaiting.
+          content: { application/json: { schema: { $ref: "#/components/schemas/LibraryDriveFolder" } } }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: not_found - no such drive, a retired one, or no such user.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+        "409":
+          description: >-
+            conflict - reason folder_taken (the user has a folder on this drive that is not
+            detached, a waiting one included) or check_unsupported (the host's agent does not
+            offer the check).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+        "503":
+          description: agent_not_connected - the drive's host has no agent connection.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+  /v1/admin/library-drives/{id}/folders/{folder}/accept:
+    parameters:
+      - $ref: "#/components/parameters/LibraryDrivePathId"
+      - $ref: "#/components/parameters/LibraryDriveFolderPath"
+    post:
+      tags: [admin]
+      summary: Check an existing Steam library in a waiting folder and give it to its user (amendment 140).
+      description: >-
+        Amendment 140. The host's agent checks the folder, changing nothing; the answer can take 40
+        seconds. When the check passes, the folder is its user's from their next launch on. When it
+        does not, or when no answer comes, the folder still waits and nothing is recorded. A folder
+        already accepted and not detached answers 200 with no check. A body over 65,536 bytes is
+        400 validation_failed. Audited as library_drive.folder_accept. control-api.md §Library
+        drives, "An existing Steam library".
+      x-required-role: admin
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LibraryDriveFolderAccept" } } }
+      responses:
+        "200":
+          description: The folder, with existing_library accepted.
+          content: { application/json: { schema: { $ref: "#/components/schemas/LibraryDriveFolderAccepted" } } }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: not_found - no such drive, a retired one, or the folder is not one of its folders.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+        "409":
+          description: >-
+            conflict - reason not_awaiting (the folder is detached, of no user, or was minted by a
+            launch), check_unsupported, check_timed_out (no result within 40 seconds), or the word
+            of the check that failed - invalid, overlaps_host_root, not_allowed, identity,
+            root_unsafe, marker_missing, folder_missing, folder_unsafe, read_only, not_a_library,
+            unexpected_files (message holds up to 5 names), owner_mismatch (message holds the
+            count) or helper_failed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+        "503":
+          description: agent_not_connected - the host has no agent connection, or it ended before the result arrived.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+  /v1/admin/library-drives/{id}/folders/{folder}/detach:
+    parameters:
+      - $ref: "#/components/parameters/LibraryDrivePathId"
+      - $ref: "#/components/parameters/LibraryDriveFolderPath"
+    post:
+      tags: [admin]
+      summary: Forget that an existing Steam library's folder is its user's (amendment 140).
+      description: >-
+        Amendment 140. Only for a folder that waits or was accepted. The record is detached, keeps
+        its user and is never scheduled again. No file is touched, and no agent is needed. No body.
+        A record already detached answers 204 and nothing is recorded. Audited as
+        library_drive.folder_detach. control-api.md §Library drives, "An existing Steam library".
+      x-required-role: admin
+      security: [ { bearerAuth: [] } ]
+      responses:
+        "204": { description: Detached. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: not_found - no such drive, a retired one, or the folder is not one of its folders.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+        "409":
+          description: >-
+            conflict - reason not_existing_library (a launch minted the folder) or in_use (a
+            runtime may still have the accepted folder bound - a session whose scheduled set names
+            it is non-terminal, or ended with teardown_held or adopter_stop_pending true, or is the
+            historical session of an unresolved managed-home cleanup hold, or such a hold on the
+            drive's host names a session whose row is missing; message says whether waiting clears
+            it).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
   # ─── compatibility tools (amendment 56) ─────────────────────────────────
   /v1/admin/compat-tools:
     get:
@@ -5284,6 +5389,12 @@ components:
       required: true
       description: "Canonical lowercase form; any other spelling names no drive (404 not_found)."
       schema: { type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+    LibraryDriveFolderPath:
+      name: folder
+      in: path
+      required: true
+      description: "Amendment 140: the folder's name. Canonical lowercase form; any other spelling names no folder (404 not_found)."
+      schema: { type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
     PathAppId:
       name: app_id
       in: path
@@ -5594,18 +5705,50 @@ components:
       description: "Amendment 116: the folders minted on one drive. Admin-only."
       required: [items]
       properties:
-        items:
-          type: array
-          items:
-            type: object
-            additionalProperties: false
-            required: [folder, user_id, username, created_at, detached_at]
-            properties:
-              folder: { type: string, format: uuid, description: "The directory name in the drive's root - random, minted by the control plane, canonical lowercase." }
-              user_id: { type: [string, "null"], format: uuid, description: "Whose folder it is; null only after the account is deleted. Such a folder is never given to anyone." }
-              username: { type: [string, "null"] }
-              created_at: { type: string, format: date-time }
-              detached_at: { type: [string, "null"], format: date-time, description: "Set when a first launch with the folder ended before any session bound it - the control plane cannot say whether the directory was made. The record keeps its user, is never scheduled again, and the user's next launch mints a new folder. Null otherwise." }
+        items: { type: array, items: { $ref: "#/components/schemas/LibraryDriveFolder" } }
+    LibraryDriveFolder:
+      type: object
+      description: "Amendment 116: one folder minted on a drive. Admin-only."
+      additionalProperties: false
+      required: [folder, user_id, username, created_at, detached_at, existing_library]
+      properties:
+        folder: { type: string, format: uuid, description: "The directory name in the drive's root - random, minted by the control plane, canonical lowercase." }
+        user_id: { type: [string, "null"], format: uuid, description: "Whose folder it is; null only after the account is deleted. Such a folder is never given to anyone." }
+        username: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        detached_at: { type: [string, "null"], format: date-time, description: "Set when a first launch with the folder ended before any session bound it - the control plane cannot say whether the directory was made - or (amendment 140) when an admin detached an existing library's folder. The record keeps its user, is never scheduled again, and the user's next launch mints a new folder. Null otherwise." }
+        existing_library: { $ref: "#/components/schemas/LibraryDriveExistingLibrary" }
+    LibraryDriveExistingLibrary:
+      type: [string, "null"]
+      enum: [awaiting, accepted, null]
+      description: "Amendment 140. awaiting - minted for a Steam library the user already has, and carried by no session; accepted - that library was checked and is the user's; null - minted by a launch. A detached folder keeps its value. A server without the amendment does not send it."
+    LibraryDriveFolderPrepare:
+      type: object
+      additionalProperties: false
+      description: "Amendment 140: the user whose existing Steam library the folder is for."
+      required: [user_id]
+      properties:
+        user_id: { type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' }
+    LibraryDriveFolderAccept:
+      type: object
+      additionalProperties: false
+      description: "Amendment 140: the admin's word on what no check can find."
+      required: [sole_use]
+      properties:
+        sole_use: { type: boolean, enum: [true], description: "No other Steam uses this library, and none will. Any other value is 400 validation_failed." }
+    LibraryDriveFolderAccepted:
+      type: object
+      additionalProperties: false
+      description: "Amendment 140: a LibraryDriveFolder with free_bytes."
+      required: [folder, user_id, username, created_at, detached_at, existing_library, free_bytes]
+      properties:
+        folder: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        username: { type: string }
+        created_at: { type: string, format: date-time }
+        detached_at: { type: "null" }
+        existing_library: { type: string, enum: [accepted] }
+        free_bytes: { type: [integer, "null"], format: int64, minimum: 0, description: "Space free to the drive identity on the folder's filesystem; null when it is not known or no check ran. A client warns below 2 GiB (2147483648); it is never a refusal." }
     CompatTool:
       type: object
       description: "Amendment 56 (accreleus/quasar#1066): one compatibility tool. control-api.md §Compatibility tools."
@@ -5952,7 +6095,10 @@ components:
             placement skips because it has a reserved library-drive root and its agent does not
             support library drives, or no other host could serve it even with every slot free
             and a skipped host could; a client does not auto-retry it; names no host, path or
-            user). Open string: a client treats an
+            user). Amendment 140, on 409 conflict from the three routes for an existing Steam
+            library's folder: folder_taken, not_awaiting, not_existing_library, in_use,
+            check_unsupported, check_timed_out, or the word of the check that failed (listed on the
+            accept operation). Open string: a client treats an
             unknown value as absent.
     ErrorEnvelope:
       type: object
