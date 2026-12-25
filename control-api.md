@@ -3682,7 +3682,7 @@ there, and so does the materialization of a managed preset from an image manifes
 image update, and a catalog sync that rewrites an installed image's preset at the same version.
 Each fails on such an overlap, the sync as a whole. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* The same
 writes are `409 conflict` with `reason` `mount_under_mount` or `mount_overlaps_homes` while a root
-is reserved (§Library drives, "Which names are compared"). *(Erratum to amendment 143, DRAFT, not signed)* A catalog
+is reserved (§Library drives, "Which names are compared"). *(Erratum to amendment 143, signed 2026-12-26 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* A catalog
 sync fails as a whole on any of these too, but it is not a `409`: it answers as every failed sync
 does, with the reason in `sync_error`. It judges the mounts as they stand once every preset of the
 sync is written.
@@ -11093,7 +11093,7 @@ each compares "equal to, containing or under":
    door (create, update, catalog import, and the materialization of a managed preset from an
    image manifest), and by `DELETE /v1/apps/{id}`, `DELETE /v1/hosts/{id}` and `DELETE /v1/users/{id}`. It is taken after any provider-app lock and
    before any row lock. A scheduling transaction never takes it. A manifest whose mounts overlap
-   a reserved root fails its install or update *(Erratum to amendment 143, DRAFT, not signed)* with
+   a reserved root fails its install or update *(Erratum to amendment 143, signed 2026-12-26 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* with
    `409 conflict`, and fails a
    catalog sync that would write it at the installed version. So two concurrent
    writes cannot each pass against the other's absence.
@@ -11916,7 +11916,7 @@ written fails the write, and neither is stored.
 | `library_drive.folder_detach` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` (absent for a folder of no user), and `existing_library`, the state the folder had |
 
 *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `create`, `delete` and `release` also carry `aliases` when the
-drive has any; an `update` that adds or removes some carries `aliases` and `previous_aliases`. *(Erratum to amendment 143, DRAFT, not signed)*
+drive has any; an `update` that adds or removes some carries `aliases` and `previous_aliases`. *(Erratum to amendment 143, signed 2026-12-26 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 Each list holds at most 40, then `aliases_truncated: true` or `previous_aliases_truncated: true`.
 
 Names and paths are stamped into `details`, so a row stays readable after the drive is gone
