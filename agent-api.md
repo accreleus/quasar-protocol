@@ -1345,6 +1345,8 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   answering a `session_stop` (the control plane already wrote its reason). The control plane
 >   keeps the first reason it recorded; a later one is ignored. Like `reason_code`, never
 >   load-bearing for lifecycle.
+>   *(Amendment 123, DRAFT, not signed: one exception, the row's `end_reason` is read together with
+>   `reason_code` for one transition, "Amendment 123" below.)*
 >   *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 >   The idle reap of a session no client's media transport ever connected to sends no `stopping`:
 >   its `failed`, sent once the session is torn down, carries `end_reason: idle_timeout`
@@ -1396,16 +1398,20 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 > 1. `session_state` with `state: "stopping"` and `end_reason: "idle_timeout"`, at once, before it
 >    tears anything down. `detail` is free text as on any `stopping`; no `error`, no
 >    `reason_code`.
-> 2. Nothing while it tears the session down (the app's stop window and a cloud sync at exit
->    included).
+> 2. No other `session_state` for the session while it tears it down (the app's stop window and a
+>    cloud sync at exit included). Metrics, lifecycle snapshots and trace events continue as for
+>    any stopping session.
 > 3. The `failed` of the erratum, unchanged: `error: "idle: transport never established"`,
 >    `reason_code: "client_never_connected"`, and the RH05 terminal proof where the agent sends
 >    one. It may repeat `end_reason: "idle_timeout"`; the control plane keeps the first.
 >
-> The agent goes by the capability of the connection it holds when it decides the reap. The
-> `failed` is the same report on whatever connection it then goes out. Every other report is
-> unchanged: the idle reap of a session that streamed sends `stopping`, then a `failed` with no
-> `reason_code`; a held game exit sends no `stopping`.
+> The agent sends the `stopping` only on a connection that echoed the capability. If it holds
+> none, or one without the echo, when the report would go out, it sends no `stopping` and the
+> `failed` alone follows. The `failed` is the same report either way; what a reconnect between
+> the two reports does to the row is in `control-api.md` §Session lifecycle fields ("The agent's
+> connection ends during the teardown"). Every other report is unchanged: the idle reap of a
+> session that streamed sends `stopping`, then a `failed` with no `reason_code`; a held game
+> exit sends no `stopping`.
 >
 > **The `stopping` carries no `error` and no `reason_code`.** Both stay on the `failed` alone:
 > "`error` is set (string) only with `failed`" and `reason_code` is "present only on a terminal
@@ -1419,12 +1425,12 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 > arrives before the agent decides the reap is an ordinary stop: the agent sends no idle-reap
 > report at all.
 >
-> **`reason_code` is read for this one transition.** The rule above, "state transitions key on
-> `state` alone, never on `reason_code`", gets one exception: the control plane stores this
-> `failed` as `failed` although the row is `stopping`, and tells it from every other `failed` on a
-> `stopping` row by `reason_code: "client_never_connected"` together with the row's `end_reason`
-> (`control-api.md` §Session lifecycle fields, "With `idle_reap_stopping_v1`"). No other
-> transition reads `reason_code`.
+> **`reason_code` and the row's `end_reason` are read for this one transition.** The rule above,
+> "state transitions key on `state` alone, never on `reason_code`", gets one exception: the
+> control plane stores this `failed` as `failed` although the row is `stopping`, and tells it
+> from every other `failed` on a `stopping` row by `reason_code: "client_never_connected"`
+> together with the row's `end_reason` (`control-api.md` §Session lifecycle fields, "With
+> `idle_reap_stopping_v1`"). No other transition reads either.
 
 ### `session_lifecycle` — the agent's lifecycle snapshot of one session (amendment 108)
 > *Additive amendment (accreleus/quasar-protocol#87, signed off 2026-12-08). A new upstream
@@ -2634,7 +2640,9 @@ changes nothing here. No message changes.
 ```
 `reason` ∈ `user_requested | idle_timeout | host_draining | admin | error | entitlement_revoked`.
 The agent tears down and reports `session_state: stopping` → `stopped`. The reservation is
-released when `stopped` arrives. *(Amendment 23, #503, signed off by the operator 2026-10-10:
+released when `stopped` arrives. *(Amendment 123, DRAFT, not signed: a `session_stop` that arrives
+during the never-connected idle reap's teardown is followed by that reap's `failed` instead,
+§`session_state`, "Amendment 123".)* *(Amendment 23, #503, signed off by the operator 2026-10-10:
 `entitlement_revoked` is sent when the session's owner lost access to its app, `control-api.md`
 §Derived tiles. Additive: `reason` is informational, and an agent tears down the same way
 whatever its value. A stop the agent did not take is sent again, §Reconnection &
