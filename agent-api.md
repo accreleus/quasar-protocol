@@ -711,7 +711,11 @@ means unsupported. Like `compat_tools_v1` it is bound to the connection epoch an
 reconnect replaces it. The control plane sends either field only on a connection that supports
 drives, and fails a session that carries a drive on any other (`library_drive_unsupported`).
 The agent advertises it whatever its mount policy holds: a drive its policy does not allow
-fails per session, with its reason.
+fails per session, with its reason. An agent keeps every rule of this amendment for a runtime
+it built, and a command it received, while it advertised, on any later connection. To a host
+that has a reserved root the control plane sends no `session_assign`, `session_start` or
+`session_swap_app` on a connection that does not advertise it (`control-api.md` §Library
+drives, "Which sessions carry a drive").
 
 ### `capacity` — full capacity report
 Sent immediately after `registered`, and again whenever hardware/topology changes. Replaces
@@ -2413,13 +2417,19 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   order sent, joined by `:` (`/mnt/games:/mnt/games2`); and `QUASAR_LIBRARY_DRIVES_LAUNCH`, the
 >   session's id. **`QUASAR_LIBRARY_DRIVES_LAUNCH` is the agent's key**: an agent of this
 >   amendment removes any value of it that `app.env` supplies, from every app container, and
->   sets it only as above. The Steam image's launch wrapper acts only when
+>   sets it only as above. The Steam image's launch wrapper adds only when
 >   `QUASAR_LIBRARY_DRIVES_LAUNCH` is set: it then adds each path of `QUASAR_LIBRARY_DRIVES` to
->   the user's `libraryfolders.vdf` if no entry names it. The wrapper edits it as the app user,
->   after the privilege drop, and follows no symlink at `libraryfolders.vdf`. A
->   `QUASAR_LIBRARY_DRIVES` without that
->   key came from the catalog, not from this launch, and the wrapper ignores it. The agent never
->   opens a file in a home or on a drive for this.
+>   the user's `libraryfolders.vdf` if no entry names it, and notes each path it added in a
+>   record of its own in the home. The wrapper edits the file as the app user, after the
+>   privilege drop, and follows no symlink at `libraryfolders.vdf` or at its record. A
+>   `QUASAR_LIBRARY_DRIVES` without that key came from the catalog, not from this launch, and
+>   the wrapper ignores it. **At every start, with or without the key, the wrapper removes from
+>   `libraryfolders.vdf` each entry whose path is in its record and is not a path of this
+>   launch**, and drops it from the record: a session that carries no drive, or no longer
+>   carries one, does not leave Steam pointed at a path that is now something else's. Removing
+>   an entry deletes no game. The record is the user's own file: this is tidiness, not
+>   isolation, and an image without the wrapper step leaves the entry. The agent never opens a
+>   file in a home or on a drive for this.
 > - **The failure.** If any check, the identity, the helper or a bind fails for any entry, the
 >   agent runs no app code and fails the session: `session_state{state:"failed",
 >   reason_code:"library_drive_unavailable", library_drive:{id, reason}}` (§`session_state`).

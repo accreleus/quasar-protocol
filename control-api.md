@@ -4129,7 +4129,9 @@ is the single hinge to `signaling.md`.
   launch"). The control plane writes that session's `error_message` itself; nothing the agent
   wrote about the drive is served. A launch that can only be placed on a host that has a
   reserved root and whose current connection does not support drives answers `503
-  no_host_available` (§Library drives, "Which sessions carry a drive").
+  no_host_available` with `reason` `library_drives_unsupported` (§Library drives, "Which
+  sessions carry a drive"). A launch scheduled without a drive its owner is assigned carries a
+  `notice` with `code` `library_drive_not_used` (the same section).
 - `state` may already be `starting`/`running` by the time the client reads it — these are the
   `schema.md` states verbatim.
 
@@ -5263,7 +5265,8 @@ interpipe boundary while encode + `webrtcbin` stay up, so the browser stream nev
     the swap would change which Steam data the session mounts while a library drive is involved
     (the session holds one, or the target would carry one), or the target would carry a drive
     while the session holds none, or a drive the session holds collides with a mount of the
-    target or the target does not run as the drive's identity (§Library drives, "Swaps").
+    target or the target does not run as the drive's identity, or the session's host has a
+    reserved root and its current connection does not support drives (§Library drives, "Swaps").
   - `404 not_found` — no such app, or the app is disabled (same visibility rule as `GET /v1/apps/{id}`).
   - `409 swap_exceeds_reservation` — as above.
   - `503 no_host_available` *(Amendment 71, accreleus/quasar#1178; the first arm is how the
@@ -6895,7 +6898,9 @@ scheduling transaction locks the parked row and checks, after entitlement and be
    tile's `parent_app_id`);
 2. it is `running`, and `parked_until` has not passed;
 3. its host is `online` and not cordoned, and its current agent connection advertised
-   `parked_sessions_v1`;
+   `parked_sessions_v1`; *(Amendment 116, DRAFT, not signed)* and, when that host has a
+   reserved root, that connection supports drives (§Library drives, "Which sessions carry a
+   drive");
 4. the stream the launch resolves on that GPU matches what the parked session encodes: the same
    `codec`, `fps`, `bitrate_kbps`, `h264_profile` and `mic`, and a `width` and `height` no larger
    than the parked session's *(this amendment's reading: the spec names the codec only, but the
@@ -7042,7 +7047,8 @@ When the control plane stores a `stopped` report carrying `runtime_held: true` (
 §`session_state`), it ends the play session as for any `stopped` and, in the same transaction,
 parks or releases the runtime:
 - **It parks it** when `steam_warm_enabled` is on, the user has no other live session, the
-  host is `online` and not cordoned, the ended session was still `running` when the report
+  host is `online` and not cordoned *(Amendment 116, DRAFT, not signed: and, when it has a
+  reserved root, its current connection supports drives)*, the ended session was still `running` when the report
   arrived (a session that was `stopping`, because the control plane asked it to stop, is never
   parked; the agent sends no `stopping` before this report, `agent-api.md` §`session_state`), and
   its Steam parent app is enabled and visible to the user (the predicate of `GET /v1/apps`).
@@ -8821,7 +8827,10 @@ mounts, `null` otherwise. Always serialized. A client marks that app's family in
 for a live session's own family) and may render it dimmed.
 
 `notice` on the `POST /v1/sessions` `201`: present only when the app shares and the launch runs
-without the library; omitted, never empty.
+without the library; omitted, never empty. *(Amendment 116, DRAFT, not signed)* It is also
+present, with `code` `library_drive_not_used`, on a launch scheduled without a library drive
+its owner is assigned (§Library drives, "Which sessions carry a drive"). The two cannot both
+apply: a sharing launch without the library carries no drive by rule 1.
 
 ```json
 { "session": { … }, "signaling": { … },
@@ -9974,7 +9983,8 @@ into a pending row nothing could ever claim.
 > (`library_drive_unavailable`, `library_drive_unsupported`), one more reason for `409
 > session_not_swappable`, one more `409 conflict` on an app or runtime preset write whose mount
 > source overlaps a reserved root, one more cause of `503 no_host_available` (a host with a
-> reserved root whose agent does not support drives is not scheduled on), `reason` words on a
+> reserved root whose agent does not support drives is not scheduled on or sent a command that
+> builds an app container), one more `notice` code on the launch `201`, `reason` words on a
 > drive write's `409`, a seventh claim check and one more park-on-exit condition for
 > a parked Steam, and one migration (`schema.md`, the next free number at landing). The agent
 > side is `agent-api.md` amendment 116: a `register` capability, two `session_assign` fields,
@@ -10217,8 +10227,11 @@ then `host_path`. Not paginated.
 
 **`POST /v1/admin/library-drives`** — body `LibraryDriveWrite`. `201` with the `LibraryDrive`
 object itself as the body, with no subjects. No drive route wraps it in a named key: `PATCH`
-and `PUT …/assignments` answer the bare object the same way, as `openapi.yaml` has it. The app must be a root app (`parent_app_id` is `null`) with `library_provider =
-"steam"` and `effective_managed_home = true` (amendment 82).
+and `PUT …/assignments` answer the bare object the same way, as `openapi.yaml` has it. The app
+must be a root app (`parent_app_id` is `null`) with `library_provider = "steam"` and
+`effective_managed_home = true` (amendment 82). **Declaring a drive on a connected host whose
+agent does not support drives removes that host from placement for everyone until it does**
+(§Which sessions carry a drive); the answer's `supported: false` says so.
 
 **`name`**, on `POST` and `PATCH` alike: 1–64 Unicode scalar values, none of general category
 `Cc` (U+0000–U+001F, U+007F–U+009F), and neither the first nor the last a white-space
@@ -10323,6 +10336,20 @@ A session **carries** a drive when all of these hold:
    app. A destination added only at dispatch is the agent's to catch (`agent-api.md`, check 3),
    and that one fails the launch.
 
+**A launch scheduled without a drive under rule 5 or 6 carries the `201`'s `notice`**, as a
+sharing launch without the library does (§A shared Steam library), saying only that a library
+drive is not used in this app: `{ "code": "library_drive_not_used", "message": "A library drive
+is not used in this app" }`. It names no drive and no path. A client shows `message` and never
+branches on it; a swap and a console auto-start have no notice. The control plane logs the
+session, the drive id and the rule, no path. Two consequences are stated:
+- Such a tile launch always fails claim check 7, because the parked Steam holds the drive and
+  the launch's set does not, so it supersedes the parked Steam and builds fresh.
+- The home's `libraryfolders.vdf` may still list the container path from earlier sessions.
+  Under rule 6 the app's own mount can sit at that path, and Steam would then use the admin's
+  mount as a library. The Steam image's wrapper removes the entry it added when the session
+  does not carry that drive (`agent-api.md`, "The environment"); an image without the wrapper
+  step leaves it, and the admin avoids the case by giving the tile's mount another path.
+
 No other session carries one, and a template preparation run never does. Each of those sessions
 already required its owner's entitlement to that app (§Entitlements, amendment 22, §A shared
 Steam library), so there is no further entitlement check.
@@ -10333,10 +10360,26 @@ placement). The exception protects folders already on disk from an agent that ca
 of them (one rolled back, on another engine, or unable to advertise the capability): **while a
 host has a reserved root and its current connection does not support drives, the control plane
 schedules no session on it: placement skips it as it skips a cordoned host, and a launch
-pinned to it is `503 no_host_available`.** That holds for every session, with or without a
-drive, a parked session included, and for a retired root as for a live drive. The admin's
-remedies are the agent, or releasing the host's roots. A host with no reserved root is
-unaffected.
+pinned to it is `503 no_host_available`.** The same test is made each time a command is
+enqueued: to a host that has a reserved root, the control plane sends no `session_assign`,
+`session_start` or `session_swap_app` on a connection that does not support drives. A session
+waiting for one ends `failed` as for any start it cannot send (`library_drive_unsupported` when
+its scheduled set is not empty), a swap is refused `409 session_not_swappable`, and a claim
+fails its third check. A session already running there is not stopped.
+
+- Those three are the only commands that make the agent build an app container, and a park's
+  `session_assign` is one of them, so a runtime is released rather than parked there. A
+  `session_stop` is always sent.
+- A template preparation run is not covered and needs no cover here: the host claims it by
+  polling, no command is sent for it, and it carries no `app.mounts`. The same holds for a
+  library scan, whose helper is not an app container.
+- The `503` carries `reason` `library_drives_unsupported` (the error body's existing member,
+  amendment 40) when the launch is pinned to such a host, or when placement found no host and
+  skipped at least one for this cause. It names no host, path or user. A `503` that already
+  has a reason (the home's host is offline) keeps it.
+- All of it holds for every session, with or without a drive, and for a retired root as for a
+  live drive. The admin's remedies are the agent, or releasing the host's roots. A host with
+  no reserved root is unaffected.
 
 ### At launch
 
@@ -10400,7 +10443,9 @@ plane in the transaction of the terminal transition:
 - **`library_drive_unsupported`** is the control plane's alone. It is written when the
   scheduled set is not empty and the host's connection does not support drives. Scheduling
   already skips such a host (§Which sessions carry a drive), so this is the case of a
-  connection that changed after the session was scheduled. Support is read
+  connection that changed after the session was scheduled. A session with an empty set that
+  waits for a command on such a host, while the host has a reserved root, ends `failed` the
+  same way with no drive code. Support is read
   on the connection epoch that enqueues the `session_assign` and again on the one that enqueues
   its `session_start`; they differ after a reconnect. On the first the control plane sends
   nothing; on the second it ends the session as for any start it cannot send. No agent report
@@ -10476,6 +10521,11 @@ therefore admits a swap only when that is right. Call the app whose home a sessi
 rule 1 above its **Steam data**, for the session's current app and for the target (decided as
 the swap's dispatch decides its mounts, its sharing choice included); either may be none.
 
+**Before either case:** while the session's host has a reserved root and its current connection
+does not support drives, every swap there is refused `409 session_not_swappable`, with or
+without a drive: the control plane sends that connection no `session_swap_app` (§Which sessions
+carry a drive).
+
 - **The same Steam data, both none included:** the swap is admitted as before, with two checks
   when the scheduled set is not empty: no *C* in it is equal to, under or containing the
   target's effective home container path or the destination of any mount the target would be
@@ -10539,7 +10589,8 @@ seventh check at the next claim.
   session. A host that enrolls again is a new record: its drives are declared again and mint
   new folders; the old data and the marker are still there. While a host has a reserved root
   and its current connection does not support drives, the control plane schedules no session
-  on it: placement skips it as it skips a cordoned host, and a launch pinned to it is `503
+  on it and sends it no command that builds an app container (§Which sessions carry a drive):
+  placement skips it as it skips a cordoned host, and a launch pinned to it is `503
   no_host_available`. Folders already on disk are not protected between a host's re-enrolment
   and the new declaration of its root; the operator keeps sessions off that host until then.
 - A drive whose app stops being a root Steam provider app with an effective managed home is
@@ -10570,14 +10621,23 @@ released, exactly this differs from an instance without the amendment:
   /v1/me/steam-warm` still creates nothing for a caller whose parked session ended `failed`
   with a drive `failure_code` in the last 5 minutes (§Hot Loading), even when every root has
   been released since. It reads the session's code, not whether a drive exists.
-- **Placement skips no host.** Only a host with a reserved root can be skipped for lacking
-  drive support (§Which sessions carry a drive); with no root, every host is placed as today.
+- **Placement skips no host and no command is withheld.** Only a host with a reserved root can
+  be skipped, or refused a command, for lacking drive support (§Which sessions carry a drive);
+  with no root, every host is placed and commanded as today, and no launch carries the drive
+  `notice`.
 - `GET /v1/admin/library-drives` answers `{ "items": [], "retired": [] }`.
 
 ### What a non-admin can read
 
-Nothing here reaches a non-admin except the two `failure_code` values and an `error_message`
-the control plane wrote itself from a drive id and a reason word (§At launch). No route outside
+Nothing here reaches a non-admin except:
+- the two `failure_code` values and an `error_message` the control plane wrote itself from a
+  drive id and a reason word (§At launch);
+- the launch `201`'s `notice` with `code` `library_drive_not_used` and its fixed message, which
+  names no drive and no path (§Which sessions carry a drive);
+- `reason` `library_drives_unsupported` on a `503 no_host_available`, which names no host,
+  path or user.
+
+No route outside
 `/v1/admin/library-drives` serves a drive, a `host_path`, a `container_path`, a folder name or
 a subject, and `sessions.library_drives` is on no session read shape and in no diagnostic
 export. Nothing the agent wrote about a drive failure is shown to a user.
@@ -10608,9 +10668,11 @@ By ADR 0002 the control plane is updated first.
   Such a host does not enforce rule 3 of §Reserved roots; rules 1 and 2 still hold. While a host
   has a reserved root and its current connection does not support drives, the control plane
   schedules no session on it: placement skips it as it skips a cordoned host, and a launch
-  pinned to it is `503 no_host_available`. A host with no reserved root is unaffected. A
-  session scheduled while the host supported drives, and dispatched after it stopped, fails
-  `library_drive_unsupported`. Folders already on disk are not protected between a host's
+  pinned to it is `503 no_host_available`. The same test is made each time a command is
+  enqueued: such a host is sent no `session_assign`, `session_start` or `session_swap_app`, so
+  a waiting session ends `failed` (`library_drive_unsupported` when it carries a drive), a swap
+  is refused and a claim fails its third check; a session already running there is not
+  stopped (§Which sessions carry a drive). A host with no reserved root is unaffected. Folders already on disk are not protected between a host's
   re-enrolment and the new declaration of its root; the operator keeps sessions off that host
   until then.
 - **A symlink to a root.** On a host that supports drives, an ordinary mount whose source

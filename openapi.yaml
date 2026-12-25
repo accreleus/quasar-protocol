@@ -3638,7 +3638,9 @@ paths:
         path rules 1-7 (control-api.md §Library drives, "Path rules"), which the agent applies
         again every time it is sent the drive. app_id, host_id and both paths are fixed at
         creation. Every drive is per user - each user gets a folder the control plane names at
-        random, and the directory itself is never bound into a session. From this call until it
+        random, and the directory itself is never bound into a session. Declaring a drive on a
+        connected host whose agent does not support drives removes that host from placement for
+        everyone until it does. From this call until it
         is forgotten (a release, the delete of its host, or the migration's down) the directory
         is a reserved root - no app or preset mount and no other
         drive may be equal to, contain or lie under it. The drive is created with no subjects. No
@@ -5790,7 +5792,10 @@ components:
             on 409 conflict from a library-drive write: name_taken, container_path_taken,
             container_path_collides, overlaps_root, overlaps_mount, overlaps_home, in_use (a
             runtime on that host may still be bound to the path; it clears by itself),
-            too_many_roots, too_many_enabled, and on the release also not_retired. Open string: a client treats an
+            too_many_roots, too_many_enabled, and on the release also not_retired; and on 503
+            no_host_available: library_drives_unsupported (the launch is pinned to a host that
+            has a reserved library-drive root and whose agent does not support library drives, or
+            placement skipped such a host and found no other; names no host, path or user). Open string: a client treats an
             unknown value as absent.
     ErrorEnvelope:
       type: object
@@ -7090,9 +7095,12 @@ components:
             Amendment 53 (#1001): present only when the app shares the user's Steam library and
             this launch runs without it (the caller has no Steam app, the Steam home is on a host
             this launch cannot run on, Steam may not run on this launch's host, or the Steam home
-            needs operator review). Omitted, never empty.
+            needs operator review). Amendment 116: also present, with code
+            library_drive_not_used, when the launch was scheduled without a library drive its
+            owner is assigned because this app cannot use it; it names no drive and no path.
+            Omitted, never empty.
           properties:
-            code: { type: string, enum: [steam_library_not_shared] }
+            code: { type: string, enum: [steam_library_not_shared, library_drive_not_used] }
             message: { type: string, description: "Display text; never branch on it." }
     SignalingCoords:
       type: object

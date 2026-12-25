@@ -2418,7 +2418,8 @@ row, so the same folder comes back with the drive.
 
 **The pairing of a folder with a user is read in a scheduling transaction and nowhere else.**
 Scheduling puts a folder in a session's set only when a row that is not detached pairs it with
-that session's owner; a claim and a park copy a set and read no row here.
+that session's owner; a claim and a park read a row here only to compare sets, and record a
+copy.
 From then on the descriptor in `sessions.library_drives` is the authority: dispatch, adoption
 and a replacement container need no row here, and deleting or detaching one changes no session
 already scheduled.
