@@ -1076,7 +1076,7 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
   `host_not_ready` (503, *amendment 11, #260* — a host/GPU that could otherwise serve the request
   is online, and the **only** reason none qualified is a failing evidence-based readiness check;
   the remedy is the host's admin, not the caller),
-  `internal` (500). **Retryable:** `no_host_available` *(not one with `reason: home_host_unavailable`, amendment 40, and not one a swap answers, amendment 71)* *(Amendment 116, DRAFT, not signed: not one with `reason: library_drives_unsupported`)*, `capacity_exhausted`, `host_not_ready`, `rate_limited`
+  `internal` (500). **Retryable:** `no_host_available` *(not one with `reason: home_host_unavailable`, amendment 40, and not one a swap answers, amendment 71)* *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation: not one with `reason: library_drives_unsupported`)*, `capacity_exhausted`, `host_not_ready`, `rate_limited`
   (and `session_quota_exceeded` / `home_in_use` once one of the caller's sessions ends).
   **`home_not_provisioned` is NOT retryable** — retrying reproduces it forever. It is resolved by
   a user *action* (launch the parent app once, so its home exists), which is why the message names
@@ -1145,11 +1145,11 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `GET /v1/admin/compat-tools/mappings`, `PUT` / `DELETE /v1/admin/compat-tools/mappings/steam/{external_id}` | **admin** | *(Amendment 56)* the per-game tool mappings, keyed by Steam appid, with `forced` |
 | `GET /v1/admin/hosts/{id}/compat-tools` | **admin** | *(Amendment 56)* the tools installed, installing or failed on one host, and its free space |
 | `GET /v1/admin/compat-tools/available` | **admin** | *(Amendment 57, accreleus/quasar#1067)* the GE-Proton releases available to install: the shipped recommended list plus the latest releases on github.com, each with its catalogue state; read-only, not audited |
-| `GET` / `POST /v1/admin/library-drives` | **admin** | *(Amendment 116, DRAFT, not signed)* the library drives, each with its host path and its subjects, and the retired roots / declare a directory on one host as a drive of a Steam provider app (§Library drives) |
-| `PATCH` / `DELETE /v1/admin/library-drives/{id}` | **admin** | *(Amendment 116, DRAFT, not signed)* rename, enable or disable a drive / retire it: its root stays reserved. Neither touches a file or stops a session |
-| `POST /v1/admin/library-drives/{id}/release` | **admin** | *(Amendment 116, DRAFT, not signed)* forget a retired root and its folder records; what is on disk is then the operator's |
-| `PUT /v1/admin/library-drives/{id}/assignments` | **admin** | *(Amendment 116, DRAFT, not signed)* replace who the drive is assigned to: everyone, or named users. There is no non-admin view of a drive, its paths or its subjects |
-| `GET /v1/admin/library-drives/{id}/folders` | **admin** | *(Amendment 116, DRAFT, not signed)* the folders minted on the drive and the user each belongs to. The only read that pairs a folder name with a user |
+| `GET` / `POST /v1/admin/library-drives` | **admin** | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* the library drives, each with its host path and its subjects, and the retired roots / declare a directory on one host as a drive of a Steam provider app (§Library drives) |
+| `PATCH` / `DELETE /v1/admin/library-drives/{id}` | **admin** | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* rename, enable or disable a drive / retire it: its root stays reserved. Neither touches a file or stops a session |
+| `POST /v1/admin/library-drives/{id}/release` | **admin** | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* forget a retired root and its folder records; what is on disk is then the operator's |
+| `PUT /v1/admin/library-drives/{id}/assignments` | **admin** | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* replace who the drive is assigned to: everyone, or named users. There is no non-admin view of a drive, its paths or its subjects |
+| `GET /v1/admin/library-drives/{id}/folders` | **admin** | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* the folders minted on the drive and the user each belongs to. The only read that pairs a folder name with a user |
 | `GET /v1/admin/runtime-presets`, `GET /v1/admin/runtime-presets/{id}` | **admin** | *(UI-P3)* read the shared runtime presets, each with its `used_by` app list |
 | `POST /v1/admin/runtime-presets` | **admin** | *(UI-P3)* create a runtime preset |
 | `PATCH /v1/admin/runtime-presets/{id}` | **admin** | *(UI-P3)* edit a runtime preset — takes effect on the **next launch** of every app using it, with no app edit |
@@ -3622,7 +3622,7 @@ Admin-only. Removes an app from the catalog entirely.
   `schema.md` (`sessions.app_id` → `ON DELETE CASCADE`, `user_homes.app_id` → `ON DELETE SET NULL`,
   migration `0014`). *(Phase 2: its **entitlements** cascade away too — `entitlements.app_id` is
   `ON DELETE CASCADE`. An entitlement to an app that no longer exists has no meaning, and leaving
-  one behind would silently re-grant access if the id were ever reused.)* *(Amendment 116, DRAFT, not signed)* Its
+  one behind would silently re-grant access if the id were ever reused.)* *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* Its
   library drives are retired in the same transaction: their roots stay reserved until they are
   forgotten, and no file on any host is touched (§Library drives, "Reserved roots").
 - *(Amendment 22)* **Refuse deleting a provider's only app while discovery is on.** `409
@@ -3672,7 +3672,7 @@ possible; it is not the enforcement (see `DELETE` below). It is `[]` for an unus
 absent falls through to the server default and is never written as a zero value**. `args` and
 `mounts` must be arrays of strings and `env` an object of string values (`400` otherwise);
 `home_container_path` must be absolute. A duplicate `name` is `409 conflict`. Returns `201` with
-`{ "runtime_preset": … }`. *(Amendment 116, DRAFT, not signed)* A preset
+`{ "runtime_preset": … }`. *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* A preset
 or app write whose `mounts` hold a source that overlaps a reserved root of a library drive is
 `409 conflict` (§Library drives, "Reserved roots"); such a write takes the drive lock defined
 there, and so does the materialization of a managed preset from an image manifest: an install, an
@@ -4278,7 +4278,7 @@ is the single hinge to `signaling.md`.
   holds its attach reads `state` (`GET /v1/sessions/{id}` or the event stream), attaches when it
   is `running`, and abandons the attach when it is `stopping` or terminal. Connecting at once, as
   before, stays valid.
-- *(Amendment 116, DRAFT, not signed)* A launch whose session carries a library
+- *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* A launch whose session carries a library
   drive that the host cannot mount still answers `201`; the session then ends `failed` with
   `failure_code` `library_drive_unavailable` or `library_drive_unsupported` (§Library drives, "At
   launch"). The control plane writes that session's `error_message` itself; nothing the agent
@@ -4573,7 +4573,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `session.{stop,capture,launched,failed}` · `job.{run,update}` · `instance.secret.{set,cleared}` ·
 `instance.settings.updated` · `home_layout.{set,cleared}` *(amendment 101)* · `user.{role_changed,disabled,enabled,quota_changed,deleted}` ·
 `invite.{minted,revoked}` · `device_sign_in.{approved,denied,issued}` *(amendment 102)* · `device_pairing.{approved,denied,contested,issued}` *(amendment 103)* · `image.{installed,uninstalled,pinned,unpinned,updated,synced}` ·
-`library_drive.{create,update,assign,delete,release}` *(Amendment 116, DRAFT, not signed)*.
+`library_drive.{create,update,assign,delete,release}` *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*.
 That list is **documentation, not an enum** — `action` is a free string in both `schema.md`
 and this contract, and a consumer must render an unrecognized value rather than reject it.
 Filter semantics, the severity derivation table, and the `details` shape of each newly-recorded
@@ -5060,7 +5060,7 @@ says to launch the game on its own, and a retry changes nothing.
 fails stops it) or the caller's released runtime holds the home (§Warm Steam, "Claim" and "Park on
 exit"). The client keeps its automatic retry for it.
 
-*(Amendment 116, DRAFT, not signed)* `reason` is also `library_drives_unsupported` on
+*(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `reason` is also `library_drives_unsupported` on
 `503 no_host_available` when placement skipped a host because it has a reserved root and its
 connection does not support drives, and the launch is pinned to that host or no other host could
 serve it even with every slot free (§Library drives, "Which sessions carry a drive"). Only that
@@ -5171,7 +5171,7 @@ client. Neither field is a session-state authority: `state` remains the only pro
 documents `app_never_presented` and `answer_rejected` (§Session lifecycle fields).
 *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 It also documents `client_never_connected` (§Session lifecycle fields).
-*(Amendment 116, DRAFT, not signed)* Two more values: `library_drive_unavailable` (the agent could not
+*(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* Two more values: `library_drive_unavailable` (the agent could not
 mount a library drive the session carries; written by the control plane from the agent's report,
 and only for a session that carries a drive) and `library_drive_unsupported` (the host's agent
 does not support library drives; written by the control plane alone); §Library drives, "At
@@ -5937,7 +5937,7 @@ interpipe boundary while encode + `webrtcbin` stay up, so the browser stream nev
     accreleus/quasar#1429, 2026-11-19, additive)* the target has a managed home (its own, or its
     parent's for a derived tile) and the session's host agent is not connected or does not report
     `terminal_home_cleanup_v1`: no hold could own the target's home between the guard and the
-    commit, so the swap is refused rather than run unprotected. Or *(Amendment 116, DRAFT, not signed)*
+    commit, so the swap is refused rather than run unprotected. Or *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
     the swap would change which Steam data the session mounts while a library drive is involved
     (the session holds one, or the target would carry one), or the target would carry a drive
     while the session holds none, or a drive the session holds collides with a mount of the
@@ -7614,7 +7614,7 @@ It creates nothing when any of these holds:
   (`session_assign.pyrowave.wanted`) on every GPU is withheld the same way, and pinned the same
   way on a mixed host: a parked session is never built for a PyroWave grant, so the agent would
   not adopt it warm for one (`agent-api.md` §`session_assign`, step (d), "PyroWave").
-- *(Amendment 116, DRAFT, not signed)* a parked session of the caller's ended
+- *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* a parked session of the caller's ended
   `failed` with `library_drive_unavailable` or `library_drive_unsupported` in the last 5 minutes
   (§Library drives, "Hot Loading").
 
@@ -7627,7 +7627,7 @@ scheduling transaction locks the parked row and checks, after entitlement and be
    tile's `parent_app_id`);
 2. it is `running`, and `parked_until` has not passed;
 3. its host is `online` and not cordoned, and its current agent connection advertised
-   `parked_sessions_v1`; *(Amendment 116, DRAFT, not signed)* and, when that host has a
+   `parked_sessions_v1`; *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* and, when that host has a
    reserved root, that connection supports drives (§Library drives, "Which sessions carry a
    drive");
 4. the stream the launch resolves on that GPU matches what the parked session encodes: the same
@@ -7656,7 +7656,7 @@ scheduling transaction locks the parked row and checks, after entitlement and be
 6. *(Amendment 56, accreleus/quasar#1066)* when the launch names a game whose per-game
    compatibility-tool mapping names a GE tool, the parked session was started with that tool
    (`sessions.compat_tool_names`; §Compatibility tools, "Hot Loading").
-7. *(Amendment 116, DRAFT, not signed)* the parked session's scheduled set of
+7. *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* the parked session's scheduled set of
    library drives equals the set the launch would be scheduled with on that host (§Library
    drives, "Hot Loading"). A failure is logged as `library_drives_differ`, with no drive id,
    folder or path.
@@ -7788,7 +7788,7 @@ When the control plane stores a `stopped` report carrying `runtime_held: true` (
 §`session_state`), it ends the play session as for any `stopped` and, in the same transaction,
 parks or releases the runtime:
 - **It parks it** when `steam_warm_enabled` is on, the user has no other live session, the
-  host is `online` and not cordoned *(Amendment 116, DRAFT, not signed: and, when it has a
+  host is `online` and not cordoned *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation: and, when it has a
   reserved root, its current connection supports drives)*, the ended session was still `running` when the report
   arrived (a session that was `stopping`, because the control plane asked it to stop, is never
   parked; the agent sends no `stopping` before this report, `agent-api.md` §`session_state`), and
@@ -7809,7 +7809,7 @@ parks or releases the runtime:
   smaller (it built fresh) is caught by the agent's own compare, which declines it. The ended session's
   reservation and managed-home binding move to it in the same write, so the GPU is never shown
   free in between; its hold stays on the ended play id and moves as for a claim, when the agent
-  adopts (§Claim). *(Amendment 116, DRAFT, not signed)* It parks only if
+  adopts (§Claim). *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* It parks only if
   the ended session's scheduled set of library drives equals the set a parked session would be
   scheduled with at that moment, and the parked row records a copy of the ended session's set;
   otherwise the runtime is released (§Library drives, "Hot Loading"). It then sends
@@ -8463,7 +8463,7 @@ when its agent reconnects. A forgotten host that later re-enrolls comes back as 
 - **Cascade.** On success the host row is deleted; its `gpus` rows and its **terminal session
   history** (with the sessions' metrics/tokens) cascade away, and its managed homes are tombstoned
   for GC (the backing store died with the host). FK policy in `schema.md` (migration `0014`).
-  *(Amendment 116, DRAFT, not signed)* Its library drives and their
+  *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* Its library drives and their
   retired roots, assignments and folder records go with the host record; the directories stay on the host (§Library drives).
 - **Errors:** `404 not_found` (no such host); `409 conflict` (host is online, or still holds a
   non-terminal session). The body distinguishes the two.
@@ -9687,7 +9687,7 @@ session's Steam hold carries over to the target instead of being released: when 
 the same Steam home, as its own managed home or as its shared home, the commit keeps this
 session's hold on that claim; only a Steam home the target does not mount is released.
 
-*(Amendment 116, DRAFT, not signed)* A sharing session that got the library also
+*(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* A sharing session that got the library also
 carries its owner's library drives of that Steam app on its host, as a session of the Steam
 family does (§Library drives, "Which sessions carry a drive").
 
@@ -9696,7 +9696,7 @@ mounts, `null` otherwise. Always serialized. A client marks that app's family in
 for a live session's own family) and may render it dimmed.
 
 `notice` on the `POST /v1/sessions` `201`: present only when the app shares and the launch runs
-without the library; omitted, never empty. *(Amendment 116, DRAFT, not signed)* It is also
+without the library; omitted, never empty. *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* It is also
 present, with `code` `library_drive_not_used`, on a launch scheduled without a library drive
 its owner is assigned (§Library drives, "Which sessions carry a drive"). The two cannot both
 apply: a sharing launch without the library carries no drive by rule 1.
@@ -10858,7 +10858,7 @@ into a pending row nothing could ever claim.
 
 ---
 
-## Library drives *(Amendment 116, DRAFT, not signed)*
+## Library drives *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 
 > *Additive and admin-gated (accreleus/quasar#1831). Seven admin routes, two `failure_code` values
 > (`library_drive_unavailable`, `library_drive_unsupported`), one more reason for `409

@@ -363,7 +363,7 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > ack changes shape. **Compatibility:** an agent without the capability adopts exactly as before,
 > and the control plane never claims across transports on its host.
 
-> **Amendment 116, DRAFT, not signed — library drives (accreleus/quasar#1831; ADR 0016),
+> **Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation — library drives (accreleus/quasar#1831; ADR 0016),
 > additive.** The model, the admin routes and the rules for which session carries a drive are
 > `control-api.md` §Library drives. This wire gains four optional things, and no existing
 > message, field or ack changes shape. **(1)** `register` may advertise `library_drives_v1`
@@ -711,7 +711,7 @@ only on a host whose current connection advertised it (`control-api.md` §Warm S
 nothing new: the play session's `transport` and first token already ride `session_assign`
 (amendment 54).
 
-**Library-drives capability.** *(Amendment 116, DRAFT, not signed)* An
+**Library-drives capability.** *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* An
 agent includes `"library_drives_v1": true` in `register` only when it applies
 `session_assign.library_drives` and `reserved_roots` exactly as defined (§`session_assign`)
 **and, on the engine and identity mode it runs with, it can establish every outcome of "What
@@ -1293,7 +1293,7 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   (`control-api.md` §Session lifecycle fields). *(Amendment 108 erratum, review 2.)* An agent sends `"answer_rejected"` on the
 >   `failed` report of a session it fails because it rejected the client's SDP answer or transport
 >   parameters (an incompatible codec is one cause); the control plane copies `reason_code` to
->   `sessions.failure_code` in the transaction that writes the `failed`. *(Amendment 116, DRAFT, not signed)*
+>   `sessions.failure_code` in the transaction that writes the `failed`. *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 >   `"library_drive_unavailable"`: the agent could not mount a library drive it was sent. That
 >   report also carries **`library_drive`: `{ "id", "reason" }`**, the drive and one enumerated
 >   word (§`session_assign`, `library_drives`, "The failure"). An agent sends this value only on
@@ -1313,7 +1313,7 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   lines by the time anyone looks otherwise — this is the only surviving copy of the decisive
 >   output (e.g. "Steam needs to be online to update").
 >
-> *(Amendment 116, DRAFT, not signed)* With `library_drive` there are three, and it is
+> *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* With `library_drive` there are three, and it is
 > omitted on every other report in the same way.
 >
 > Both are omitted (not `null`) on every other report and on every pre-amendment agent — an older
@@ -2477,7 +2477,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 > - Absent ⇒ no mount and neither key is touched: byte-identical to an agent without the
 >   amendment.
 
-> *(Amendment 116, DRAFT, not signed)* `session_assign` may carry
+> *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `session_assign` may carry
 > **`library_drives`**, the session's scheduled set of library drives (`control-api.md` §Library
 > drives, "At launch"):
 > ```json
@@ -2646,7 +2646,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   "Hot Loading"). An agent that builds fresh instead of adopting applies what it was sent, in
 >   full.
 >
-> *(Amendment 116, DRAFT, not signed)* `session_assign` and
+> *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `session_assign` and
 > `session_swap_app` may carry **`reserved_roots`**, an array of at most 64 absolute host paths:
 > the roots of this host's library drives, retired ones included (`control-api.md` §Library
 > drives, "Reserved roots"). It is sent only on a connection that supports drives, on every
@@ -3220,7 +3220,7 @@ name their swap; the hold rules above are unchanged and stay keyed on `terminal_
 >   home it already holds.
 
 > **Amendment 116 — a swap keeps the session's library drives (accreleus/quasar#1831).**
-> *(Amendment 116, DRAFT, not signed)* `session_swap_app` carries no
+> *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `session_swap_app` carries no
 > `library_drives`, as it carries no `compat_tools`. It may carry `reserved_roots`, applied to
 > the target's `app.mounts` as on an assign (§`session_assign`, `reserved_roots`); a target that
 > fails the comparison of names is `ack{ok:false}`, and "The realized mount decides" holds for
