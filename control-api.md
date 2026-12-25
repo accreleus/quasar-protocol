@@ -13846,7 +13846,7 @@ after durable nonacceptance proof. Existing media probes run at startup and
 on relevant device, driver, settings or failure triggers; an unchanged
 passing result does not churn waiting approval.
 
-*(Amendment 137, DRAFT, not signed, accreleus/quasar#1801)*
+*(Amendment 137, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1801)*
 
 **An applied Automatic group follows the facts.** When the current evidence resolves an
 `applied` restart group with an `automatic` choice to content whose digest differs from
