@@ -4957,7 +4957,8 @@ components:
       required: false
       description: >-
         The media stack that plays the stream, as the client states it: `<name>` or
-        `<name>/<version>`, read up to the first comma. name is 1 to 32 of a-z 0-9 . _ - (first a
+        `<name>/<version>`, read up to the first comma. An empty value counts as no header.
+        name is 1 to 32 of a-z 0-9 . _ - (first a
         letter or digit; read without regard to case), an open set with gstreamer, browser and
         none in use; any other name is an unknown engine and proceeds. version is that runtime's
         own version, strict MAJOR.MINOR.PATCH with no leading v; browser and none carry none.

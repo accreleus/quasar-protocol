@@ -1067,7 +1067,7 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
   `rate_limited` (429), `client_too_old` (426, *P9-08 / #380* — the presented client version is
   below the operator-configured floor; the body carries `min_client_version` (+
   `latest_client_version` when configured) as top-level siblings of the `error` envelope),
-  `media_engine_too_old` (426, *Amendment 125, DRAFT, not signed* — the media runtime the request states is below
+  `media_engine_too_old` (426, *Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation* — the media runtime the request states is below
   the operator's floor for it, on `POST /v1/sessions` only; the body carries `media_engine` and
   `min_media_engine_version`, §Media engine),
   `no_host_available` (503,
@@ -1438,9 +1438,10 @@ regardless of which call produced it:
 `min_client_version` is always present on a `426` (the gate only fires when a floor is
 configured); `latest_client_version` appears only when the operator configured one. Both are
 top-level siblings of the `error` envelope, matching the login `426` and the login `200`
-advisory. *(Amendment 125, DRAFT, not signed: "a `426`" here is a `426 client_too_old`.
+advisory. *(Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: "a `426`" here is a `426 client_too_old`.
 `POST /v1/sessions` can also answer `426 media_engine_too_old`, whose body carries no
-`min_client_version`, §Media engine.)*
+`min_client_version`: only the launch is refused, and the client obligation below does not
+apply to it, §Media engine.)*
 
 **Client obligation.** A native client SHOULD send the header on every authenticated request
 once it knows its own version, and SHOULD treat a `426` from any endpoint the way it treats a
@@ -1450,7 +1451,7 @@ unaffected.
 
 ### Media engine
 
-*(Amendment 125, DRAFT, not signed, accreleus/quasar#1878. Additive: one optional request header, four
+*(Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1878. Additive: one optional request header, four
 optional strings in the capability report, and one new error code on `POST /v1/sessions`. No
 request body, response body or existing status changes, and with no floor configured no response
 changes at all. `agent-api.md`, `signaling.md`, `input.md` and `schema.md` are unchanged.)*
@@ -1466,7 +1467,8 @@ operator's compatibility rule for one media runtime does not reach another.
 X-Quasar-Media-Engine: gstreamer/1.28.8
 ```
 
-The value is `<name>` or `<name>/<version>`, read up to the first comma.
+The value is `<name>` or `<name>/<version>`, read up to the first comma. An empty value is read as
+no header.
 
 - **`name`**: 1 to 32 of `a-z 0-9 . _ -`, the first a letter or a digit; lower case on the wire,
   read without regard to case. In use: `gstreamer` (GStreamer decodes and presents the stream),
@@ -1549,7 +1551,8 @@ returns to a running session by listing its sessions and the token routes, not b
   newer version" text and drops `message`.
 
 **What it is not.** The statement is the client's own: it is not authentication or
-authorization, and a client that omits or misstates it is not stopped. No scheduling, profile,
+authorization, and a client that omits or misstates it, or sends an `Origin` header it has no page
+for, is not stopped. No scheduling, profile,
 codec or transport decision reads it. A GStreamer floor says nothing about the other libraries in
 a build; the client version floor is the one that covers a whole build.
 
@@ -4155,7 +4158,7 @@ is the single hinge to `signaling.md`.
   that session and launches nothing (§Launch idempotency key, below). A client repeats freely
   only where `GET /v1/me` advertises `launch_idempotency_v1`. Without the header nothing
   changes.
-- *(Amendment 125, DRAFT, not signed, accreleus/quasar#1878:)* the request may carry an
+- *(Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1878:)* the request may carry an
   `X-Quasar-Media-Engine` header, and where the operator set a floor for that media runtime the
   launch may answer `426 media_engine_too_old` before its body is read (§Media engine). The
   request body takes no new field, and no other route refuses for the media engine.
@@ -4683,7 +4686,7 @@ than the account's last-seen probe, so a native session can never poison a subse
 launch on the same account with a profile Chrome cannot decode. The web SPA does not send this
 field; a native client (Phase 9) must send `client_type:"native"` to receive the lift.
 
-*(Amendment 125, DRAFT, not signed:)* `client_type` does not name the media stack: a client that plays
+*(Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation:)* `client_type` does not name the media stack: a client that plays
 in a browser may send `"native"` here for the lift it can decode. What plays the stream is stated
 separately (§Media engine).
 
@@ -8471,7 +8474,7 @@ idempotent on `(user_id, device_key)`, so a login-frequency call is ample). `mea
   non-blocking** at login (`P4-08`); failure to post is silent and never blocks sign-in.
 - **No consumer.** Nothing in this phase reads `user_devices` to alter a session/codec/fps
   decision — the optimizer is a later phase; Phase 7 surfaces/manages the device list.
-- *(Amendment 125, DRAFT, not signed, accreleus/quasar#1878:)* `capabilities` may carry
+- *(Amendment 125, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1878:)* `capabilities` may carry
   `media_engine`, `media_engine_version`, `ice_library` and `ice_library_version` (§Media engine,
   "The capability report"). They are a record; no request is decided by them.
 
