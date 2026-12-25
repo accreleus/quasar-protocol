@@ -6836,7 +6836,7 @@ no concurrent enable, mapping or install can slip in between a check and the del
   row the current release no longer ships. No host ever installed it and nothing ever named it.
 - **a stuck `pin_conflict`** — `pin_conflict` and no mapping names it, it is not the default, no
   `host_compat_tools` row holds its SHA-512 and no live session's `compat_tool_names` holds its
-  name, *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*
+  name, *(Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911)*
   nor may (below, "A take-over whose build is not known"). When the current release ships that tag, the same transaction inserts the shipped entry
   (disabled, `recommended`), so the shipped pin is available without a restart.
 
@@ -6856,7 +6856,7 @@ step** stops, as an admin `DELETE /v1/sessions/{id}` does, every live session wh
 created at or before `force_remove_pending_at`; the mark clears when none of those remain live.
 So no running session keeps it mounted, and every host's removal runs without waiting on
 `in_use`.
-*(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*
+*(Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911)*
 **A take-over whose build is not known.** While `adopt_session_id` is set, the control plane does not
 know whether the agent adopted the parked Steam or built the session fresh. Such a session **may
 hold** the tool when its `compat_tool_names_sent` has the name, or when the session it adopts still
@@ -7087,7 +7087,7 @@ Exactly four things read it, and they read the same predicate:
 | placement (§Effective mapping, "Placement") | a launch whose per-game mapping names a GE tool may go only to a host where that tool is usable |
 | `session_assign.compat_tools.mount` | the GE tools usable on the placed host |
 | `session_assign.compat_tools.entries` (the wrapper's mapping) | Valve builds that are usable, and GE tools in `mount` |
-| `force-remove` | the sessions whose `compat_tool_names` holds the tool's name, i.e. every session that had it mounted; *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)* and, to wait on without stopping, those that may hold it ("A take-over whose build is not known" above) |
+| `force-remove` | the sessions whose `compat_tool_names` holds the tool's name, i.e. every session that had it mounted; *(Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911)* and, to wait on without stopping, those that may hold it ("A take-over whose build is not known" above) |
 
 **Where it is evaluated.** *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item
 24)* Placement reads it without a lock. When the control plane is about to send `session_assign`, it
@@ -7096,7 +7096,7 @@ SHARE`) on every `compat_tools` row it reads: the launch's per-game mapping's to
 the GE rows it puts in `mount`; that transaction also writes the session's `compat_tool_names` and
 `compat_mapping_revision`. A claim evaluates it inside its scheduling transaction, under the same
 locks (§Hot Loading below), and keeps the parked session's names.
-*(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*
+*(Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911)*
 Every claim, and every park on exit, evaluates it again just before the assign, in such a
 transaction. That transaction leaves the two columns as the claim copied them and writes what it is
 about to send to `compat_tool_names_sent` and `compat_mapping_revision_sent`. They become the
@@ -7109,7 +7109,7 @@ nothing any more and the assign writes the names itself. Every write
 that can make a tool unusable (disable, `force-remove`, setting a mark) first locks the row
 `FOR UPDATE`. So a launch and such a write serialize on the row: a launch that committed first is
 already a live session with the tool in `compat_tool_names`, which `force-remove` stops,
-*(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*
+*(Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911)*
 or, while it adopts, in `compat_tool_names_sent`, which `force-remove` waits on; a launch
 that commits after sees the tool unusable and neither mounts it nor maps to it. A mapping or
 default `PUT` takes `FOR SHARE` on the tool row first and checks usable after the lock; a tool that
@@ -7132,7 +7132,7 @@ default `PUT` lock `instance_settings` `FOR UPDATE` first. A launch or claim tak
 | **`pin_conflict`** | the boot reconcile finds the shipped SHA-512 differs from the row's | automatically, when a release ships the row's own SHA-512 again; or `DELETE` once the row is disabled, unmapped, not the default, not installed on any host and mounted by no live session, which inserts the shipped entry in the same transaction |
 | **failed hold** (per host, tool, SHA-512 and action) | an install run fails | transient reasons (`download_failed`, `io_error`): automatically **1 hour** after the failure, when the reconciler schedules the retry (or at a reconnect after that); every reason: enable again, a new pin, or Run now for the host |
 | **deferred** run | `insufficient_disk`, `in_use` | the framework's ladder, with freshly computed params (§Install job) |
-| **force-remove pending** (`force_remove_pending_at` set) | `force-remove` | automatically, once no session created at or before `force_remove_pending_at` whose `compat_tool_names` holds the tool's name remains live, *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)* nor one that may hold it ("A take-over whose build is not known" above) |
+| **force-remove pending** (`force_remove_pending_at` set) | `force-remove` | automatically, once no session created at or before `force_remove_pending_at` whose `compat_tool_names` holds the tool's name remains live, *(Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911)* nor one that may hold it ("A take-over whose build is not known" above) |
 
 ### Install job — `compat_tools.converge`
 
@@ -7443,7 +7443,7 @@ launched on its own. A swap sends no compat block and the agent
 carries the running session's launch-time table into the target, so the host's install state now
 decides nothing: a tool installed after the session started does not apply to it, and a tool the
 session mounted keeps working if the host's report later drops it. A session with no recorded
-names mounts nothing. *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*
+names mounts nothing. *(Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911)*
 While the session's `adopt_session_id` is set, the tool must also be in `compat_tool_names_sent`:
 the agent may have built the session fresh, with only those. Otherwise the swap is `503 no_host_available` with
 `reason: "compat_tool_missing"`, before any claim, hold or write, and never waits. It is checked
@@ -7489,7 +7489,7 @@ The GE cases of both paragraphs cover an adoption too (§Hot Loading). The agent
 sends the assign. So in these cases a take-over whose mapping named a GE tool is refused even when
 the adoption would have worked. It is also refused when that tool stopped being usable on the host
 after the claim.
-*(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*
+*(Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911)*
 Every adoption takes the read above under the locks. The `compat_tools` of an adoption whose
 mapping named no GE tool is omitted when that read fails or the connection does not advertise
 `compat_tools_v1`; the adopted Steam keeps the tools it mounted. A GE mapping made after the claim,
@@ -7498,7 +7498,7 @@ take-over sends a best-effort stop to the parked id (§Warm Steam, "Claim"), and
 answer `503` until that Steam has stopped.
 
 The control plane records `mount` on the session (`schema.md` `sessions.compat_tool_names`); an adopting session keeps the
-names its claim copied instead (§Hot Loading), *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*
+names its claim copied instead (§Hot Loading), *(Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911)*
 unless the agent built it fresh (§Usable, "Where it is evaluated"). Template
 preparation runs never receive
 `compat_tools`, so no mapping is baked into a template.
@@ -7538,7 +7538,7 @@ read the mapping just before the write and commits just after it is not caught.
 
 The claim of a parked session (§Warm Steam, "Claim") gains a **sixth check**: when the launch
 names a game whose **per-game mapping** names a GE tool, that tool's Steam name is in the parked
-session's `compat_tool_names` (it was mounted when that Steam started) *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*
+session's `compat_tool_names` (it was mounted when that Steam started) *(Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911)*
 and, while the parked session's `adopt_session_id` is set, in its `compat_tool_names_sent` too (a park
 still warming with a list it needs not recorded yet passes: §Warm Steam, "Claim"). A parked
 Steam started before its host finished installing the tool fails the check and is superseded like
@@ -7803,7 +7803,7 @@ check-4 difference, on a host without `adopt_restream_v1`), `no_room` (check 5) 
 (check 6). *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 27)* Check 6 is
 evaluated before check 5, so a claim that fails both logs `compat_tool`. A parked session that is
 still warming and has no `compat_tool_names` recorded yet (`NULL`) passes check 6, so it is left to
-finish as above *(Amendment 142, DRAFT, not signed, accreleus/quasar#1911)*; so does one still warming whose
+finish as above *(Amendment 142, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1911)*; so does one still warming whose
 `adopt_session_id` is set and that has no `compat_tool_names_sent` recorded yet. Check 1 is
 never logged: a launch claims only a parked session of its own family, so check 1 cannot fail for
 it. A claim lost to a racing launch (above) is not a supersede and is not logged here. `cause` is
