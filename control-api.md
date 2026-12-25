@@ -408,8 +408,9 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
 > A 4K launch profile therefore no longer disappears for a client that cannot decode 4K: it is
 > offered and resolves to its H.264 1080p floor rung. This **is** a user-visible behaviour change
 > and is recorded as a decision, not discovered later. Mitigation: a launch profile whose **top**
-> rung is ineligible while a lower one is not is classified **`risky`**, not `eligible`, so it can
-> never become `recommended_id`.
+> rung is ineligible while a lower one is not is classified **`risky`**, not `eligible`, so it is
+> not recommended over a fully eligible one *(Amendment 119, accreleus/quasar#1830, signed
+> 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation; this read "can never become `recommended_id`")*.
 >
 > Backed by `schema.md` (`launch_profiles`, `launch_profile_rungs`, `stream_profiles.codec`,
 > `sessions.stream_profile_id`, three repointed foreign keys, **migration 0036**). **`agent-api.md`
@@ -1123,6 +1124,7 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `POST /v1/admin/apps/{id}/entitlements` | **admin** | *(Phase 2)* grant — `{subject_type, subject_id}`; `409 conflict` if that subject already holds one |
 | `DELETE /v1/admin/apps/{id}/entitlements/{entitlement_id}` | **admin** | *(Phase 2)* revoke — **scoped to the app in the path**, so an entitlement id belonging to another app is `404`, not a cross-app delete. *(Amendment 23: also ends the sessions it left unentitled.)* |
 | `GET /v1/admin/users/{id}/entitlements` | **admin** | *(Phase 2)* **this user's personal grants only** — deliberately *not* the `all` rows they also benefit from; see §Entitlements for why |
+| `DELETE /v1/admin/users/{id}/performance-history` | **admin** | *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)* delete the user's recorded client-performance failures, all devices |
 | `GET /v1/admin/library/status` | **admin** | *(Steam library discovery Phase 4)* is discovery actually doing anything, **and if not, why** — the switch, the interval, the storage provider, the opt-in lookup, an `inert_reason` and the per-state scan census |
 | `POST /v1/admin/library/scan` | **admin** | *(Steam library discovery, force scan)* **"Scan now"** — enqueue `pending` scans immediately, **bypassing the janitor's recency pacing and nothing else**. Optional `app_id` / `user_id` scope; an **empty body is valid** and means everything. Reports `queued` / `skipped` / `eligible` / `inert_reason`; an inert instance is a `200` with the reason, not a 4xx, mirroring `GET /v1/admin/library/status`. A non-provider `app_id` is `400` and a non-existent one `404`, same rule as the four routes below; **inertness is answered before the scope**, so a bad `app_id` on a switched-off instance is that `200`. Idempotent. Audited as `library.scan.force` |
 | `GET /v1/admin/apps/{id}/library/unpublished` | **admin** | *(Phase 4)* **"Seen, not published"** — every appid observed under this provider app that has no enabled tile, and which layer suppressed it. A read of one table and a button, not a review queue: nothing waits on it. **`{id}` must be a library provider: `400` for a real app that is not one, `404` only for one that does not exist** |
@@ -4072,10 +4074,55 @@ is the single hinge to `signaling.md`.
   `409 capacity_unavailable` here; P2-01 supersedes it with the codes above — see the amendment
   note at the top of this file.)*
 - `signaling.token` is single-use, short-TTL (default 60 s), stored **hashed** on the session
-  (`signaling_token_hash`). It is returned plaintext only here. The client must connect promptly.
+  (`signaling_token_hash`). It is returned plaintext only here. A client that uses this token
+  connects within its TTL. *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation:)* it need not use it: see "Holding
+  the first attach" below.
 - The response returns as soon as the session is `assigned` (reservation committed, assign sent
-  to the agent). The client then connects to `signaling.url?token=…` and watches the session
-  advance `assigned → starting → running` via signaling/`GET`.
+  to the agent). The client then connects to `signaling.url?token=…`, at once or once the session
+  is `running` (amendment 117, below), and watches the session advance
+  `assigned → starting → running` via signaling/`GET`.
+- *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation. A clarification: it states what the server already does and
+  changes no shape, status code or behaviour.)* **Holding the first attach.** A client MAY hold
+  its first attach until the session is `running`, on every launch and on either transport: the
+  signaling connect, and the WebTransport `hello` (`transport-webtransport.md` §Hello). Nothing on
+  the server waits for a client before `running`:
+  - **Signaling.** With no signaling socket attached, the control plane keeps the host's messages
+    for the session (its offers and candidates; up to 256 messages, and past that it drops `ice`
+    before anything else) and delivers them, in order, to the first attach. They are kept in the
+    control plane's memory and do not survive its restart, which a `running` session does. A
+    client that attaches to a `running` session and receives no `offer` for a `pc` asks for one:
+    it sends `restart_ice` for that `pc` (`signaling.md` §Mid-session reconnection, "it is the way
+    to ask for an offer"). It may send it at once on the attach, for each `pc`, without waiting to
+    see whether an offer comes: the control plane drops a `restart_ice` for a `pc` whose kept
+    offer it has just delivered and that the client has not answered yet, and the host absorbs
+    one that arrives before that `pc`'s first offer. The offer sent in reply comes from the
+    transport the host already has, with the same ICE credentials, and the host does not send
+    again the candidates it gathered before, in the SDP or after it: they went with the kept
+    messages. That connection then completes only through the host's checks towards the client's
+    own candidates (the client learns the host as a peer-reflexive candidate). Where the host can
+    reach none of them it does not complete, and the session ends by its idle period.
+  - **WebTransport.** An otherwise valid `hello` that arrives before the session's media exists is
+    answered `session_not_ready` and consumes nothing, so an early `hello` gains nothing. Once the
+    agent holds the assignment it checks the token first: a token that has expired by then is
+    `auth_failed`, whether the media exists or not.
+  - **The launch.** The app boots, and `launch_phase` and `ready_to_reveal` advance, with or
+    without a client (`agent-api.md` §`session_assign`, "Timing": transport readiness is
+    independent of `ready_to_reveal`).
+  - **Tokens.** The launch's `signaling.token` and transport token (60 s each) may expire unused;
+    nothing is decided on an unredeemed token. A client that attaches after that mints a fresh one
+    (`POST /v1/sessions/{id}/signaling-token`, `POST /v1/sessions/{id}/transport-token`); both
+    routes allow `assigned`, `starting` and `running`. Until the agent has processed
+    `session_assign` it holds no WebTransport session for the id, so it refuses a new transport
+    token and the route answers `409 transport_unavailable` for a session that will serve
+    WebTransport. From that cause the `409` is temporary: a client SHOULD NOT read it as "use
+    WebRTC" while the session is `assigned`, and SHOULD ask again once the session is `starting`
+    or `running` (§`POST /v1/sessions/{id}/transport-token`).
+
+  The first clock that needs a client starts no earlier than `running`: the agent's idle period
+  (§Session lifecycle fields, "`idle_timeout` on a session no client attached to"). A client that
+  holds its attach reads `state` (`GET /v1/sessions/{id}` or the event stream), attaches when it
+  is `running`, and abandons the attach when it is `stopping` or terminal. Connecting at once, as
+  before, stays valid.
 - *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* A launch whose session carries a library
   drive that the host cannot mount still answers `201`; the session then ends `failed` with
   `failure_code` `library_drive_unavailable` or `library_drive_unsupported` (§Library drives, "At
@@ -4118,7 +4165,10 @@ the session goes terminal and this endpoint answers `409` instead, which IS fata
 - `404 not_found`: the session does not exist or belongs to another user.
 - `409 session_not_reconnectable`: the session is terminal or stopping. *(Amendment 23: that
   includes a session stopped because its owner lost access, and `/v1/signal` refuses a token
-  minted before the stop.)*
+  minted before the stop.)* A control plane from before 0.6.9 answers this `409` with the code
+  `conflict`. This route has no other `409`, so a client treats any `409` from it as
+  `session_not_reconnectable`, whatever its code (`signaling-transport-failed.md` C14b).
+  *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 - Each successful call inserts a new `session_tokens` row. Concurrent calls are allowed and
   produce independent tokens; consuming one does not invalidate another.
 - Normal authenticated API rate limits apply. Plaintext is returned once and never logged.
@@ -4229,7 +4279,9 @@ it to concrete `width`/`height`/`fps`/`bitrate_kbps`/`h264_profile`/`playout0_ms
 - **Eligibility gate.** A user-facing launch naming a profile that is **`ineligible`** for the
   caller's device (the same verdict `GET /v1/me/profiles` returns) is rejected with
   **`409 profile_ineligible`** and no session row persists. A `risky` profile is allowed. A
-  caller with no/stale probe is never rejected for eligibility (unknown → allow).
+  caller with no/stale probe is never rejected for eligibility (unknown → allow). *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation:)*
+  recorded performance failures are not probe facts: they count with or without a probe
+  (§`GET /v1/me/profiles`, `historical_client_performance_failed`).
 - **Unknown `profile_id`** → `400 validation_failed`.
 - **Overrides & bypass (back-compat / admin / debug).** An explicit `stream` block beats the
   profile field-by-field, and its presence — or an **admin** caller — bypasses the eligibility
@@ -4329,7 +4381,7 @@ before the rung:
 | 0 | explicit `stream.codec` *(amendment 12: sent by the launch panel for a hand-picked codec, and by admin/diagnostic callers)* | selects the first rung with that codec. No such rung ⇒ `400 validation_failed` (unchanged). Because the codec is a placement gate, the placed GPU can always encode it; the refusals move to placement: a capable GPU exists but none is free (slots, VRAM veto) ⇒ **`503 capacity_exhausted`**; no online usable GPU can encode it ⇒ **`503 no_host_available`**; both messages name the codec. *(amendment 12: the former "host cannot encode it ⇒ `409 conflict`" arm is removed from the launch path; `409` for that condition survives only on the certification bench)* |
 | 1 | GPU encoder set *(amendment 12; was "host encoder set")* | reject a rung whose codec is not in the **placed GPU's** codec set (`agent-api.md` `capacity.gpus[].codecs`; a GPU reporting none inherits the host's `capacity.codecs`; a host reporting nothing is h264-only). The reason string stays `host_encoder` (§Codec decision) |
 | 2/3 | client decode probe | reject a rung whose codec is hard-gated and unproven *(Amendment 35, #605, signed off 2026-10-15.)* (`h265`/`av1` need an explicit `true`, and a stale or absent probe means no; `h264` is rejected only on an explicit `false` in a fresh probe). **Additionally** reject a rung whose `min_decode_height` exceeds the probe's measured decode height — new, because a rung now carries its own resolution |
-| 4 | decode-failure history | reject a rung this (user, device) previously failed to decode. **Keyed by rung id** for rows written from UI-P4 onward; a pre-UI-P4 row keyed `(launch profile, codec)` bans every rung of that launch profile using that codec, which is exactly its old meaning |
+| 4 | decode-failure history | reject a rung this (user, device) previously failed to decode. **Keyed by rung id** for rows written from UI-P4 onward; a pre-UI-P4 row keyed `(launch profile, codec)` bans every rung of that launch profile using that codec, which is exactly its old meaning. *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a correction; the rule is unchanged.)* Any codec counts, `h264` included. A row counts for today 14 days after the failure was last recorded, and only while the rung still has the codec that failed. A smooth session on that rung or an admin reset removes it sooner |
 | 5 | hardware encoder | reject a rung with `hardware_encoder_required` when the placed host has no hardware encoder. Explicit as a clamp for the first time: it was previously only an eligibility input, where host capability is usually unknown |
 | — | **floor** | if **no** rung survives, dispatch the **last h264 rung**, bypassing clamps 0 through 5 *(Amendment 35.)* (so an `h264: false` probe never prevents the floor) **including its own `hardware_encoder_required`**. The user picked the launch profile, eligibility already approved it, and a session that cannot resolve anything is a failed launch rather than a degraded one. Same silent-downgrade-to-H.264 posture as Sunshine/Moonlight |
 
@@ -4402,9 +4454,11 @@ codec: it answers the single video codec the host offers. Resolution is, in orde
   proven `true` (a stale/absent probe resolves to the h264 floor, because sending an undecodable
   codec is a black stream, not a quality drop); *(Amendment 35, #605, signed off 2026-10-15.)*
   h264 is rejected only on an explicit `false` in a fresh probe (`codecs.h264: false`); an absent, stale or non-boolean value accepts it, because absent is not false (`native-client.md` rule 2);
-- **clamp 4, decode-failure history** = a non-h264 codec this (user, device, profile) previously
-  failed to decode is skipped (`schema.md` `user_device_profile_history.codec`, migration 0032), so
-  the session degrades to the next candidate rather than the profile vanishing from the picker;
+- **clamp 4, decode-failure history** = *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a correction; the rule is
+  unchanged.)* a rung, of any codec, that this (user, device) failed to decode in the last 14 days
+  is skipped (`schema.md` `user_device_profile_history.codec`, migration 0032; §Rung resolution
+  clamp 4), so the session degrades to the next candidate rather than the profile vanishing from the
+  picker;
 - **result** = the first candidate surviving all clamps, with a **guaranteed h264 floor**
   *(Amendment 35.)* (h264 is launchable in every profile, so a session can never fail to resolve a codec. A probe's `h264: false` moves the session onto another codec the device decodes, but never removes the floor: if nothing else survives, h264 is dispatched as before, the same silent-downgrade-to-H.264 posture as Sunshine/Moonlight).
 
@@ -4766,6 +4820,8 @@ preformatted** — the two fields have different rendering needs and must not be
 client. Neither field is a session-state authority: `state` remains the only progress signal.
 *(Amendment 108:)* `failure_code` is written in the same transaction as the terminal transition and
 documents `app_never_presented` and `answer_rejected` (§Session lifecycle fields).
+*(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
+It also documents `client_never_connected` (§Session lifecycle fields).
 *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* Two more values: `library_drive_unavailable` (the agent could not
 mount a library drive the session carries; written by the control plane from the agent's report,
 and only for a session that carries a drive) and `library_drive_unsupported` (the host's agent
@@ -4842,9 +4898,9 @@ own rule: an unknown value reads as absent (unknown).
 | `needs_user` | object or `null` | `{ "reason": "sign_in" \| "steam_guard" \| "cloud_conflict" \| "eula" \| "install" \| "other" }` while the launch is blocked on the user acting inside the stream. A flag beside the phase, not a phase: `ready_to_reveal` is `true` while it is set. From the agent snapshot; `null` when there is no valid snapshot (below). *(Erratum, review 2:)* also `null` whenever `launch_phase` is `null` (a `stopping` or terminal session, a parked session), whatever the snapshot says. |
 | `app_launch_state` | (existing enum; omitted when unknown) | Now served. **Its storage supersedes the 2026-08-02 text** (§`app_launch_state`): the value comes from the valid agent snapshot when there is one, and otherwise from the last `session_metrics.app_launch_state` the control plane holds for the session (in memory; lost on a control-plane restart, and then omitted until the next sample). Same enum, same absence and hint-only rules. |
 | `end_reason` | enum or `null` | Why the session ended. `null` while the session is live; set in the write that moves it to `stopping`, or in its terminal transition when it skips `stopping`. **First writer wins**: a later stop, report or reap never replaces it. Values below. Served beside `stop_reason`, which is **deprecated** but kept, still written and still served exactly as amendment 24 says. |
-| `failure_code` | (existing open string) | Now **written in the same transaction as the terminal transition**, so a reader that sees `failed` sees its code. Documented values: `app_exited_early` (§`failure_code`), `app_never_presented` (the app never presented within the agent's boot budget; already emitted), and `answer_rejected` (the agent rejected the client's SDP answer or transport parameters, so no stream could start; an incompatible codec is one possible cause). Still an open string: a client treats an unknown value as no classification. |
+| `failure_code` | (existing open string) | Now **written in the same transaction as the terminal transition**, so a reader that sees `failed` sees its code. Documented values: `app_exited_early` (§`failure_code`), `app_never_presented` (the app never presented within the agent's boot budget; already emitted), and `answer_rejected` (the agent rejected the client's SDP answer or transport parameters, so no stream could start; an incompatible codec is one possible cause). *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)* And `client_never_connected` (the agent's idle reap of a session no client's media transport ever connected to; below, "`idle_timeout` on a session no client attached to"). Still an open string: a client treats an unknown value as no classification. |
 | `reconnectable` | object | `{ "signaling": <bool>, "transport": <bool> }`: *(erratum, review 2)* each says whether its route's eligibility holds at read time: `POST /v1/sessions/{id}/signaling-token`, resp. `POST /v1/sessions/{id}/transport-token`. `signaling` = the session is `assigned`, `starting` or `running` and its host agent is connected. `transport` = the same, and the session's `transport` is `webtransport` and its host's endpoint is usable. So `transport` is `false` on every WebRTC session (the route answers `409 transport_unavailable`), and either is `false` on a `stopping` or terminal session (`409 session_not_reconnectable`) or while the host agent reconnects (`503 agent_not_connected`, retryable). A route can still refuse a call that `true` predicted: rate limits, and the transport route's per-request agent ack (5 s, `503`). Read-only advice; the routes stay the authority. |
-| `budgets` | object | The clocks the server runs, so a client times its copy against the server's. `{ "start_timeout_s": <int>, "swap_ready_timeout_s": <int>, "app_boot_timeout_s": <int\|null>, "reveal_cap_s": <int\|null> }`. `start_timeout_s`: the control plane's start watchdog, from `starting` to `running` (today 90); past it the session fails with `end_reason: start_timed_out`. `swap_ready_timeout_s`: how long an accepted swap may stay unresolved before the control plane ends the session (amendment 23, today 120). `app_boot_timeout_s` and `reveal_cap_s`: the agent's boot budget and reveal cap for the current generation, from the valid snapshot; `null` when unknown or off. |
+| `budgets` | object | The clocks the server runs, so a client times its copy against the server's. `{ "start_timeout_s": <int>, "swap_ready_timeout_s": <int>, "app_boot_timeout_s": <int\|null>, "reveal_cap_s": <int\|null>, "assign_timeout_s": <int\|null> }`. `start_timeout_s`: the control plane's start watchdog (today 90); past it the session fails with `end_reason: start_timed_out`. *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a correction of the wording:)* it runs from the agent's ack of `session_start` to `running`, not from `starting`: the session is still `assigned` at that ack, and whatever it then spends in `assigned` (a fresh build after a declined adoption waits there for the old runtime to stop, and the agent finishes its own pull or build of the session's image there) is charged to the same clock. **`assigned` has no clock of its own; its served bound is `assign_timeout_s` (amendment 118, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, below).** Before that ack it is bounded by the control plane's waits for the agent's `session_assign` and `session_start` acks (today 10 s each), and, for a launch whose image the host must first build or pull (a lazy template's first launch), by that preparation, which comes before the assign (today up to 15 minutes). `swap_ready_timeout_s`: how long an accepted swap may stay unresolved before the control plane ends the session (amendment 23, today 120). `app_boot_timeout_s` and `reveal_cap_s`: the agent's boot budget and reveal cap for the current generation, from the valid snapshot; `null` when unknown or off. `assign_timeout_s` *(Amendment 118, accreleus/photon#113, additive, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation. `assigned` still has no clock of its own.)*: the sum, rounded up to a whole second, of the three waits the control plane runs on a session's way out of `assigned`: for the agent's `session_assign` ack, for its `session_start` ack, and the start watchdog (today 10 + 10 + 90 = 110). It is an integer only while `state` is `assigned` and the control plane has reached the first of those waits for the session, and then the same integer on every read. It counts from the first read that serves the client an integer for that session, not from `created_at` and not from each later read: a client starts one clock when it receives that read (a response or an SSE `session` event) and does not restart it while the integer stays, and that many seconds later, plus the control plane's own work described next, every one of the three waits has run out. By then the session has normally left `assigned`: it moved on, something else ended it, or the wait that ran out failed it (`end_reason: start_timed_out` for the start watchdog, `launch_failed` for an ack). It bounds the waits. The control plane runs no fourth clock that fails the session at the bound, and its own work between the waits and at their end (the write that fails the session; normally milliseconds, not bounded) is not counted: a client adds its own margin, and a session still `assigned` well past the bound is one the control plane is not waiting on. `null` at every other time: before the control plane sends the assign (so the launch response may carry `null`, and it stays `null` for as long as the host first builds or pulls the session's image, today up to 15 minutes); once the session has left `assigned`; and after a control-plane restart, which loses the waits. A `null` is no bound: a client starts no clock from it and keeps whatever limit of its own it has for `assigned`. An integer that turns `null` while the session is still `assigned` withdraws the bound, and the client stops the clock it started from it. No integer returns for that session after such a `null`. A session still `assigned` when the bound and the client's margin have both passed is not failed by the server. The client may stop waiting and end it with `DELETE /v1/sessions/{id}`. Absent on a control plane from before amendment 118: a client then uses its own bound. |
 
 **`end_reason` values.** Who writes each is informative; the first writer wins whoever it is.
 
@@ -4862,10 +4918,70 @@ own rule: an unknown value reads as absent (unknown).
 | `stream_unsustainable` | the agent ended the stream because it could not be sustained | agent |
 | `game_exited` | the target game exited (`state_detail` `game exited`) | agent |
 | `app_exited` | the session's app container exited by itself (including `failure_code: app_exited_early`) | agent |
-| `idle_timeout` | no viewer for the idle period (the agent's idle reap, or `session_stop` `reason: idle_timeout`) | agent or control plane |
+| `idle_timeout` | no viewer for the idle period (the agent's idle reap, or `session_stop` `reason: idle_timeout`). *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)* The session it ends is `stopped`, or `failed` when no client's media transport ever connected (below) | agent or control plane |
 | `client_disconnected` | the agent ended the session when its viewer's connection closed, without an idle period | agent |
 | `agent_restarted` | the agent restarted and could not keep the session | agent |
 | `other` | anything else, including a row that ended before this amendment, a parked session's end, a `session_stop` `reason: error`, and an older agent's end with nothing above to say | — |
+
+*(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation. A clarification of what the agent already does.)*
+**`idle_timeout` on a session no client attached to.** This is the session no client tried to
+attach to. The clock is the agent's, not the control plane's. It starts when the session is
+`running` (the host's first offer), or, for a session with an app, when that app first presents;
+while the app is still booting it does not run, and the agent's boot budget
+(`budgets.app_boot_timeout_s`; none when `null`) is the bound instead. An attach that was tried
+moves the start. A transport that failed (the host saw the client's video ICE fail, or its
+WebTransport client leave) starts the period at that failure, also while the app is still
+booting. A transport the host replaced (`signaling.md`, amendment 27) gets the whole period again
+from its own start. If no client's media
+transport has connected for the whole idle period from that instant (the host setting
+`idle_timeout_secs`, default 120; `0` turns the reap off), the agent ends the session.
+
+*(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
+This paragraph and the list under it replace the sentences that stored this case `stopped` and
+left accreleus/quasar#1795 open. What the agent reports depends on whether a client's media
+transport ever connected under this session id. **Connected** means, on WebRTC, that the ICE of
+the video transport of the client that holds the session reached `connected` or `completed`, and
+on WebTransport (PyroWave included) that the agent accepted a `hello`. No receiver report is
+needed: a transport whose ICE failed and then connected has connected, even while the idle
+deadline its failure started still runs (`signaling-transport-failed.md`, D3). An audio
+transport does not count.
+- **One connected at some point** (the session streamed, and its viewer was then lost or its
+  transport replaced). The agent reports `stopping` with `end_reason: idle_timeout`, then a
+  failure whose text is `idle: transport lost`, or `idle: transport never established` when the
+  last transport never connected and either replaced a connected one while no idle deadline
+  ran, or had its ICE fail before it connected. Because the session is already
+  `stopping`, it is stored `stopped`, with `end_reason: idle_timeout`, `error_message` `null`, and
+  that text in `state_detail`. Unchanged.
+- **None ever did.** The launch failed to connect. The agent sends no `stopping`: it tears the
+  session down, then reports `failed` with `end_reason: idle_timeout`, `reason_code:
+  client_never_connected` and the error text `idle: transport never established`. The row is
+  stored `failed`, with `end_reason: idle_timeout`, `failure_code: client_never_connected`, that
+  text in `error_message`, and `state_detail` as the session last reported it. The control plane
+  writes the `session.failed` audit row (`reason_source: agent`), and the session is not play
+  time (§`GET /v1/me/play-history`, "Which sessions count").
+  - **The row reads `running` during the teardown**, and keeps its reservation until the `failed`
+    report, as a `stopping` row does. That is seconds, and longer when the app's stop waits (a
+    cloud sync at exit). An attach that arrives in that time is not served: a WebTransport `hello`
+    is answered `session_ended`, and an answer to an offer the control plane kept gets no media
+    before the session is `failed`. Known edge, not changed here: because the row still reads
+    `running`, a launch the server refuses while that session is live (`409 home_in_use`, "is
+    already running") is refused in this window too, until the `failed` report
+    (accreleus/quasar#1862).
+  - **"Under this session id":** a session that adopted a runtime (§Warm Steam) counts from its
+    adoption. A transport that connected for the runtime's earlier session does not count for
+    the adopting one, so an adopting session whose own viewer never connects ends `failed`. A
+    parked session and a held runtime have no idle reap, as before.
+
+A client reads `end_reason`, not `state`, to recognise either case: both carry `idle_timeout`.
+
+**Mixed versions.** An agent from before this erratum (before 0.6.9) reports the never-connected
+case as it reports the other, and it is stored `stopped`. A control plane from amendment 108 on
+stores the newer agent's report as `failed` with no change of its own; one from before amendment
+108 never echoes `session_lifecycle_v1`, so it is sent no `end_reason` and stores `failed` with
+the error text and the code. A client from before this erratum read `end_reason` already and
+finds it unchanged: `state` is now `failed` where it was `stopped`, with `error_message` and
+`failure_code` set. A client MUST NOT recognise this case by `stopped` together with
+`idle_timeout`, and reads a `failure_code` it does not know as no classification.
 
 A `session_stop` sent by the control plane maps its `reason` to `end_reason` in the same write:
 `user_requested` → `user_stopped`, `admin` → `admin_stopped`, `entitlement_revoked`,
@@ -5479,7 +5595,13 @@ It reports the fallback as a trace event (§Session trace) of the new type **`tr
 
 `reason` is an open string, `^[a-z0-9_]{1,64}$`; the client's vocabulary is `connect_timeout`,
 `connect_failed`, `auth_failed`, `unsupported_version`, `takeover_rate_limited`,
-`decoder_unsupported`, `decode_error`, `stream_lost` and `internal`. On ingest the control plane
+`decoder_unsupported`, `decode_error`, `stream_lost` and `internal`. *(Amendment 117, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation,
+a clarification:)* a client whose connect deadline passes reports `connect_timeout`
+whatever it was waiting on: no `hello_ack`, a `session_not_ready` retry budget that ran out
+(`transport-webtransport.md` §Hello), or a `hello` it was still holding. The WebRTC attach does
+not need an earlier `hello`: a client that never sent one attaches to a `webtransport` session's
+signaling like any other, PyroWave sessions included (the agent then encodes the standard codec
+for it, `codec-pyrowave.md` §Switching codec, `webrtc`). On ingest the control plane
 also writes `reason` to `sessions.transport_fallback_reason` while the session is non-terminal,
 latest wins; a malformed reason is dropped. This is observability, never session state: nothing
 is decided on it. The trace allow-list (`trace-format.md`, in the quasar repository) gains the
@@ -5509,6 +5631,13 @@ answers only after the agent's `ack{ok:true}`.
 - `409 session_not_reconnectable`: terminal or stopping, as for the signaling token.
 - `409 transport_unavailable` *(new code)*: the session's `transport` is `webrtc`, or its host's
   endpoint is no longer usable. The client uses WebRTC (`signaling-token`) instead.
+  *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a clarification:)* also when the agent refuses the token
+  because it holds no WebTransport session for the id. That lasts when the agent could not serve
+  WebTransport for the session at its `session_assign` (`agent-api.md`, amendment 54). It is
+  temporary while the agent has not processed `session_assign` yet, which can only be while the
+  session is `assigned` (its image is still being prepared, or the assign is in flight). The
+  response does not say which: a client that gets it while the session is `assigned` SHOULD ask
+  again once the session is `starting` or `running` before it gives up on WebTransport.
 - `503 agent_not_connected`: retryable, exactly as for the signaling token; also when the agent
   has not acked within 5 s.
 
@@ -7958,6 +8087,8 @@ low-confidence recommendation).
 Each profile is classified `eligible` (passes every hard check and has bandwidth
 headroom), `risky` (launchable but with a soft concern — thin headroom, browser-client
 risk, or an unconfirmable high-refresh display), or `ineligible` (fails a hard check).
+*(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation:)* `risky` also covers a profile this device failed to present
+smoothly, once that failure is old enough to retry.
 
 The one exception is a probe whose `browser.name` is `Safari` and whose `display.refresh_hz` is omitted. Safari holds `requestAnimationFrame` near 60 Hz on every display, so the page cannot confirm the rate, and the control plane treats such a display as able to present high-refresh profiles: `display_refresh_unknown` is not raised for it. A Safari probe that reports a rate keeps today's rules. (Owner decision 2026-10-14, #632.) A Safari screen that is really 60 Hz is therefore offered, and by default recommended, high-refresh profiles.
 
@@ -7994,8 +8125,9 @@ probe it is the conservative default (`1080p60`) and `confidence` is `low`.
   `display_refresh_unknown`, `display_refresh_too_low`, `browser_playout_unsupported`,
   `historical_client_performance_failed`, `probe_missing`, `probe_stale`.
   Network/decode/codec checks are skipped for an unmeasured probe field (unknown → allow);
-  host-encoder and historical-failure inputs are not yet populated in AS10-02 (reserved for
-  later issues) and are part of the contract from the start.
+  host-encoder and historical-failure inputs were part of the contract from the start and are both
+  populated *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation; this read "not yet populated in AS10-02")*: see the two
+  bullets on `host_encoder_not_supported` and `historical_client_performance_failed` below.
   `display_refresh_too_low` is advisory: a measured display below 98% of a profile's
   nominal frame rate makes that profile risky and prevents recommendation, but does not
   make an otherwise eligible profile unlaunchable.
@@ -8009,6 +8141,12 @@ probe it is the conservative default (`1080p60`) and `confidence` is `low`.
   readiness-blocked GPU offers is not offered. It was the union of host codec sets over candidate
   hosts. The reason vocabulary is unchanged, and a non-admin still sees only the reason, never a
   host or GPU.
+- *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation.)* **`historical_client_performance_failed` is populated**, from
+  what this device recorded in earlier sessions (`schema.md`, migration 0032). On a rung it means
+  the device failed to decode that rung: the rung is `ineligible` until a smooth session on it, an
+  admin reset, or expiry (today 14 days after the failure was last recorded; a new failure on the
+  rung starts the 14 days again). On a launch profile see "What this endpoint returns after
+  UI-P4" below.
 - Debug/internal profiles (`720p30`) are **never** returned.
 
 #### What this endpoint returns after UI-P4 *(BREAKING — read this before the shape above)*
@@ -8047,9 +8185,30 @@ retained as the record of what changed. The new shape:
   4K launch profile no longer vanishes for a client that cannot decode 4K, it is offered and
   resolves to its H.264 floor rung. Refusing to start is worse than starting lower.
 - **A launch profile whose TOP rung is ineligible while a lower one is not is `risky`, not
-  `eligible`.** `recommended_id` only ever picks a fully eligible entry, so a launch profile that
-  is *going* to fall through can never become the recommendation. Without this rule the inverted
+  `eligible`.** *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation; this read "only ever picks a fully
+  eligible entry".)* With a fresh probe `recommended_id` picks a fully eligible entry whenever there
+  is one, so a launch profile that is *going* to fall through is not recommended over one that is
+  not. With no fresh probe, or with nothing fully eligible, it names a fallback whatever its verdict
+  and `confidence` is `low`. Without this rule the inverted
   semantics would silently recommend a "4K" profile that always streams 1080p.
+- *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation.)* **`historical_client_performance_failed` on a launch profile
+  makes it `ineligible` at first** (today 24 h after the failure was last recorded). **Once the
+  failure is old enough to retry, the profile is `risky` with the same code, even when every rung is
+  `eligible`**, and `POST /v1/sessions` accepts it. A smooth session on the profile clears the
+  failure, unless the session's launched or live size, its launched frame rate or its codec differs
+  from its rung's: such a session records nothing. A failed retry records it again, with the same
+  exception and unless the host itself was short of frames, which renews both periods: the profile
+  is hidden for another 24 h, and the 14 days start again. With neither, the failure expires (today
+  14 days after it was last recorded). With a fresh probe `recommended_id` does not name a `risky` profile while
+  another is fully `eligible`; with no fresh probe it is the conservative default whatever that
+  profile's verdict. The code may also stand on a launch profile whose rungs carry it: with no
+  fresh probe a launch can only dispatch H.264, so a profile whose every H.264 rung has a counting
+  failure is `ineligible` with it.
+  **Compatibility:** no field or code is new. A client that explains a profile's verdict from its
+  rungs shows a retry-due profile (`risky`, every rung `eligible`) as a clean choice, without the
+  warning. It is still launchable. A failing session renews the failure's time on every sustained
+  sample, so both periods count from its last one. Launches by an admin, or with a `stream` size,
+  frame rate, bitrate or `h264_profile`, skip this gate and can renew the failure at any time.
 - **`nominal` echoes the TOP rung's numbers and is advertised, not resolved.** It exists so a
   picker and the admin app-editor preview have something to render. It is **not** what the session
   will stream if a rung falls through; the session's own `stream` block is. Clients must not treat
@@ -8064,6 +8223,33 @@ retained as the record of what changed. The new shape:
   `quasar-client` (`ffi_control.rs`, `ffi.rs`) hand-projects `width`/`height`/`fps` off the
   evaluation. Its protocol pin is already five tags stale; the re-pin is deferred to its own piece
   of work rather than done blind alongside this change.
+
+#### `DELETE /v1/admin/users/{id}/performance-history` — clear a user's recorded failures
+
+*(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, additive.)* Admin only. No request body.
+
+```json
+// 200
+{ "cleared": 3 }
+```
+
+- **What it deletes:** every row of that user in `user_device_profile_history` with
+  `outcome = 'fail'`: all devices, launch profiles, rungs and codecs, expired rows included.
+  `cleared` is the number of rows deleted. `pass` rows stay: they restrict nothing, so removing
+  them would change no verdict.
+- **Whole user, not one device**, because no admin route lists a user's devices.
+- **Effect:** the user's next `GET /v1/me/profiles` and `POST /v1/sessions` see no recorded failure.
+  Running sessions are not touched, and one that is still failing records its failure again.
+- **Any account:** `{id}` may be another admin's account, or the caller's own.
+- **Atomic with its audit row:** the rows and the audit row commit together. If either write fails,
+  the answer is `500 internal` and nothing was cleared.
+- **Idempotent:** with nothing to clear it answers `200 {"cleared": 0}`.
+- `401` / `403` per §Authorization; an unknown user, or an `{id}` that is not a UUID, is
+  `404 not_found`.
+- A call that cleared at least one row records `user.performance_history_cleared` (§Audit coverage).
+- **Compatibility:** a new route. No existing request or response changes, existing clients and
+  hosts are unaffected, and nothing on the agent wire changes. A control plane from before the
+  amendment has no such route and answers `404`.
 
 #### `?app_id=` — the per-app launch menu *(UI-P5, additive)*
 
@@ -11504,6 +11690,7 @@ field **names** and identifiers only, never a value that could be a secret):
 | `user.disabled` / `user.enabled` | `PATCH /v1/users/{id}` | `user` / user id | `{}` |
 | `user.quota_changed` | `PATCH /v1/users/{id}` | `user` / user id | `{"max_concurrent_sessions": 3}` |
 | `user.deleted` | `DELETE /v1/users/{id}` | `user` / user id | `{}` |
+| `user.performance_history_cleared` | `DELETE /v1/admin/users/{id}/performance-history` | `user` / user id | `{"cleared": 3}` *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation; no row when nothing was cleared)* |
 | `invite.minted` | `POST /v1/admin/invites` | `invite` / invite id | `{"role", "max_uses", "expires_at"}` |
 | `invite.revoked` | `DELETE /v1/admin/invites/{id}` | `invite` / invite id | `{}` |
 | `instance.settings.updated` | `PATCH /v1/admin/settings` | `instance` / — | `{"keys": ["registration_mode", "allowed_origins"]}` |
