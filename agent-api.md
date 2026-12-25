@@ -382,7 +382,7 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > and while its host has a reserved root the control plane schedules no session on it. An
 > older control plane sends neither, and the agent binds nothing.
 
-> **Amendment 140, DRAFT, not signed — an existing Steam library on a library drive
+> **Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation — an existing Steam library on a library drive
 > (accreleus/quasar#1887), additive.** One `register` capability, `library_drive_check_v1`, one
 > downstream command, `library_drive_check`, and its one upstream result,
 > `library_drive_check_result`. The agent looks at a library the operator moved into a drive's
@@ -744,7 +744,7 @@ that has a reserved root the control plane sends no `session_assign`, `session_s
 `session_swap_app` on a connection that does not advertise it (`control-api.md` §Library
 drives, "Which sessions carry a drive").
 
-**Library-check capability.** *(Amendment 140, DRAFT, not signed)* An agent includes
+**Library-check capability.** *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* An agent includes
 `"library_drive_check_v1": true` in `register` only when it answers `library_drive_check` exactly
 as defined (§`library_drive_check`). The control plane counts it only when the same `register`
 also makes the connection one that supports drives (above); alone it is treated as absent. Absent
@@ -2287,7 +2287,7 @@ basis. *(Amendment 14:)* replacing the **recovery actor** alone ends no session;
 agent still ends them all, on an `owned` host exactly as on a `registry` one.
 
 ### `library_drive_check_result` — what a library check found (accreleus/quasar#1887)
-> *(Amendment 140, DRAFT, not signed)* *Additive. A new upstream message, sent only as the answer
+> *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* *Additive. A new upstream message, sent only as the answer
 > to a `library_drive_check`.*
 
 ```json
@@ -3470,7 +3470,7 @@ A capture that is accepted and then fails still reports — the same event with 
 so an admin polling on `capture_id` always terminates on something other than a timeout.
 
 ### `library_drive_check` — check an existing Steam library in a drive's folder (accreleus/quasar#1887)
-> *(Amendment 140, DRAFT, not signed)* *Additive. A new downstream command, sent only on a
+> *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* *Additive. A new downstream command, sent only on a
 > connection that supports drives and advertised `library_drive_check_v1` (§`register`).*
 
 Tells the agent to look at one folder of a library drive into which the operator has moved a Steam

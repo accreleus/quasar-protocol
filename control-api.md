@@ -1150,9 +1150,9 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `POST /v1/admin/library-drives/{id}/release` | **admin** | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* forget a retired root and its folder records; what is on disk is then the operator's |
 | `PUT /v1/admin/library-drives/{id}/assignments` | **admin** | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* replace who the drive is assigned to: everyone, or named users. There is no non-admin view of a drive, its paths or its subjects |
 | `GET /v1/admin/library-drives/{id}/folders` | **admin** | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* the folders minted on the drive and the user each belongs to. The only read that pairs a folder name with a user |
-| `POST /v1/admin/library-drives/{id}/folders` | **admin** | *(Amendment 140, DRAFT, not signed)* mint a folder that waits for a Steam library one user already has (§An existing Steam library) |
-| `POST /v1/admin/library-drives/{id}/folders/{folder}/accept` | **admin** | *(Amendment 140, DRAFT, not signed)* have the host check the library the operator moved there; when it passes, the folder is the user's |
-| `POST /v1/admin/library-drives/{id}/folders/{folder}/detach` | **admin** | *(Amendment 140, DRAFT, not signed)* forget that such a folder is the user's. No file is touched |
+| `POST /v1/admin/library-drives/{id}/folders` | **admin** | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* mint a folder that waits for a Steam library one user already has (§An existing Steam library) |
+| `POST /v1/admin/library-drives/{id}/folders/{folder}/accept` | **admin** | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* have the host check the library the operator moved there; when it passes, the folder is the user's |
+| `POST /v1/admin/library-drives/{id}/folders/{folder}/detach` | **admin** | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* forget that such a folder is the user's. No file is touched |
 | `GET /v1/admin/runtime-presets`, `GET /v1/admin/runtime-presets/{id}` | **admin** | *(UI-P3)* read the shared runtime presets, each with its `used_by` app list |
 | `POST /v1/admin/runtime-presets` | **admin** | *(UI-P3)* create a runtime preset |
 | `PATCH /v1/admin/runtime-presets/{id}` | **admin** | *(UI-P3)* edit a runtime preset — takes effect on the **next launch** of every app using it, with no app edit |
@@ -4577,7 +4577,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `instance.settings.updated` · `home_layout.{set,cleared}` *(amendment 101)* · `user.{role_changed,disabled,enabled,quota_changed,deleted}` ·
 `invite.{minted,revoked}` · `device_sign_in.{approved,denied,issued}` *(amendment 102)* · `device_pairing.{approved,denied,contested,issued}` *(amendment 103)* · `image.{installed,uninstalled,pinned,unpinned,updated,synced}` ·
 `library_drive.{create,update,assign,delete,release}` *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* ·
-`library_drive.{folder_prepare,folder_accept,folder_detach}` *(Amendment 140, DRAFT, not signed)*.
+`library_drive.{folder_prepare,folder_accept,folder_detach}` *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*.
 That list is **documentation, not an enum** — `action` is a free string in both `schema.md`
 and this contract, and a consumer must render an unrecognized value rather than reject it.
 Filter semantics, the severity derivation table, and the `details` shape of each newly-recorded
@@ -10907,12 +10907,12 @@ the user. It is kept when the user is unassigned, so a user who gets the drive b
 games. No later user is ever given it, after the account is deleted or after the record is
 detached (§At launch, "`created`"). The agent
 is sent a folder name and never whose it is, so §The agent never learns a user holds as written.
-*(Amendment 140, DRAFT, not signed)* An admin can have the name minted earlier, for a Steam
+*(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* An admin can have the name minted earlier, for a Steam
 library that user already has (§An existing Steam library).
 
 **Not part of this amendment:**
 - **Binding an existing library as it lies.** Every drive is per user, and a root is never
-  bound into a session. *(Amendment 140, DRAFT, not signed)* This still holds: an existing
+  bound into a session. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* This still holds: an existing
   library is moved into its user's folder.
 - **Library scans of a drive.** No scan job, scan helper or report changes, and amendment 25 is
   untouched. Games installed on a drive appear in Steam and get no Quasar tile until a later
@@ -11238,11 +11238,11 @@ each is, by `username`, then `created_at`, and last the folders of no user (`use
 the account was deleted) by `created_at`. `detached_at` is `null` unless the record is detached
 (§At launch, "`created`"); a detached folder is still listed under its user. Not paginated. `404 not_found`. This is
 the only place a folder name is paired with a user, and it is admin-only.
-*(Amendment 140, DRAFT, not signed)* Each item also carries `existing_library`: `"awaiting"`,
+*(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* Each item also carries `existing_library`: `"awaiting"`,
 `"accepted"` or `null` (§An existing Steam library). The order is unchanged. The answers of that
 section's first two routes are one such item, so they pair the two as well, to an admin only.
 
-### An existing Steam library *(Amendment 140, DRAFT, not signed)*
+### An existing Steam library *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 
 > *Additive and admin-gated (accreleus/quasar#1887): three admin routes, one field on the items
 > of the folder list, a seventh carry rule, more `reason` words on their `409`s and one migration
@@ -11408,7 +11408,7 @@ A session **carries** a drive when all of these hold:
    scheduled without the drive, as under rule 5, rather than failing every launch of that
    app. A destination added only at dispatch is the agent's to catch (`agent-api.md`, check 3),
    and that one fails the launch.
-7. *(Amendment 140, DRAFT, not signed)* **The owner's folder on the drive does not wait**: their
+7. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* **The owner's folder on the drive does not wait**: their
    record there that is not detached, when they have one, is not `"awaiting"` (§An existing Steam
    library). Otherwise the session is scheduled without the drive, no folder is minted, and this
    rule gives no `notice`. Rules 5 and 6 are decided first and keep theirs. A scheduling transaction decides this on the
@@ -11498,12 +11498,12 @@ minted again.
 
 **`created`: the agent creates a folder only when it is new, and only the control plane says
 so.** `created` is `true` when a session has already bound this folder and `false` when none
-has. *(Amendment 140, DRAFT, not signed)* It is also `true` for an accepted folder
+has. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* It is also `true` for an accepted folder
 (§An existing Steam library), from its first launch on.
 The agent creates the directory only for `false`, and then refuses one that already
 exists; for `true` it never creates and the directory must be there (`agent-api.md`, "The
 folder"). So a directory the control plane did not mint, or minted and never had made, is never
-bound. *(Amendment 140, DRAFT, not signed)* The one directory the operator makes under a minted
+bound. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* The one directory the operator makes under a minted
 name is an existing library's, and it is bound only once the agent has checked it and an admin
 has accepted it.
 
@@ -11517,7 +11517,7 @@ has accepted it.
   descriptor may have been handed to a connection, it marks the folder's record detached
   (`detached_at`). A bound dispatch that was never handed over costs one detached record. The record keeps its user. A detached record is never scheduled again, and
   the user's next launch mints a new folder. A directory that was made stays on the host.
-- *(Amendment 140, DRAFT, not signed)* A record is detached in one other way: by an admin, and
+- *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* A record is detached in one other way: by an admin, and
   only an existing library's (`POST …/folders/{folder}/detach`). A failed launch never detaches an
   accepted folder, because its `created` is `true`.
 - The number of detached folders a user can leave is not bounded in this amendment, at most one
@@ -11573,7 +11573,7 @@ Both leave the launch's `201` as it is: the failure arrives on the session, as a
 assignment does. Neither is retryable by the caller. The admin's remedies are the host (allow
 list, root, marker, disk, agent version) or `enabled: false`. For `folder_missing` the operator
 can make the directory again: the folders route names it, and it must be owned by the drive's
-identity. *(Amendment 140, DRAFT, not signed)* For an accepted folder the operator puts the
+identity. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* For an accepted folder the operator puts the
 library back instead: an empty directory passes the launch and shows no games. For `root_in_use` another app container on the host still has the root bound; the
 launch succeeds once that container is gone.
 
@@ -11631,7 +11631,7 @@ carry a drive).
   session_not_swappable`**: the target would reach Steam without a drive its owner is assigned.
   This covers a session scheduled without the drive under rule 5, 6 or 7 and a session that started
   before the assignment or the acceptance alike *(rule 7 and the acceptance:
-  Amendment 140, DRAFT, not signed)*. The target is launched on its own.
+  Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*. The target is launched on its own.
 - **Different Steam data:** the swap is admitted only when the session's scheduled set is empty
   and the target would carry no drive on that host for the session's owner. Otherwise it is
   `409 session_not_swappable`: the session would take a drive into an app that must not have
@@ -11748,7 +11748,7 @@ Nothing here reaches a non-admin except:
 - `reason` `library_drives_unsupported` on a `503 no_host_available`, which names no host,
   path or user.
 
-*(Amendment 140, DRAFT, not signed)* An existing library adds nothing to this list, for the user
+*(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* An existing library adds nothing to this list, for the user
 it is prepared for either: until it is accepted, their sessions are those of a user without the
 drive. The three routes, `existing_library`, and every name and count of a check are for admins
 only.
@@ -11772,16 +11772,16 @@ written fails the write, and neither is stored.
 | `library_drive.assign` | `subjects`, the user ids and `"all"` (at most 40, then `subjects_truncated: true`), and `previous_subjects` the same way (then `previous_subjects_truncated: true`) |
 | `library_drive.delete` | the retirement: `name`, `app_id`, `host_id`, `host_path`, `container_path` |
 | `library_drive.release` | `name`, `host_id`, `host_path`, and `folders`, the number of folder records forgotten |
-| `library_drive.folder_prepare` | *(Amendment 140, DRAFT, not signed)* `name`, `user_id` |
-| `library_drive.folder_accept` | *(Amendment 140, DRAFT, not signed)* `name`, `user_id` |
-| `library_drive.folder_detach` | *(Amendment 140, DRAFT, not signed)* `name`, `user_id` (absent for a folder of no user), and `existing_library`, the state the folder had |
+| `library_drive.folder_prepare` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` |
+| `library_drive.folder_accept` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` |
+| `library_drive.folder_detach` | *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `name`, `user_id` (absent for a folder of no user), and `existing_library`, the state the folder had |
 
 Names and paths are stamped into `details`, so a row stays readable after the drive is gone
 (§Audit-log names). The activity log is admin-only, like the paths. A retirement that an app
 delete causes is recorded in that delete's own row, as `retired_library_drives`, the ids of all
 the app's drives, those retired earlier included (at most 40, then
 `retired_library_drives_truncated: true`); the key is absent when the app had none. Minting a folder is not an admin action and
-is not audited. *(Amendment 140, DRAFT, not signed)* That is a launch's minting; an admin's is
+is not audited. *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* That is a launch's minting; an admin's is
 `library_drive.folder_prepare`. Its three rows leave out the folder's name, so the folder list
 stays the only read that states the pairing. A prepare row's time is the folder's `created_at`, so
 an admin can still match the two after the account is gone.
@@ -11816,7 +11816,7 @@ By ADR 0002 the control plane is updated first.
   shows as any `409 session_not_swappable`.
 - **A Steam image without the wrapper step.** The drive is bound and Steam is not told of it;
   the user can add the folder in Steam by hand. Nothing fails.
-- *(Amendment 140, DRAFT, not signed)* **An agent without `library_drive_check_v1`** is never sent
+- *(Amendment 140, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* **An agent without `library_drive_check_v1`** is never sent
   the check: preparing and accepting a folder answer `check_unsupported`, and detach works. A
   folder already accepted needs no further check, so any agent that supports drives binds it. An
   older client ignores `existing_library`.
