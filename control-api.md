@@ -409,8 +409,8 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
 > offered and resolves to its H.264 1080p floor rung. This **is** a user-visible behaviour change
 > and is recorded as a decision, not discovered later. Mitigation: a launch profile whose **top**
 > rung is ineligible while a lower one is not is classified **`risky`**, not `eligible`, so it is
-> not recommended over a fully eligible one *(Amendment 119, accreleus/quasar#1830, DRAFT, not
-> signed; this read "can never become `recommended_id`")*.
+> not recommended over a fully eligible one *(Amendment 119, accreleus/quasar#1830, signed
+> 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation; this read "can never become `recommended_id`")*.
 >
 > Backed by `schema.md` (`launch_profiles`, `launch_profile_rungs`, `stream_profiles.codec`,
 > `sessions.stream_profile_id`, three repointed foreign keys, **migration 0036**). **`agent-api.md`
@@ -1124,7 +1124,7 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `POST /v1/admin/apps/{id}/entitlements` | **admin** | *(Phase 2)* grant — `{subject_type, subject_id}`; `409 conflict` if that subject already holds one |
 | `DELETE /v1/admin/apps/{id}/entitlements/{entitlement_id}` | **admin** | *(Phase 2)* revoke — **scoped to the app in the path**, so an entitlement id belonging to another app is `404`, not a cross-app delete. *(Amendment 23: also ends the sessions it left unentitled.)* |
 | `GET /v1/admin/users/{id}/entitlements` | **admin** | *(Phase 2)* **this user's personal grants only** — deliberately *not* the `all` rows they also benefit from; see §Entitlements for why |
-| `DELETE /v1/admin/users/{id}/performance-history` | **admin** | *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed)* delete the user's recorded client-performance failures, all devices |
+| `DELETE /v1/admin/users/{id}/performance-history` | **admin** | *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)* delete the user's recorded client-performance failures, all devices |
 | `GET /v1/admin/library/status` | **admin** | *(Steam library discovery Phase 4)* is discovery actually doing anything, **and if not, why** — the switch, the interval, the storage provider, the opt-in lookup, an `inert_reason` and the per-state scan census |
 | `POST /v1/admin/library/scan` | **admin** | *(Steam library discovery, force scan)* **"Scan now"** — enqueue `pending` scans immediately, **bypassing the janitor's recency pacing and nothing else**. Optional `app_id` / `user_id` scope; an **empty body is valid** and means everything. Reports `queued` / `skipped` / `eligible` / `inert_reason`; an inert instance is a `200` with the reason, not a 4xx, mirroring `GET /v1/admin/library/status`. A non-provider `app_id` is `400` and a non-existent one `404`, same rule as the four routes below; **inertness is answered before the scope**, so a bad `app_id` on a switched-off instance is that `200`. Idempotent. Audited as `library.scan.force` |
 | `GET /v1/admin/apps/{id}/library/unpublished` | **admin** | *(Phase 4)* **"Seen, not published"** — every appid observed under this provider app that has no enabled tile, and which layer suppressed it. A read of one table and a button, not a review queue: nothing waits on it. **`{id}` must be a library provider: `400` for a real app that is not one, `404` only for one that does not exist** |
@@ -4263,7 +4263,7 @@ it to concrete `width`/`height`/`fps`/`bitrate_kbps`/`h264_profile`/`playout0_ms
 - **Eligibility gate.** A user-facing launch naming a profile that is **`ineligible`** for the
   caller's device (the same verdict `GET /v1/me/profiles` returns) is rejected with
   **`409 profile_ineligible`** and no session row persists. A `risky` profile is allowed. A
-  caller with no/stale probe is never rejected for eligibility (unknown → allow). *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed:)*
+  caller with no/stale probe is never rejected for eligibility (unknown → allow). *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation:)*
   recorded performance failures are not probe facts: they count with or without a probe
   (§`GET /v1/me/profiles`, `historical_client_performance_failed`).
 - **Unknown `profile_id`** → `400 validation_failed`.
@@ -4365,7 +4365,7 @@ before the rung:
 | 0 | explicit `stream.codec` *(amendment 12: sent by the launch panel for a hand-picked codec, and by admin/diagnostic callers)* | selects the first rung with that codec. No such rung ⇒ `400 validation_failed` (unchanged). Because the codec is a placement gate, the placed GPU can always encode it; the refusals move to placement: a capable GPU exists but none is free (slots, VRAM veto) ⇒ **`503 capacity_exhausted`**; no online usable GPU can encode it ⇒ **`503 no_host_available`**; both messages name the codec. *(amendment 12: the former "host cannot encode it ⇒ `409 conflict`" arm is removed from the launch path; `409` for that condition survives only on the certification bench)* |
 | 1 | GPU encoder set *(amendment 12; was "host encoder set")* | reject a rung whose codec is not in the **placed GPU's** codec set (`agent-api.md` `capacity.gpus[].codecs`; a GPU reporting none inherits the host's `capacity.codecs`; a host reporting nothing is h264-only). The reason string stays `host_encoder` (§Codec decision) |
 | 2/3 | client decode probe | reject a rung whose codec is hard-gated and unproven *(Amendment 35, #605, signed off 2026-10-15.)* (`h265`/`av1` need an explicit `true`, and a stale or absent probe means no; `h264` is rejected only on an explicit `false` in a fresh probe). **Additionally** reject a rung whose `min_decode_height` exceeds the probe's measured decode height — new, because a rung now carries its own resolution |
-| 4 | decode-failure history | reject a rung this (user, device) previously failed to decode. **Keyed by rung id** for rows written from UI-P4 onward; a pre-UI-P4 row keyed `(launch profile, codec)` bans every rung of that launch profile using that codec, which is exactly its old meaning. *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed, a correction; the rule is unchanged.)* Any codec counts, `h264` included. A row counts for today 14 days after the failure was last recorded, and only while the rung still has the codec that failed. A smooth session on that rung or an admin reset removes it sooner |
+| 4 | decode-failure history | reject a rung this (user, device) previously failed to decode. **Keyed by rung id** for rows written from UI-P4 onward; a pre-UI-P4 row keyed `(launch profile, codec)` bans every rung of that launch profile using that codec, which is exactly its old meaning. *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a correction; the rule is unchanged.)* Any codec counts, `h264` included. A row counts for today 14 days after the failure was last recorded, and only while the rung still has the codec that failed. A smooth session on that rung or an admin reset removes it sooner |
 | 5 | hardware encoder | reject a rung with `hardware_encoder_required` when the placed host has no hardware encoder. Explicit as a clamp for the first time: it was previously only an eligibility input, where host capability is usually unknown |
 | — | **floor** | if **no** rung survives, dispatch the **last h264 rung**, bypassing clamps 0 through 5 *(Amendment 35.)* (so an `h264: false` probe never prevents the floor) **including its own `hardware_encoder_required`**. The user picked the launch profile, eligibility already approved it, and a session that cannot resolve anything is a failed launch rather than a degraded one. Same silent-downgrade-to-H.264 posture as Sunshine/Moonlight |
 
@@ -4438,7 +4438,7 @@ codec: it answers the single video codec the host offers. Resolution is, in orde
   proven `true` (a stale/absent probe resolves to the h264 floor, because sending an undecodable
   codec is a black stream, not a quality drop); *(Amendment 35, #605, signed off 2026-10-15.)*
   h264 is rejected only on an explicit `false` in a fresh probe (`codecs.h264: false`); an absent, stale or non-boolean value accepts it, because absent is not false (`native-client.md` rule 2);
-- **clamp 4, decode-failure history** = *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed, a correction; the rule is
+- **clamp 4, decode-failure history** = *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a correction; the rule is
   unchanged.)* a rung, of any codec, that this (user, device) failed to decode in the last 14 days
   is skipped (`schema.md` `user_device_profile_history.codec`, migration 0032; §Rung resolution
   clamp 4), so the session degrades to the next candidate rather than the profile vanishing from the
@@ -8005,7 +8005,7 @@ low-confidence recommendation).
 Each profile is classified `eligible` (passes every hard check and has bandwidth
 headroom), `risky` (launchable but with a soft concern — thin headroom, browser-client
 risk, or an unconfirmable high-refresh display), or `ineligible` (fails a hard check).
-*(Amendment 119, accreleus/quasar#1830, DRAFT, not signed:)* `risky` also covers a profile this device failed to present
+*(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation:)* `risky` also covers a profile this device failed to present
 smoothly, once that failure is old enough to retry.
 
 The one exception is a probe whose `browser.name` is `Safari` and whose `display.refresh_hz` is omitted. Safari holds `requestAnimationFrame` near 60 Hz on every display, so the page cannot confirm the rate, and the control plane treats such a display as able to present high-refresh profiles: `display_refresh_unknown` is not raised for it. A Safari probe that reports a rate keeps today's rules. (Owner decision 2026-10-14, #632.) A Safari screen that is really 60 Hz is therefore offered, and by default recommended, high-refresh profiles.
@@ -8044,7 +8044,7 @@ probe it is the conservative default (`1080p60`) and `confidence` is `low`.
   `historical_client_performance_failed`, `probe_missing`, `probe_stale`.
   Network/decode/codec checks are skipped for an unmeasured probe field (unknown → allow);
   host-encoder and historical-failure inputs were part of the contract from the start and are both
-  populated *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed; this read "not yet populated in AS10-02")*: see the two
+  populated *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation; this read "not yet populated in AS10-02")*: see the two
   bullets on `host_encoder_not_supported` and `historical_client_performance_failed` below.
   `display_refresh_too_low` is advisory: a measured display below 98% of a profile's
   nominal frame rate makes that profile risky and prevents recommendation, but does not
@@ -8059,7 +8059,7 @@ probe it is the conservative default (`1080p60`) and `confidence` is `low`.
   readiness-blocked GPU offers is not offered. It was the union of host codec sets over candidate
   hosts. The reason vocabulary is unchanged, and a non-admin still sees only the reason, never a
   host or GPU.
-- *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed.)* **`historical_client_performance_failed` is populated**, from
+- *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation.)* **`historical_client_performance_failed` is populated**, from
   what this device recorded in earlier sessions (`schema.md`, migration 0032). On a rung it means
   the device failed to decode that rung: the rung is `ineligible` until a smooth session on it, an
   admin reset, or expiry (today 14 days after the failure was last recorded; a new failure on the
@@ -8103,13 +8103,13 @@ retained as the record of what changed. The new shape:
   4K launch profile no longer vanishes for a client that cannot decode 4K, it is offered and
   resolves to its H.264 floor rung. Refusing to start is worse than starting lower.
 - **A launch profile whose TOP rung is ineligible while a lower one is not is `risky`, not
-  `eligible`.** *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed; this read "only ever picks a fully
+  `eligible`.** *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation; this read "only ever picks a fully
   eligible entry".)* With a fresh probe `recommended_id` picks a fully eligible entry whenever there
   is one, so a launch profile that is *going* to fall through is not recommended over one that is
   not. With no fresh probe, or with nothing fully eligible, it names a fallback whatever its verdict
   and `confidence` is `low`. Without this rule the inverted
   semantics would silently recommend a "4K" profile that always streams 1080p.
-- *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed.)* **`historical_client_performance_failed` on a launch profile
+- *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation.)* **`historical_client_performance_failed` on a launch profile
   makes it `ineligible` at first** (today 24 h after the failure was last recorded). **Once the
   failure is old enough to retry, the profile is `risky` with the same code, even when every rung is
   `eligible`**, and `POST /v1/sessions` accepts it. A smooth session on the profile clears the
@@ -8144,7 +8144,7 @@ retained as the record of what changed. The new shape:
 
 #### `DELETE /v1/admin/users/{id}/performance-history` — clear a user's recorded failures
 
-*(Amendment 119, accreleus/quasar#1830, DRAFT, not signed, additive.)* Admin only. No request body.
+*(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, additive.)* Admin only. No request body.
 
 ```json
 // 200
@@ -11062,7 +11062,7 @@ field **names** and identifiers only, never a value that could be a secret):
 | `user.disabled` / `user.enabled` | `PATCH /v1/users/{id}` | `user` / user id | `{}` |
 | `user.quota_changed` | `PATCH /v1/users/{id}` | `user` / user id | `{"max_concurrent_sessions": 3}` |
 | `user.deleted` | `DELETE /v1/users/{id}` | `user` / user id | `{}` |
-| `user.performance_history_cleared` | `DELETE /v1/admin/users/{id}/performance-history` | `user` / user id | `{"cleared": 3}` *(Amendment 119, accreleus/quasar#1830, DRAFT, not signed; no row when nothing was cleared)* |
+| `user.performance_history_cleared` | `DELETE /v1/admin/users/{id}/performance-history` | `user` / user id | `{"cleared": 3}` *(Amendment 119, accreleus/quasar#1830, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation; no row when nothing was cleared)* |
 | `invite.minted` | `POST /v1/admin/invites` | `invite` / invite id | `{"role", "max_uses", "expires_at"}` |
 | `invite.revoked` | `DELETE /v1/admin/invites/{id}` | `invite` / invite id | `{}` |
 | `instance.settings.updated` | `PATCH /v1/admin/settings` | `instance` / — | `{"keys": ["registration_mode", "allowed_origins"]}` |
