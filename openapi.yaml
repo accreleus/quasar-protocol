@@ -6579,7 +6579,7 @@ components:
           description: >-
             UI-P4: the RUNG this launch resolved to (e.g. "1080p60-h264"). Always serialized; null
             for every pre-UI-P4 session and for any legacy/tier/override/console launch. profile_id
-            answers "what did the user pick", this answers "what did they get" - and because a rung
+            answers "which launch profile was launched", this answers "what did they get" - and because a rung
             carries its own resolution, the two can legitimately disagree about width/height/fps/
             bitrate. The `stream` block below is always the truth for the running session.
         stream: { $ref: "#/components/schemas/Stream" }
