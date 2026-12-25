@@ -6385,7 +6385,7 @@ components:
       # health_state/health_reason are additive (present only when running/unsustainable);
       # app_launch_state is additive (present only when the app image reports one);
       # every other key is always serialized (nullable ones present-but-null), except the
-      # amendment 54/55 and 108 keys, which an older server omits (so they are not in required).
+      # amendment 54/55, 108 and 121 keys, which an older server omits (so they are not in required).
       required: [id, user_id, app_id, host_id, state, state_detail, error_message, failure_code, app_log_tail, stop_reason, home_seed, kind, launch_progress, profile_id, stream_profile_id, stream, codec_decision, negotiated_codec, created_at, started_at, ended_at, shared_home_app_id]
       properties:
         id: { type: string, format: uuid }
@@ -6565,6 +6565,8 @@ components:
           $ref: "#/components/schemas/SessionReconnectable"
         budgets:
           $ref: "#/components/schemas/SessionBudgets"
+        attachment:
+          $ref: "#/components/schemas/SessionAttachment"
         created_at: { type: string, format: date-time }
         started_at: { type: [string, "null"], format: date-time }
         ended_at: { type: [string, "null"], format: date-time }
@@ -6607,6 +6609,27 @@ components:
       properties:
         signaling: { type: boolean }
         transport: { type: boolean }
+    SessionAttachment:
+      type: object
+      additionalProperties: false
+      required: [attached, this_device]
+      description: >-
+        Amendment 121, optional: an older server omits it. Whether a client holds the session's
+        signaling now, and whether that client is the caller's device. It never carries a device
+        id, name, address or user agent.
+      properties:
+        attached:
+          type: [boolean, "null"]
+          description: >-
+            true while a client signaling WebSocket is attached to the session. false when none
+            is, and on a pending, parked, stopping or ended session. null when the server cannot
+            tell: a live WebTransport session with no signaling attachment.
+        this_device:
+          type: [boolean, "null"]
+          description: >-
+            true when the attached client is the caller's device, false when it is another one.
+            null when no client is attached, when the caller is not the session's owner, or when
+            the caller's token or the attached client's token has no device binding.
     SessionBudgets:
       type: object
       additionalProperties: false

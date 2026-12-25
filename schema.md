@@ -1336,6 +1336,14 @@ redeems nothing else
 table, enforces its single use, so `consumed_at` stays NULL on a `transport` row. Every existing
 row is a signaling token, so the default needs no backfill.
 
+*(Amendment 121, DRAFT, not signed, accreleus/quasar#1867, migration 0127 or the next free
+number.)* The table gains `device_id UUID NULL REFERENCES user_devices(id) ON DELETE SET NULL`:
+the device the bearer token that minted this token was bound to, NULL when it had no device
+binding. Written once at the mint and never updated. It is read when a `signaling` token is
+consumed, to serve `attachment.this_device` (`control-api.md` §`attachment`), and is never
+serialized. Only `signaling` rows carry it; a `transport` row reads NULL. Additive and nullable:
+every existing row reads NULL, no backfill.
+
 ## `admin_activity`
 
 Append-only administrative audit history. `actor_user_id` is nullable so deletion of a user does
