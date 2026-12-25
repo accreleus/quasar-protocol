@@ -664,6 +664,13 @@ and `session_state.end_reason`, and the control plane sends `swap_id`, only on a
 both sides said so. Like every capability it is bound to the connection epoch and every reconnect
 replaces it.
 
+**Media-client capability.** *(Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1867.)* An agent
+that implements §`media_client` includes `"media_client_v1": true` in `register`. Absent or false
+means unsupported. A control plane that implements the amendment echoes `"media_client_v1": true`
+in `registered` (§`registered`); the agent sends `media_client` only on a connection where both
+sides said so. Like every capability it is bound to the connection epoch and every reconnect
+replaces it.
+
 **Idle-reap `stopping` capability.** *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1862.)* An agent that
 implements "Amendment 123" of §`session_state` includes `"idle_reap_stopping_v1": true` in
 `register`. Absent or false means unsupported. A control plane that stores that report as
@@ -1500,6 +1507,87 @@ An agent that restarted and can no longer tell which swap a surviving session la
 no snapshot for it; that session's reveal then follows the control plane's backstop
 (`control-api.md` §Session lifecycle fields, "Reveal backstop") until its next swap.
 
+### `media_client` — a WebTransport client attached to a session, or left it (amendment 121, accreleus/quasar#1867)
+> **Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.** *Additive. A new upstream message, sent only on a
+> connection where `media_client_v1` was advertised and echoed (§`register`). Fire-and-forget (no
+> `ack`). It carries no session-state authority and changes nothing about the session: it only
+> feeds `attachment` on the session read (`control-api.md` §`attachment`).*
+
+```json
+{
+  "type": "media_client",
+  "session_id": "<uuid>",
+  "transport": "webtransport",
+  "state": "attached",
+  "token_hash": "<hex sha-256>"
+}
+```
+- **`transport`** — always `"webtransport"`. A WebRTC client is not reported: the control plane
+  holds its signaling socket and sees it attach and leave itself.
+- **`state`** — `"attached"` or `"detached"`.
+- **`token_hash`** — the hash of the transport token a connection's `hello` redeemed: the
+  `wt_token_hash` the control plane gave the agent (`session_assign`, `session_transport_token`),
+  lowercase hex. It names the connection. Required on `attached`, and on a `detached` that ends
+  a connection, which says by it which `attached` it ends. Omitted on a `detached` that reports
+  a session with no client (cases 1 and 4).
+
+**When it is sent:**
+1. `detached` with no `token_hash`, once for each WebTransport session the agent is assigned
+   (`session_assign`), one it cannot serve included, after the `ack` and before any `attached`
+   for it: no client has attached. No latency is promised: the session reads `null` until it
+   arrives.
+2. `attached`, once, when the agent accepts a `hello` (`transport-webtransport.md` §Hello), in the
+   step that spends the token. A `hello` that takes the session over from another connection
+   (§Takeover there) is an `attached` like any other.
+3. `detached` with that connection's `token_hash`, once, when a connection whose `hello` was
+   accepted ends, whatever ended it: the client closed it, it went quiet, a takeover displaced
+   it, a rebuild sent it away.
+4. after every registration: exactly one message for each live WebTransport session the agent
+   holds, one it cannot serve included. `attached` with the `token_hash` of the session's
+   client, or `detached` with no `token_hash` for a session with no client. The session's client
+   is the connection of the last `hello` accepted, until that connection ends. A connection it
+   displaced is never the client again: when the newest has ended and a displaced one is still
+   closing, the session has no client. The control plane knows nothing of a session on a new
+   connection until this message (below), and a message this one covers is not sent after it.
+
+For one session the agent sends these in the order the events happened, so a takeover reads
+`attached` (the new connection) then `detached` (the displaced one). It sends each promptly. A
+session that has ended owes no `detached`: the control plane forgets a session's client with the
+session.
+
+**Control-plane handling.** A `media_client` is accepted only from the current authenticated
+connection of the session's assigned host, by the check §Signaling relay applies to an agent's
+`signaling`; one for a session that host does not own is dropped. It is also dropped when
+`transport` or `state` is a value the control plane does not know, when an `attached` has no
+`token_hash`, when a `token_hash` is not 64 lowercase hex digits, and when the session is not
+`assigned`, `starting` or `running`, is parked, or was not assigned `transport: "webtransport"`.
+
+For each WebTransport session the control plane keeps what the host's reports on its **current**
+agent connection last said: nothing yet, no client, or one client (its `token_hash`).
+- `attached` — that client is the session's client.
+- `detached` with a `token_hash` — no client, only when that `token_hash` is the kept client's.
+  Any other changes nothing: a session with nothing kept stays "nothing yet", and a displaced
+  connection's `detached` that arrives after the new connection's `attached` never clears the new
+  one.
+- `detached` with no `token_hash` — no client.
+
+A repeat of what is kept changes nothing. While nothing is kept for a session on the host's
+current connection the control plane knows nothing of its client, and the session read says so
+(`attached: null`). A session leaves "nothing yet" only by an `attached` or a `detached` with no
+`token_hash`; from then on the read says what is kept. An `attached` whose device the control
+plane fails to look up (its own storage failed) puts the session back to "nothing yet": the client
+kept before it is no longer the session's. A `detached` with no `token_hash` that the control
+plane cannot check for the same reason is dropped.
+
+That record is held in memory, with the agent connection that reported it. When a host's agent
+connection ends, every session of that host is back to "nothing yet", and the agent's messages
+after its next registration (case 4) say again where each one stands. A control-plane restart is
+the same case: every agent reconnects and reports.
+
+`token_hash` is used for one thing: to find the device the token was minted under (`schema.md`
+`session_tokens.device_id`). An `attached` whose hash matches no transport token of that session is
+still an attach, under no device. **`token_hash` is never serialized to any client**, on any route.
+
 ### `ack` — reply to a downstream command
 ```json
 { "type": "ack", "id": "<command-id>", "ok": true, "error": null }
@@ -2129,6 +2217,10 @@ agent still ends them all, on an `owned` host exactly as on a `registry` one.
 *(Amendment 108.)* `"session_lifecycle_v1": true` is present when the agent advertised the
 capability in this connection's `register` and the control plane implements it; absent otherwise.
 An older control plane never sends it, so a newer agent stays on the pre-amendment wire.
+
+*(Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.)* `"media_client_v1": true` is present when the agent
+advertised the capability in this connection's `register` and the control plane implements it;
+absent otherwise.
 
 *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.)* `"idle_reap_stopping_v1": true` is present when the agent
 advertised the capability in this connection's `register`, the control plane implements it, and
