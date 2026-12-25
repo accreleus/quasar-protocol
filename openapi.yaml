@@ -987,7 +987,7 @@ paths:
             DELETE /v1/admin/images/{id}/install.
             Amendment 21: code `conflict` - another app already has this library_provider; one
             app per provider (edit that app instead).
-            Amendment 116 (DRAFT, not signed): code `conflict` - a source in `mounts` is equal to,
+            Amendment 116: code `conflict` - a source in `mounts` is equal to,
             containing or under a reserved root of a library drive, retired ones included
             (control-api.md §Library drives, "Reserved roots"). Possible only while a drive or a
             retired root exists; a write of `mounts` takes the drive lock defined there.
@@ -1069,7 +1069,7 @@ paths:
             has (an app that already has it may keep it). Code `provider_enabled` - the edit
             clears library_provider on that provider's only app while library discovery is
             enabled; disable library discovery in Settings first.
-            Amendment 116 (DRAFT, not signed): code `conflict` - a source in `mounts` is equal to,
+            Amendment 116: code `conflict` - a source in `mounts` is equal to,
             containing or under a reserved root of a library drive, retired ones included
             (control-api.md §Library drives, "Reserved roots"). Possible only while a drive or a
             retired root exists; a write of `mounts` takes the drive lock defined there.
@@ -1147,7 +1147,7 @@ paths:
         "409":
           description: >-
             conflict - a name collision (pre-existing).
-            Amendment 116 (DRAFT, not signed): code `conflict` - a source in `mounts` is equal to,
+            Amendment 116: code `conflict` - a source in `mounts` is equal to,
             containing or under a reserved root of a library drive, retired ones included
             (control-api.md §Library drives, "Reserved roots"). Possible only while a drive or a
             retired root exists; a write of `mounts` takes the drive lock defined there.
@@ -1183,7 +1183,7 @@ paths:
         "409":
           description: >-
             conflict - a name collision (pre-existing).
-            Amendment 116 (DRAFT, not signed): code `conflict` - a source in `mounts` is equal to,
+            Amendment 116: code `conflict` - a source in `mounts` is equal to,
             containing or under a reserved root of a library drive, retired ones included
             (control-api.md §Library drives, "Reserved roots"). Possible only while a drive or a
             retired root exists; a write of `mounts` takes the drive lock defined there.
@@ -2286,7 +2286,7 @@ paths:
             session_not_swappable / swap_exceeds_reservation / conflict (pre-existing), or
             (Phase 3) home_not_provisioned - the target tile's parent has no home on THIS
             session's host - or parent_app_disabled. RH05 home_conflict takes
-            precedence for a conflicting claim or known tombstone. Amendment 116 (DRAFT, not signed):
+            precedence for a conflicting claim or known tombstone. Amendment 116:
             session_not_swappable also when the swap would change which Steam data the session
             mounts while a library drive is involved, the target would carry a drive while the
             session holds none, a drive the session holds collides with a mount of the target, or
@@ -3611,13 +3611,13 @@ paths:
         "200": { description: OK. , content: { application/json: { schema: { $ref: "#/components/schemas/ConfigCatalogResponse" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-  # ─── library drives (amendment 116, DRAFT, not signed) ──────────────────
+  # ─── library drives (amendment 116) ──────────────────
   /v1/admin/library-drives:
     get:
       tags: [admin]
-      summary: The library drives and the retired roots (amendment 116, DRAFT, not signed).
+      summary: The library drives and the retired roots (amendment 116).
       description: >-
-        Amendment 116 (accreleus/quasar#1831), DRAFT, not signed. items - every library drive
+        Amendment 116. items - every library drive
         with its host path and subjects, ordered by app_name, host_node_name, then name. retired -
         the roots of deleted drives, still reserved until released, by host_node_name, then
         host_path. Not paginated. control-api.md §Library drives.
@@ -3631,9 +3631,9 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [admin]
-      summary: Declare a directory on one host as a library drive (amendment 116, DRAFT, not signed).
+      summary: Declare a directory on one host as a library drive (amendment 116).
       description: >-
-        Amendment 116, DRAFT, not signed. The app must be a root app with library_provider "steam"
+        Amendment 116. The app must be a root app with library_provider "steam"
         and an effective managed home (amendment 82). host_path and container_path are held to
         path rules 1-7 (control-api.md §Library drives, "Path rules"), which the agent applies
         again every time it is sent the drive. app_id, host_id and both paths are fixed at
@@ -3664,9 +3664,11 @@ paths:
             collides with the home container path or a declared mount destination; host_path is
             equal to, containing or under another reserved root of the host (retired ones
             included), the source of a mount declared on any app or runtime preset, the host
-            path of a managed home recorded for that host, or a mount source a non-terminal
-            session on that host records (a session with no record counts as overlapping); the
-            host already has 64 reserved roots;
+            path of a managed home recorded for that host, or a mount source a runtime on that
+            host may still be bound to (a session that is non-terminal or the historical session
+            of an unresolved managed-home cleanup hold; a session with no record, and a hold whose
+            session row is missing, count as overlapping); the host already has 64 reserved
+            roots;
             or the app and host already have 4 enabled drives and the new drive is enabled. The
             message says which.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
@@ -3674,9 +3676,9 @@ paths:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
     patch:
       tags: [admin]
-      summary: Rename, enable or disable a library drive (amendment 116, DRAFT, not signed).
+      summary: Rename, enable or disable a library drive (amendment 116).
       description: >-
-        Amendment 116, DRAFT, not signed. name and enabled are the only writable fields. Disabling
+        Amendment 116. name and enabled are the only writable fields. Disabling
         is always accepted and takes the drive out of every session scheduled from then on. No
         session is stopped, a parked one included - each keeps the drives it was scheduled with.
         A repeat of the current values is a no-op. Audited as library_drive.update.
@@ -3700,9 +3702,9 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
     delete:
       tags: [admin]
-      summary: Retire a library drive (amendment 116, DRAFT, not signed).
+      summary: Retire a library drive (amendment 116).
       description: >-
-        Amendment 116, DRAFT, not signed. Retires the drive - it stops being a drive, its
+        Amendment 116. Retires the drive - it stops being a drive, its
         assignments are removed and no session is scheduled with it, but its row stays as a
         retired root and its directory stays reserved. Its folder records are kept. Always
         accepted - no session is stopped and no file on the host is touched. The root stays
@@ -3720,9 +3722,9 @@ paths:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
     post:
       tags: [admin]
-      summary: Forget a retired root (amendment 116, DRAFT, not signed).
+      summary: Forget a retired root (amendment 116).
       description: >-
-        Amendment 116, DRAFT, not signed. Deletes a retired drive's row and its folder records.
+        Amendment 116. Deletes a retired drive's row and its folder records.
         The directory is then no longer reserved - an app or preset mount may name it and a new
         drive may be declared on it, which mints new folders and binds none of the old. What is
         on disk is the operator's from then on. No body. No file is touched. Audited as
@@ -3738,15 +3740,16 @@ paths:
           description: >-
             conflict - the drive is not retired, or a session whose scheduled set names it is
             non-terminal or is the historical session of an unresolved managed-home cleanup hold,
-            a hold awaiting repair included.
+            a hold awaiting repair included, or such a hold on the drive's host names a session
+            whose row is missing.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
   /v1/admin/library-drives/{id}/assignments:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
     put:
       tags: [admin]
-      summary: Replace who a library drive is assigned to (amendment 116, DRAFT, not signed).
+      summary: Replace who a library drive is assigned to (amendment 116).
       description: >-
-        Amendment 116, DRAFT, not signed. Replaces the drive's subjects as a whole: everyone
+        Amendment 116. Replaces the drive's subjects as a whole: everyone
         ("all"), or named users. An empty list assigns nobody. No session is stopped. A user who
         is unassigned keeps their folder record and gets the same folder back with the drive. A
         repeat of the current set is a no-op. Audited as library_drive.assign.
@@ -3769,9 +3772,9 @@ paths:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
     get:
       tags: [admin]
-      summary: The folders minted on a library drive and whose each is (amendment 116, DRAFT, not signed).
+      summary: The folders minted on a library drive and whose each is (amendment 116).
       description: >-
-        Amendment 116, DRAFT, not signed. One item per folder the control plane has minted on the
+        Amendment 116. One item per folder the control plane has minted on the
         drive, retired or not - by username, then the folders of no user (a deleted account) by
         created_at. A detached folder keeps its user and carries detached_at. Not paginated. The
         only read that pairs a folder name with a user.
@@ -5307,7 +5310,7 @@ components:
       maxLength: 64
       pattern: '^[^\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\u0000-\u001F\u007F-\u009F]([^\u0000-\u001F\u007F-\u009F]*[^\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\u0000-\u001F\u007F-\u009F])?$'
       description: >-
-        Amendment 116 (accreleus/quasar#1831), DRAFT, not signed. The admin's label, by one rule
+        Amendment 116. The admin's label, by one rule
         on POST and PATCH - 1-64 Unicode scalar values (minLength and maxLength count those),
         none of general category Cc (U+0000-U+001F, U+007F-U+009F), and neither the first nor
         the last a white-space character, which means exactly U+0020, U+00A0, U+1680,
@@ -5318,7 +5321,7 @@ components:
       maxLength: 1024
       pattern: '^(?!/(proc|sys|dev|boot|etc|root|run|var/run|var/lib/(docker|containerd|containers|kubelet|rancher)|lib/modules|usr/lib/modules)(/|$))(?!/var$)(?![\s\S]*/\.{1,2}(/|$))(/[^/\x00-\x1F\x7F:,\\]+)+$'
       description: >-
-        Amendment 116, DRAFT, not signed. The drive's root on its host. Path rules 1, 2, 4 and 5
+        Amendment 116. The drive's root on its host. Path rules 1, 2, 4 and 5
         of control-api.md §Library drives - at most 1024 bytes (UTF-8 bytes of the decoded string,
         where maxLength here counts characters), absolute, not "/", no trailing "/", no empty,
         "." or ".." component, no control byte, ":", "," or backslash; not under a denied host
@@ -5330,11 +5333,11 @@ components:
       maxLength: 1024
       pattern: '^(?!/(proc|sys|dev|run|tmp|etc|usr|bin|sbin|lib|lib32|lib64|libx32|boot|root|var|host-usr|opt/quasar)(/|$))(?!/opt$)(?![\s\S]*/\.{1,2}(/|$))(/[A-Za-z0-9._-]+)+$'
       description: >-
-        Amendment 116, DRAFT, not signed. Where a session sees its folder of the drive. Path rules
+        Amendment 116. Where a session sees its folder of the drive. Path rules
         1, 3 and 6 - no "." or ".." component, and not equal to, under or containing a reserved
         container tree. It is written into QUASAR_LIBRARY_DRIVES and libraryfolders.vdf.
     LibraryDriveSubject:
-      description: "Amendment 116, DRAFT, not signed: one subject a drive is assigned to, in the entitlement's subject vocabulary. Exactly one of the two shapes."
+      description: "Amendment 116: one subject a drive is assigned to, in the entitlement's subject vocabulary. Exactly one of the two shapes."
       oneOf:
         - type: object
           additionalProperties: false
@@ -5351,7 +5354,7 @@ components:
             subject_id: { type: string, format: uuid }
             subject_username: { type: string, description: "Joined for display." }
     LibraryDriveSubjectWrite:
-      description: "Amendment 116, DRAFT, not signed: one subject in a PUT. Exactly one of the two shapes, with no other key."
+      description: "Amendment 116: one subject in a PUT. Exactly one of the two shapes, with no other key."
       oneOf:
         - type: object
           additionalProperties: false
@@ -5366,7 +5369,7 @@ components:
             subject_id: { type: string, format: uuid }
     LibraryDrive:
       type: object
-      description: "Amendment 116 (accreleus/quasar#1831), DRAFT, not signed: one library drive. control-api.md §Library drives."
+      description: "Amendment 116: one library drive. control-api.md §Library drives."
       required: [id, name, app_id, app_name, host_id, host_node_name, host_path, container_path, enabled, supported, subjects, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
@@ -5404,7 +5407,7 @@ components:
     LibraryDriveWrite:
       type: object
       additionalProperties: false
-      description: "Amendment 116, DRAFT, not signed: the POST body. Everything but name and enabled is fixed at creation."
+      description: "Amendment 116: the POST body. Everything but name and enabled is fixed at creation."
       required: [name, app_id, host_id, host_path, container_path]
       properties:
         name: { $ref: "#/components/schemas/LibraryDriveName" }
@@ -5417,14 +5420,14 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: "Amendment 116, DRAFT, not signed: the only writable fields."
+      description: "Amendment 116: the only writable fields."
       properties:
         name: { $ref: "#/components/schemas/LibraryDriveName" }
         enabled: { type: boolean }
     LibraryDriveAssignments:
       type: object
       additionalProperties: false
-      description: "Amendment 116, DRAFT, not signed: the whole set of subjects, replacing the current one."
+      description: "Amendment 116: the whole set of subjects, replacing the current one."
       required: [subjects]
       properties:
         subjects:
@@ -5434,7 +5437,7 @@ components:
           items: { $ref: "#/components/schemas/LibraryDriveSubjectWrite" }
     LibraryDriveFolderList:
       type: object
-      description: "Amendment 116, DRAFT, not signed: the folders minted on one drive. Admin-only."
+      description: "Amendment 116: the folders minted on one drive. Admin-only."
       required: [items]
       properties:
         items:

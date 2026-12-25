@@ -1139,7 +1139,7 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `GET /v1/admin/compat-tools/mappings`, `PUT` / `DELETE /v1/admin/compat-tools/mappings/steam/{external_id}` | **admin** | *(Amendment 56)* the per-game tool mappings, keyed by Steam appid, with `forced` |
 | `GET /v1/admin/hosts/{id}/compat-tools` | **admin** | *(Amendment 56)* the tools installed, installing or failed on one host, and its free space |
 | `GET /v1/admin/compat-tools/available` | **admin** | *(Amendment 57, accreleus/quasar#1067)* the GE-Proton releases available to install: the shipped recommended list plus the latest releases on github.com, each with its catalogue state; read-only, not audited |
-| `GET` / `POST /v1/admin/library-drives` | **admin** | *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* the library drives, each with its host path and its subjects, and the retired roots / declare a directory on one host as a drive of a Steam provider app (§Library drives) |
+| `GET` / `POST /v1/admin/library-drives` | **admin** | *(Amendment 116, DRAFT, not signed)* the library drives, each with its host path and its subjects, and the retired roots / declare a directory on one host as a drive of a Steam provider app (§Library drives) |
 | `PATCH` / `DELETE /v1/admin/library-drives/{id}` | **admin** | *(Amendment 116, DRAFT, not signed)* rename, enable or disable a drive / retire it: its root stays reserved. Neither touches a file or stops a session |
 | `POST /v1/admin/library-drives/{id}/release` | **admin** | *(Amendment 116, DRAFT, not signed)* forget a retired root and its folder records; what is on disk is then the operator's |
 | `PUT /v1/admin/library-drives/{id}/assignments` | **admin** | *(Amendment 116, DRAFT, not signed)* replace who the drive is assigned to: everyone, or named users. There is no non-admin view of a drive, its paths or its subjects |
@@ -3481,7 +3481,7 @@ Admin-only. Removes an app from the catalog entirely.
   `schema.md` (`sessions.app_id` → `ON DELETE CASCADE`, `user_homes.app_id` → `ON DELETE SET NULL`,
   migration `0014`). *(Phase 2: its **entitlements** cascade away too — `entitlements.app_id` is
   `ON DELETE CASCADE`. An entitlement to an app that no longer exists has no meaning, and leaving
-  one behind would silently re-grant access if the id were ever reused.)* *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* Its
+  one behind would silently re-grant access if the id were ever reused.)* *(Amendment 116, DRAFT, not signed)* Its
   library drives are retired in the same transaction: their roots stay reserved until they are
   forgotten, and no file on any host is touched (§Library drives, "Reserved roots").
 - *(Amendment 22)* **Refuse deleting a provider's only app while discovery is on.** `409
@@ -3531,7 +3531,7 @@ possible; it is not the enforcement (see `DELETE` below). It is `[]` for an unus
 absent falls through to the server default and is never written as a zero value**. `args` and
 `mounts` must be arrays of strings and `env` an object of string values (`400` otherwise);
 `home_container_path` must be absolute. A duplicate `name` is `409 conflict`. Returns `201` with
-`{ "runtime_preset": … }`. *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* A preset
+`{ "runtime_preset": … }`. *(Amendment 116, DRAFT, not signed)* A preset
 or app write whose `mounts` hold a source that overlaps a reserved root of a library drive is
 `409 conflict` (§Library drives, "Reserved roots"); such a write takes the drive lock defined
 there, and so does the materialization of a managed preset from an image manifest, whose install
@@ -4123,7 +4123,7 @@ is the single hinge to `signaling.md`.
   holds its attach reads `state` (`GET /v1/sessions/{id}` or the event stream), attaches when it
   is `running`, and abandons the attach when it is `stopping` or terminal. Connecting at once, as
   before, stays valid.
-- *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* A launch whose session carries a library
+- *(Amendment 116, DRAFT, not signed)* A launch whose session carries a library
   drive that the host cannot mount still answers `201`; the session then ends `failed` with
   `failure_code` `library_drive_unavailable` or `library_drive_unsupported` (§Library drives, "At
   launch"). The control plane writes that session's `error_message` itself; nothing the agent
@@ -4822,7 +4822,7 @@ client. Neither field is a session-state authority: `state` remains the only pro
 documents `app_never_presented` and `answer_rejected` (§Session lifecycle fields).
 *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 It also documents `client_never_connected` (§Session lifecycle fields).
-*(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* Two more values: `library_drive_unavailable` (the agent could not
+*(Amendment 116, DRAFT, not signed)* Two more values: `library_drive_unavailable` (the agent could not
 mount a library drive the session carries; written by the control plane from the agent's report,
 and only for a session that carries a drive) and `library_drive_unsupported` (the host's agent
 does not support library drives; written by the control plane alone); §Library drives, "At
@@ -5257,7 +5257,7 @@ interpipe boundary while encode + `webrtcbin` stay up, so the browser stream nev
     accreleus/quasar#1429, 2026-11-19, additive)* the target has a managed home (its own, or its
     parent's for a derived tile) and the session's host agent is not connected or does not report
     `terminal_home_cleanup_v1`: no hold could own the target's home between the guard and the
-    commit, so the swap is refused rather than run unprotected. Or *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)*
+    commit, so the swap is refused rather than run unprotected. Or *(Amendment 116, DRAFT, not signed)*
     the swap would change which Steam data the session mounts while a library drive is involved
     (the session holds one, or the target would carry one), or the target would carry a drive
     while the session holds none, or a drive the session holds collides with a mount of the
@@ -6880,7 +6880,7 @@ It creates nothing when any of these holds:
   (`session_assign.pyrowave.wanted`) on every GPU is withheld the same way, and pinned the same
   way on a mixed host: a parked session is never built for a PyroWave grant, so the agent would
   not adopt it warm for one (`agent-api.md` §`session_assign`, step (d), "PyroWave").
-- *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* a parked session of the caller's ended
+- *(Amendment 116, DRAFT, not signed)* a parked session of the caller's ended
   `failed` with `library_drive_unavailable` or `library_drive_unsupported` in the last 5 minutes
   (§Library drives, "Hot Loading").
 
@@ -6920,7 +6920,7 @@ scheduling transaction locks the parked row and checks, after entitlement and be
 6. *(Amendment 56, accreleus/quasar#1066)* when the launch names a game whose per-game
    compatibility-tool mapping names a GE tool, the parked session was started with that tool
    (`sessions.compat_tool_names`; §Compatibility tools, "Hot Loading").
-7. *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* the parked session's scheduled set of
+7. *(Amendment 116, DRAFT, not signed)* the parked session's scheduled set of
    library drives equals the set the launch would be scheduled with on that host (§Library
    drives, "Hot Loading"). A failure is logged as `library_drives_differ`, with no drive id,
    folder or path.
@@ -7058,7 +7058,7 @@ parks or releases the runtime:
   smaller (it built fresh) is caught by the agent's own compare, which declines it. The ended session's
   reservation and managed-home binding move to it in the same write, so the GPU is never shown
   free in between; its hold stays on the ended play id and moves as for a claim, when the agent
-  adopts (§Claim). *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* It parks only if
+  adopts (§Claim). *(Amendment 116, DRAFT, not signed)* It parks only if
   the ended session's scheduled set of library drives equals the set a parked session would be
   scheduled with at that moment, and the parked row records a copy of the ended session's set;
   otherwise the runtime is released (§Library drives, "Hot Loading"). It then sends
@@ -7706,7 +7706,7 @@ when its agent reconnects. A forgotten host that later re-enrolls comes back as 
 - **Cascade.** On success the host row is deleted; its `gpus` rows and its **terminal session
   history** (with the sessions' metrics/tokens) cascade away, and its managed homes are tombstoned
   for GC (the backing store died with the host). FK policy in `schema.md` (migration `0014`).
-  *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* Its library drives and their
+  *(Amendment 116, DRAFT, not signed)* Its library drives and their
   retired roots, assignments and folder records go with the host record; the directories stay on the host (§Library drives).
 - **Errors:** `404 not_found` (no such host); `409 conflict` (host is online, or still holds a
   non-terminal session). The body distinguishes the two.
@@ -8810,7 +8810,7 @@ session's Steam hold carries over to the target instead of being released: when 
 the same Steam home, as its own managed home or as its shared home, the commit keeps this
 session's hold on that claim; only a Steam home the target does not mount is released.
 
-*(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* A sharing session that got the library also
+*(Amendment 116, DRAFT, not signed)* A sharing session that got the library also
 carries its owner's library drives of that Steam app on its host, as a session of the Steam
 family does (§Library drives, "Which sessions carry a drive").
 
@@ -9966,9 +9966,9 @@ into a pending row nothing could ever claim.
 
 ---
 
-## Library drives *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)*
+## Library drives *(Amendment 116, DRAFT, not signed)*
 
-> *Additive and admin-gated. Seven admin routes, two `failure_code` values
+> *Additive and admin-gated (accreleus/quasar#1831). Seven admin routes, two `failure_code` values
 > (`library_drive_unavailable`, `library_drive_unsupported`), one more reason for `409
 > session_not_swappable`, one more `409 conflict` on an app or runtime preset write whose mount
 > source overlaps a reserved root, a seventh claim check and one more park-on-exit condition for
@@ -10082,7 +10082,9 @@ rule 7 to every row, enabled or not; the agent applies it to the entries it is s
 **Checks only the host can make** are the agent's, every time (`agent-api.md`): *H* against its
 own homes, template and compatibility-tools roots and its mount policy
 (`QUASAR_APP_MOUNT_ALLOW`, a `:rw` entry); the root's owner, mode and marker file; the folder;
-the realized bind; and *C* against the complete mount set of that session.
+the realized bind; that no other app container on the host has the root bound; *C* against the
+complete mount set of that session; and, for every session, what the engine actually bound for
+each ordinary mount (§Reserved roots, rule 3).
 
 **When the two disagree, the agent's answer stands.** The agent trusts nothing it is sent except
 the folder name and whether the folder is new. A drive it refuses fails that launch (§At
@@ -10114,26 +10116,54 @@ under":
    (`schema.md` `sessions.mount_sources`); a source resolved only in a later dispatch
    transaction, as the managed home's is, is recorded before the command is enqueued. A claim
    and a park also record every source the row they adopt recorded, beside their own: an
-   adopted runtime keeps the mounts it was built with. A `POST` of a drive
-   locks its host's row, as scheduling does, and is refused `409 conflict` while any
-   non-terminal session on that host records a source that overlaps *H*. A non-terminal session
-   on that host with no record (`mount_sources` `NULL`: a row from before the migration) counts
-   as overlapping. The scheduling transaction, and the transaction that admits a swap, read the
-   app's mounts after they hold the host row lock, so a drive `POST` and a scheduling
-   transaction each see the other.
+   adopted runtime keeps the mounts it was built with. A terminal row keeps its record.
+
+   **A `POST` of a drive locks its host's row, as scheduling does, and is refused `409
+   conflict` while a runtime on that host may still be bound to a source that overlaps *H*.**
+   The end of a session's row is not the end of its runtime: a play session ends `stopped`
+   while its container runs on (`agent-api.md` §`session_state`, `runtime_held`), and the
+   control plane can restart before it stops that runtime. So the test is cleanup proof, not
+   the row's state. **A runtime counts as still bound until its cleanup is proven**, which is
+   while either holds:
+   - its session on that host is non-terminal;
+   - an unresolved managed-home cleanup hold of a claim on that host names its session as the
+     historical session (`schema.md`, RH05: a held or released runtime whose terminal proof has
+     not arrived, or a hold awaiting repair).
+
+   For each such session the `POST` is refused when a source the session records overlaps
+   *H*; **when the session has no record (`mount_sources` `NULL`: a row from before the
+   migration); and when the hold's session row is missing. A runtime whose mounts cannot be
+   read counts as bound to every path.** The sessions and the holds are read in one statement,
+   so a session that ends between two reads is not missed. The scheduling transaction, and the
+   transaction that admits a swap, read the app's mounts after they hold the host row lock, so
+   a drive `POST` and a scheduling transaction each see the other.
+
+   These records do not show every surviving runtime: a session with no managed home, or one
+   dispatched to a connection without `terminal_home_cleanup_v1`, leaves no hold, and its row
+   can be ended without the agent's word or deleted with its user or app. The control plane
+   does not claim that case. The agent closes it where the harm would be: it binds no folder of
+   a root while any other app container on the host still has that root bound (`agent-api.md`
+   §`session_assign`, `library_drives`, "No other bind of the root").
 3. **The agent.** Every `session_assign` and `session_swap_app` sent on a connection that
    supports drives carries the host's reserved roots (`agent-api.md`, `reserved_roots`), read
    when the command is enqueued: the list is live, unlike a scheduled set. The agent refuses
    any ordinary mount whose source overlaps one, for every session, whether or not it carries
-   a drive. It compares both paths as written, after lexical cleaning only. A scan job carries
-   no `reserved_roots`: the library scan helper's read-only binds are outside this rule.
+   a drive. It compares both paths as written, after lexical cleaning only, and that is not
+   the whole rule, because a name is not what gets bound. **For every app container it builds,
+   before any code of that container runs, the agent establishes that what the engine actually
+   bound for each ordinary mount is not a reserved root's directory, does not contain one and
+   is not inside one; otherwise no code runs in the container and the launch fails as any
+   launch whose container could not be started, with no drive `failure_code`** (`agent-api.md`,
+   `reserved_roots`, "The realized mount decides"). A source swapped for a symlink after it was
+   checked, and a source that reaches a root through a host symlink, are judged by where they
+   led. A scan job carries no `reserved_roots`: the library scan helper's read-only binds are
+   outside this rule.
 
-**A drive root is declared by its real path.** Host symlinks, in a root's ancestors or in an
-ordinary mount's source, are the operator's responsibility and are not caught: neither the
-control plane nor the agent resolves a path. A reserved root that does not exist on the host is
-compared as written. One limit is stated, not closed: a declared mount nested under a `:rw`
-mount a user can write to can be swapped for a symlink between the agent's check and the
-engine's bind.
+**A drive root is declared by its real path.** Rules 1 and 2, and the agent's comparison of
+names, resolve nothing: a reserved root that does not exist on the host is compared as written,
+and a symlink in a reserved root's own path is the operator's responsibility. What an ordinary
+mount's source really leads to is decided by the realized mount (rule 3), on a host that
+supports drives.
 
 A host has at most 64 reserved roots; a `POST` beyond that is refused `409 conflict` until one
 is released.
@@ -10172,7 +10202,7 @@ U+202F, U+205F and U+3000. A name that breaks the rule is refused; the server do
 |---|---|---|
 | malformed body, unknown key, wrong type, a `name` outside its rule, a path that fails rules 1–6, or an app that is not a root Steam provider app with an effective managed home | `400` | `validation_failed` (`message` names the rule) |
 | no such app or host | `404` | `not_found` |
-| the pair (`app_id`, `host_id`) already has a drive with this `name` or a *C* that fails rule 7; *C* collides with the home container path or a declared destination; *H* fails a reserved-roots rule (a declared source, a managed home's host path, another root, a source a non-terminal session records or a session with no record, or the 64); the pair already has 4 enabled drives and the new drive is enabled | `409` | `conflict` (`message` says which) |
+| the pair (`app_id`, `host_id`) already has a drive with this `name` or a *C* that fails rule 7; *C* collides with the home container path or a declared destination; *H* fails a reserved-roots rule (a declared source, a managed home's host path, another root, a source a runtime on that host may still be bound to, or the 64); the pair already has 4 enabled drives and the new drive is enabled | `409` | `conflict` (`message` says which) |
 
 **`PATCH /v1/admin/library-drives/{id}`** — `{ "name"?: string, "enabled"?: bool }`, the only
 writable fields; at least one. `200 { LibraryDrive }`. A repeat of the current values is a `200`
@@ -10188,7 +10218,9 @@ touched and no session is stopped.
 **`POST /v1/admin/library-drives/{id}/release`** — forgets a retired root and its folder
 records. No body. `204`; `404 not_found`; `409 conflict` when the drive is not retired, or
 while any session whose scheduled set names it is non-terminal or is the historical session of
-an unresolved managed-home cleanup hold (`schema.md`, RH05), a hold awaiting repair included. A
+an unresolved managed-home cleanup hold (`schema.md`, RH05), a hold awaiting repair included,
+and while such a hold on the drive's host names a session whose row is missing: a runtime whose
+scheduled set cannot be read counts as holding the drive. A
 release locks the drive's row before that read, and a scheduling transaction locks each drive
 row it puts in a set, so each sees the other. No file is touched.
 
@@ -10256,7 +10288,9 @@ that is not detached, and records the complete descriptor of each,
   `session_assign.library_drives`): the first dispatch and any repeat.
 - **It is the authority from then on.** That a folder is its owner's is checked in the
   scheduling transaction and nowhere else: dispatch, a repeat, an adoption and a replacement
-  container use the descriptor as recorded and read no drive, assignment or folder row.
+  container use the descriptor as recorded and consult no drive, assignment or folder row to
+  reconstruct the scheduled set. The host's reserved roots are still read live for every
+  command (§Reserved roots, rule 3).
 - A scheduled set that cannot be read back whole fails the launch (`library_drive_unavailable`);
   a session is never sent fewer drives than were recorded.
 
@@ -10285,7 +10319,7 @@ bound.
   (`detached_at`). The record keeps its user. A detached record is never scheduled again, and
   the user's next launch mints a new folder. A directory that was made stays on the host.
 - The number of detached folders a user can leave is not bounded in this amendment, at most one
-  per launch; each is attributed to its user in `GET …/{id}/folders`.
+  per drive per launch; each is attributed to its user in `GET …/{id}/folders`.
 - `created` is the one field of a descriptor that is not fixed for a folder: a launch takes it
   as it stands in its own scheduling transaction, and a claim or a park copies a set with
   `created` `true` (§Hot Loading). Two sets are compared without it.
@@ -10331,7 +10365,8 @@ Both leave the launch's `201` as it is: the failure arrives on the session, as a
 assignment does. Neither is retryable by the caller. The admin's remedies are the host (allow
 list, root, marker, disk, agent version) or `enabled: false`. For `folder_missing` the operator
 can make the directory again: the folders route names it, and it must be owned by the drive's
-identity.
+identity. For `root_in_use` another app container on the host still has the root bound; the
+launch succeeds once that container is gone.
 
 **A root declared over where a host keeps its homes** before any home is recorded there passes
 rule 1 of §Reserved roots. From then on the agent refuses every managed-home launch on that host
@@ -10360,8 +10395,8 @@ What a drive write can do to a held runtime is therefore only this: after a disa
 retirement or an unassignment the runtime still has the folder bound and Steam may still write
 to it until the runtime stops. Nothing else can bind that folder in that time, and a root cannot
 be released, and so cannot be declared again, while a session whose scheduled set names it is
-non-terminal or is the historical session of an unresolved managed-home cleanup hold (§Admin
-routes, the release).
+non-terminal or is the historical session of an unresolved managed-home cleanup hold, or while
+such a hold on that host names a session whose row is missing (§Admin routes, the release).
 
 ### Swaps
 
@@ -10455,6 +10490,10 @@ released, exactly this differs from an instance without the amendment:
   `QUASAR_LIBRARY_DRIVES_LAUNCH` is the agent's, and it removes a catalog-supplied value of it
   from every app container (`agent-api.md`, "The environment"). `QUASAR_LIBRARY_DRIVES` is not
   added, replaced or removed.
+- **The heartbeat's back-off outlives the last root by at most 5 minutes.** `PUT
+  /v1/me/steam-warm` still creates nothing for a caller whose parked session ended `failed`
+  with a drive `failure_code` in the last 5 minutes (§Hot Loading), even when every root has
+  been released since. It reads the session's code, not whether a drive exists.
 - `GET /v1/admin/library-drives` answers `{ "items": [], "retired": [] }`.
 
 ### What a non-admin can read
@@ -10491,9 +10530,9 @@ By ADR 0002 the control plane is updated first.
   fails `library_drive_unsupported`; every other session there is unaffected and `supported`
   reads `false` on the drive. Such a host does not enforce rule 3 of §Reserved roots; rules 1
   and 2 still hold.
-- **Any agent, older or newer.** A declared mount that reaches a root through a symlink on that
-  host is not caught: a drive root is declared by its real path, and host symlinks are the
-  operator's responsibility (§Reserved roots).
+- **A symlink to a root.** On a host that supports drives, an ordinary mount whose source
+  reaches a root through a symlink is refused by what was bound (§Reserved roots, rule 3). An
+  older agent checks no realized mount, and it is sent no drive.
 - **Newer agent, older control plane.** The control plane has no drive and sends neither field;
   the agent binds nothing and leaves `QUASAR_LIBRARY_DRIVES` alone. It still removes a
   catalog-supplied `QUASAR_LIBRARY_DRIVES_LAUNCH` from every app container (§An instance with

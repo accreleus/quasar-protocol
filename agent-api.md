@@ -363,16 +363,17 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > ack changes shape. **Compatibility:** an agent without the capability adopts exactly as before,
 > and the control plane never claims across transports on its host.
 
-> **Amendment 116 — library drives (accreleus/quasar#1831; ADR 0016), additive, DRAFT, not
-> signed.** The model, the admin routes and the rules for which session carries a drive are
+> **Amendment 116, DRAFT, not signed — library drives (accreleus/quasar#1831; ADR 0016),
+> additive.** The model, the admin routes and the rules for which session carries a drive are
 > `control-api.md` §Library drives. This wire gains four optional things, and no existing
 > message, field or ack changes shape. **(1)** `register` may advertise `library_drives_v1`
 > (§`register`). **(2)** `session_assign` gains `library_drives`, the drives to bind into the app
 > container: the agent checks each one itself, prepares the folder through an unprivileged
 > helper, binds it and sets two environment keys (§`session_assign`). **(3)** `session_assign`
 > and `session_swap_app` gain `reserved_roots`, host paths no ordinary mount of any session may
-> overlap (§`session_assign`). **(4)** A `failed` `session_state` may carry `library_drive`, the
-> drive and the reason (§`session_state`), with `reason_code` `library_drive_unavailable`.
+> overlap, by the name it was declared with or by what the engine bound (§`session_assign`).
+> **(4)** A `failed` `session_state` may carry `library_drive`, the drive and the reason
+> (§`session_state`), with `reason_code` `library_drive_unavailable`.
 > `session_swap_app` carries no drives: the swap target keeps the session's, established again
 > (§`session_swap_app`). The library scan is untouched. No field names a user: a folder name is
 > a random UUID the control plane minted.
@@ -692,11 +693,13 @@ only on a host whose current connection advertised it (`control-api.md` §Warm S
 nothing new: the play session's `transport` and first token already ride `session_assign`
 (amendment 54).
 
-**Library-drives capability.** *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* An
+**Library-drives capability.** *(Amendment 116, DRAFT, not signed)* An
 agent includes `"library_drives_v1": true` in `register` only when it applies
 `session_assign.library_drives` and `reserved_roots` exactly as defined (§`session_assign`)
 **and, on the engine and identity mode it runs with, it can establish every outcome of "What
-must be true of the bind" and of "The drive identity"** (§`session_assign`, `library_drives`).
+must be true of the bind", of "The drive identity" and of "No other bind of the root"**
+(§`session_assign`, `library_drives`) **and of "The realized mount decides"** (§`session_assign`,
+`reserved_roots`).
 An agent that cannot establish one of them there does not advertise, whatever its version. This
 contract names no engine as qualifying: that is evidence the build produces. The control plane
 counts the capability only when the same `register` also carries `terminal_home_cleanup_v1`;
@@ -1249,7 +1252,7 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   (`control-api.md` §Session lifecycle fields). *(Amendment 108 erratum, review 2.)* An agent sends `"answer_rejected"` on the
 >   `failed` report of a session it fails because it rejected the client's SDP answer or transport
 >   parameters (an incompatible codec is one cause); the control plane copies `reason_code` to
->   `sessions.failure_code` in the transaction that writes the `failed`. *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)*
+>   `sessions.failure_code` in the transaction that writes the `failed`. *(Amendment 116, DRAFT, not signed)*
 >   `"library_drive_unavailable"`: the agent could not mount a library drive it was sent. That
 >   report also carries **`library_drive`: `{ "id", "reason" }`**, the drive and one enumerated
 >   word (§`session_assign`, `library_drives`, "The failure"). An agent sends this value only on
@@ -2283,7 +2286,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 > - Absent ⇒ no mount and neither key is touched: byte-identical to an agent without the
 >   amendment.
 
-> *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* `session_assign` may carry
+> *(Amendment 116, DRAFT, not signed)* `session_assign` may carry
 > **`library_drives`**, the session's scheduled set of library drives (`control-api.md` §Library
 > drives, "At launch"):
 > ```json
@@ -2367,6 +2370,17 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >     without following a symlink, must exist (`folder_missing`), be a directory and be owned by
 >     the drive identity (`folder_unsafe`).
 >   - The helper never changes the owner or mode of anything that exists.
+> - **No other bind of the root.** After an entry's root and marker have passed and before its
+>   folder is created or bound, **no app container of this host's agent has a realized mount
+>   whose object is the root's directory, contains it or is inside it, other than a drive's own
+>   bind of a folder of that root.** That covers every app container the agent finds on its
+>   engine under its ownership label, whichever agent process started it: a live session's, a
+>   held or parked runtime's, and one that outlived its session in any other way. It is judged
+>   on the containers and mounts the engine has at that moment, as the host's kernel identifies
+>   the objects, and not on anything the control plane recorded: a runtime the control plane
+>   believes ended is found here. If one exists, or the agent cannot establish that none does,
+>   the session fails (`root_in_use`) and nothing is created. The agent's own helpers run no app
+>   code and are not app containers.
 > - **What must be true of the bind.** For each entry the agent binds `<root>/<folder>` at
 >   `container_path` in the app container. **Before any code of the app container runs, all of
 >   this is true of the mount realized in that container:**
@@ -2400,7 +2414,8 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   It never drops an entry and never starts the session with fewer drives than it was sent.
 >   `id` is the failing entry's and `reason` is one of: `invalid` (check 1),
 >   `overlaps_host_root` (2), `overlaps_mount` (3), `not_allowed` (4), `identity`,
->   `root_unsafe`, `marker_missing`, `folder_exists`, `folder_missing`, `folder_unsafe`,
+>   `root_unsafe`, `marker_missing`, `root_in_use`, `folder_exists`, `folder_missing`,
+>   `folder_unsafe`,
 >   `folder_failed` (the create failed for another cause), `helper_failed` (the helper could not
 >   run or timed out), `bind_failed`, `bind_unverified`, and `changed` (an adoption whose drives
 >   differ, below). `error` is the fixed string `library drive unavailable`, and no `detail` or
@@ -2415,7 +2430,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   "Hot Loading"). An agent that builds fresh instead of adopting applies what it was sent, in
 >   full.
 >
-> *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* `session_assign` and
+> *(Amendment 116, DRAFT, not signed)* `session_assign` and
 > `session_swap_app` may carry **`reserved_roots`**, an array of at most 64 absolute host paths:
 > the roots of this host's library drives, retired ones included (`control-api.md` §Library
 > drives, "Reserved roots"). It is sent only on a connection that supports drives, on every
@@ -2425,18 +2440,38 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   carries `reserved_roots` when the source of any `app.mounts` entry of that command is equal
 >   to, under or containing one of them. Both paths are compared as written, after lexical
 >   cleaning only (repeated `/`, `.` components and a trailing `/` removed).
-> - **A drive root is declared by its real path.** The agent resolves nothing for this comparison: host symlinks, in
->   a root's ancestors or in an ordinary mount's source, are the operator's responsibility and
->   are not caught. A reserved root that does not exist on the host is compared as written. One
->   limit is stated, not closed: a declared mount nested under a `:rw` mount a user can write to
->   can be swapped for a symlink between this check and the engine's bind.
+> - **A drive root is declared by its real path.** The agent resolves nothing for this
+>   comparison of names, and a reserved root that does not exist on the host is compared as
+>   written. A symlink in a reserved root's own path is the operator's responsibility. A name is
+>   not what gets bound, so this comparison is not the whole rule:
+> - **The realized mount decides.** A source can stop naming what it named when it was checked:
+>   a declared mount nested under a mount a user can write to can be replaced by a symlink
+>   between the check and the engine's bind, and a host symlink can make a source reach a root
+>   under another name. So for every app container the agent builds for a command that carried
+>   `reserved_roots` (a session's first container, a swap's replacement and a rollback alike,
+>   whether or not the session carries a drive), **before any code of that container runs, this
+>   is true of every mount realized in it for an `app.mounts` entry: the object the engine bound
+>   is not the directory of a reserved root, does not contain one and is not inside one.**
+>   - The object is the one the host's kernel records for the realized mount, never the path
+>     that was validated. "Contains" and "inside" are the kernel's relation between those
+>     objects, whatever names reach them.
+>   - A reserved root's directory is what its path resolves to on the host at that moment. A
+>     root whose path names nothing has no directory, and only the comparison of names applies
+>     to it.
+>   - The agent establishes this as it establishes the five outcomes of "What must be true of
+>     the bind": by a guarantee the engine enforces or by verifying the realized mount of that
+>     container. A check of the source's pathname, before or after the bind, is neither.
+>   - If it is false or cannot be established, no code runs in that container. A session's first
+>     container fails the session, with the `failed` the agent reports for an app container it
+>     could not start and no drive classification; a swap's replacement is a failed swap and
+>     rolls back as any other; a rollback that fails it fails the session the same way.
 > - The agent refuses the command when `reserved_roots` holds more than 64 entries, or an entry
 >   that is not an absolute path in the form path rule 1 of `control-api.md` §Library drives
 >   requires.
 > - A scan job carries no `reserved_roots`: the library scan helper's read-only binds are
 >   outside this rule.
-> - The refusal is the one the agent gives a mount its mount policy does not allow, with no
->   drive classification: the session may carry no drive.
+> - The refusal of a command for a name is the one the agent gives a mount its mount policy
+>   does not allow, with no drive classification: the session may carry no drive.
 > - A drive's own bind of a folder is not an `app.mounts` entry and is not subject to this.
 > - Each command is judged by the list it carries. A list is not remembered across commands.
 
@@ -2901,10 +2936,11 @@ name their swap; the hold rules above are unchanged and stay keyed on `terminal_
 >   home it already holds.
 
 > **Amendment 116 — a swap keeps the session's library drives (accreleus/quasar#1831).**
-> *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* `session_swap_app` carries no
+> *(Amendment 116, DRAFT, not signed)* `session_swap_app` carries no
 > `library_drives`, as it carries no `compat_tools`. It may carry `reserved_roots`, applied to
 > the target's `app.mounts` as on an assign (§`session_assign`, `reserved_roots`); a target that
-> fails it is `ack{ok:false}`.
+> fails the comparison of names is `ack{ok:false}`, and "The realized mount decides" holds for
+> every container the swap builds, for a session with or without a drive.
 > - **A session with no drive** hands the target nothing and does not add, replace or remove
 >   `QUASAR_LIBRARY_DRIVES` in the target's `app.env`.
 > - **A session with drives** gives the target its binds and its two environment keys,
