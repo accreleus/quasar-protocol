@@ -2321,10 +2321,11 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >      §Library drives, "Path rules", rule 7 applied across the entries. The bytes are the UTF-8
 >      the JSON strings decode to, counted and compared as they are; the agent rewrites nothing.
 >   2. *Sources.* `host_path` is not equal to, under or containing its homes root, its template
->      root, its compatibility-tools directory, or the source of any `app.mounts` entry of this
->      assignment. Each path is compared as written, after lexical cleaning only (repeated `/`,
->      `.` components and a trailing `/` removed); the agent resolves nothing for this comparison (`reserved_roots`,
->      below, states the limit).
+>      root, its compatibility-tools directory, the source of any `app.mounts` entry of this
+>      assignment, or the source of any bind the agent itself adds to the app container. Each
+>      path is compared as written, after lexical cleaning only (repeated `/`, `.` components
+>      and a trailing `/` removed); the agent resolves nothing for this comparison
+>      (`reserved_roots`, below, says what the realized mount adds).
 >   3. *The session's complete mount set.* `container_path` is not equal to, under or containing
 >      the destination of anything the app container will have mounted: every `app.mounts`
 >      entry (the managed home and a shared Steam library among them); the compatibility-tools
@@ -2373,9 +2374,13 @@ capability but does not by itself put ordinary browser sessions on a physical di
 > - **No other bind of the root.** After an entry's root and marker have passed and before its
 >   folder is created or bound, **no app container of this host's agent has a realized mount
 >   whose object is the root's directory, contains it or is inside it, other than a drive's own
->   bind of a folder of that root.** That covers every app container the agent finds on its
+>   bind of a folder of that root, as the agent recorded it on that container.** "Contains" and
+>   "inside" are judged in the host's mount tree, across filesystems, as `reserved_roots`, "The
+>   realized mount decides", states. That covers every app container the agent finds on its
 >   engine under its ownership label, whichever agent process started it: a live session's, a
->   held or parked runtime's, and one that outlived its session in any other way. It is judged
+>   held or parked runtime's, and one that outlived its session in any other way. A container
+>   without this installation's ownership label is not found (`reserved_roots`, "A drive root
+>   is declared by its real path"). It is judged
 >   on the containers and mounts the engine has at that moment, as the host's kernel identifies
 >   the objects, and not on anything the control plane recorded: a runtime the control plane
 >   believes ended is found here. If one exists, or the agent cannot establish that none does,
@@ -2442,8 +2447,12 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   cleaning only (repeated `/`, `.` components and a trailing `/` removed).
 > - **A drive root is declared by its real path.** The agent resolves nothing for this
 >   comparison of names, and a reserved root that does not exist on the host is compared as
->   written. A symlink in a reserved root's own path is the operator's responsibility. A name is
->   not what gets bound, so this comparison is not the whole rule:
+>   written. A symlink in a reserved root's own path is the operator's responsibility. A
+>   container without this installation's ownership label, and a second path to the same
+>   storage through a union, overlay or network mount, are invisible to both object rules ("The
+>   realized mount decides" and "No other bind of the root"). Both are the operator's
+>   responsibility, as a symlink in a root's own path is. A name is not what gets bound, so the
+>   comparison of names is not the whole rule:
 > - **The realized mount decides.** A source can stop naming what it named when it was checked:
 >   a declared mount nested under a mount a user can write to can be replaced by a symlink
 >   between the check and the engine's bind, and a host symlink can make a source reach a root
@@ -2454,7 +2463,11 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   is not the directory of a reserved root, does not contain one and is not inside one.**
 >   - The object is the one the host's kernel records for the realized mount, never the path
 >     that was validated. "Contains" and "inside" are the kernel's relation between those
->     objects, whatever names reach them.
+>     objects, whatever names reach them. The relation is judged in the host's mount tree,
+>     across filesystems: a root that is a mount point is inside every directory above that
+>     mount point, and a filesystem mounted at or below the bound object that shows through the
+>     bind is judged as the bound object is. The mount's propagation is private, so none
+>     arrives later.
 >   - A reserved root's directory is what its path resolves to on the host at that moment. A
 >     root whose path names nothing has no directory, and only the comparison of names applies
 >     to it.
@@ -2469,11 +2482,15 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   that is not an absolute path in the form path rule 1 of `control-api.md` §Library drives
 >   requires.
 > - A scan job carries no `reserved_roots`: the library scan helper's read-only binds are
->   outside this rule.
+>   outside this rule. This is safe because the helper reads only folders the scanned home's
+>   vdf maps, and a folder name is served to no user; a scan that enumerates a mount would need
+>   this rule.
 > - The refusal of a command for a name is the one the agent gives a mount its mount policy
 >   does not allow, with no drive classification: the session may carry no drive.
 > - A drive's own bind of a folder is not an `app.mounts` entry and is not subject to this.
-> - Each command is judged by the list it carries. A list is not remembered across commands.
+> - A root the agent has been sent on this connection, in a `reserved_roots` list or as a
+>   drive's `host_path`, stays reserved for every app container it builds until a later
+>   command's list omits it.
 
 > *(first-run-experience §S2, additive, 2026-08-09)* The `app` object may also carry an optional
 > **`network`: `"none" | "bridge"`** — the docker network mode for the app container.

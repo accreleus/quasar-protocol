@@ -10156,8 +10156,11 @@ under":
    launch whose container could not be started, with no drive `failure_code`** (`agent-api.md`,
    `reserved_roots`, "The realized mount decides"). A source swapped for a symlink after it was
    checked, and a source that reaches a root through a host symlink, are judged by where they
-   led. A scan job carries no `reserved_roots`: the library scan helper's read-only binds are
-   outside this rule.
+   led. The relation is judged in the host's mount tree, across filesystems, as that bullet
+   states: a root that is a mount point is inside every directory above that mount point. A
+   scan job carries no `reserved_roots`: the library scan helper's read-only binds are outside
+   this rule. This is safe because the helper reads only folders the scanned home's vdf maps,
+   and a folder name is served to no user; a scan that enumerates a mount would need this rule.
 
 **A drive root is declared by its real path.** Rules 1 and 2, and the agent's comparison of
 names, resolve nothing: a reserved root that does not exist on the host is compared as written,
@@ -10465,7 +10468,9 @@ seventh check at the next claim.
   and folder records with the host record (cascade): the control plane no longer knows that
   host, so it no longer knows its roots. It already needs the host offline with no live
   session. A host that enrolls again is a new record: its drives are declared again and mint
-  new folders; the old data and the marker are still there.
+  new folders; the old data and the marker are still there. Folders already on disk are not
+  protected on a host whose agent does not support drives, nor between a host's re-enrolment
+  and the new declaration of its root; the operator keeps sessions off that host until then.
 - A drive whose app stops being a root Steam provider app with an effective managed home is
   kept, stays reserved and is carried by nothing (rule 3).
 
@@ -10529,7 +10534,9 @@ By ADR 0002 the control plane is updated first.
   never sent `library_drives` or `reserved_roots`. A session that carries a drive on its host
   fails `library_drive_unsupported`; every other session there is unaffected and `supported`
   reads `false` on the drive. Such a host does not enforce rule 3 of §Reserved roots; rules 1
-  and 2 still hold.
+  and 2 still hold. Folders already on disk are not protected on a host whose agent does not
+  support drives, nor between a host's re-enrolment and the new declaration of its root; the
+  operator keeps sessions off that host until then.
 - **A symlink to a root.** On a host that supports drives, an ordinary mount whose source
   reaches a root through a symlink is refused by what was bound (§Reserved roots, rule 3). An
   older agent checks no realized mount, and it is sent no drive.
