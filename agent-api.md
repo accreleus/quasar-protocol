@@ -2500,7 +2500,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >        `offer` for that `pc`, as amendment 27 describes (`signaling.md` §Mid-session
 >        reconnection).
 >
->     The app-boot watchdog starts at the adoption. *(Amendment 117, DRAFT, not signed, a
+>     The app-boot watchdog starts at the adoption. *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a
 >     clarification: this said the idle window starts there too.)* The idle window starts when
 >     the game the adoption launches first presents, as at a launch (`control-api.md` §Session
 >     lifecycle fields, "`idle_timeout` on a session no client attached to"); until then the

@@ -4062,13 +4062,13 @@ is the single hinge to `signaling.md`.
   note at the top of this file.)*
 - `signaling.token` is single-use, short-TTL (default 60 s), stored **hashed** on the session
   (`signaling_token_hash`). It is returned plaintext only here. A client that uses this token
-  connects within its TTL. *(Amendment 117, DRAFT, not signed:)* it need not use it: see "Holding
+  connects within its TTL. *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation:)* it need not use it: see "Holding
   the first attach" below.
 - The response returns as soon as the session is `assigned` (reservation committed, assign sent
   to the agent). The client then connects to `signaling.url?token=…`, at once or once the session
   is `running` (amendment 117, below), and watches the session advance
   `assigned → starting → running` via signaling/`GET`.
-- *(Amendment 117, DRAFT, not signed. A clarification: it states what the server already does and
+- *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation. A clarification: it states what the server already does and
   changes no shape, status code or behaviour.)* **Holding the first attach.** A client MAY hold
   its first attach until the session is `running`, on every launch and on either transport: the
   signaling connect, and the WebTransport `hello` (`transport-webtransport.md` §Hello). Nothing on
@@ -4867,7 +4867,7 @@ own rule: an unknown value reads as absent (unknown).
 | `end_reason` | enum or `null` | Why the session ended. `null` while the session is live; set in the write that moves it to `stopping`, or in its terminal transition when it skips `stopping`. **First writer wins**: a later stop, report or reap never replaces it. Values below. Served beside `stop_reason`, which is **deprecated** but kept, still written and still served exactly as amendment 24 says. |
 | `failure_code` | (existing open string) | Now **written in the same transaction as the terminal transition**, so a reader that sees `failed` sees its code. Documented values: `app_exited_early` (§`failure_code`), `app_never_presented` (the app never presented within the agent's boot budget; already emitted), and `answer_rejected` (the agent rejected the client's SDP answer or transport parameters, so no stream could start; an incompatible codec is one possible cause). Still an open string: a client treats an unknown value as no classification. |
 | `reconnectable` | object | `{ "signaling": <bool>, "transport": <bool> }`: *(erratum, review 2)* each says whether its route's eligibility holds at read time: `POST /v1/sessions/{id}/signaling-token`, resp. `POST /v1/sessions/{id}/transport-token`. `signaling` = the session is `assigned`, `starting` or `running` and its host agent is connected. `transport` = the same, and the session's `transport` is `webtransport` and its host's endpoint is usable. So `transport` is `false` on every WebRTC session (the route answers `409 transport_unavailable`), and either is `false` on a `stopping` or terminal session (`409 session_not_reconnectable`) or while the host agent reconnects (`503 agent_not_connected`, retryable). A route can still refuse a call that `true` predicted: rate limits, and the transport route's per-request agent ack (5 s, `503`). Read-only advice; the routes stay the authority. |
-| `budgets` | object | The clocks the server runs, so a client times its copy against the server's. `{ "start_timeout_s": <int>, "swap_ready_timeout_s": <int>, "app_boot_timeout_s": <int\|null>, "reveal_cap_s": <int\|null> }`. `start_timeout_s`: the control plane's start watchdog (today 90); past it the session fails with `end_reason: start_timed_out`. *(Amendment 117, DRAFT, not signed, a correction of the wording:)* it runs from the agent's ack of `session_start` to `running`, not from `starting`: the session is still `assigned` at that ack, and whatever it then spends in `assigned` (a fresh build after a declined adoption waits there for the old runtime to stop, and the agent finishes its own pull or build of the session's image there) is charged to the same clock. **`assigned` has no clock of its own and no served bound.** Before that ack it is bounded by the control plane's waits for the agent's `session_assign` and `session_start` acks (today 10 s each), and, for a launch whose image the host must first build or pull (a lazy template's first launch), by that preparation, which comes before the assign (today up to 15 minutes). `swap_ready_timeout_s`: how long an accepted swap may stay unresolved before the control plane ends the session (amendment 23, today 120). `app_boot_timeout_s` and `reveal_cap_s`: the agent's boot budget and reveal cap for the current generation, from the valid snapshot; `null` when unknown or off. |
+| `budgets` | object | The clocks the server runs, so a client times its copy against the server's. `{ "start_timeout_s": <int>, "swap_ready_timeout_s": <int>, "app_boot_timeout_s": <int\|null>, "reveal_cap_s": <int\|null> }`. `start_timeout_s`: the control plane's start watchdog (today 90); past it the session fails with `end_reason: start_timed_out`. *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a correction of the wording:)* it runs from the agent's ack of `session_start` to `running`, not from `starting`: the session is still `assigned` at that ack, and whatever it then spends in `assigned` (a fresh build after a declined adoption waits there for the old runtime to stop, and the agent finishes its own pull or build of the session's image there) is charged to the same clock. **`assigned` has no clock of its own and no served bound.** Before that ack it is bounded by the control plane's waits for the agent's `session_assign` and `session_start` acks (today 10 s each), and, for a launch whose image the host must first build or pull (a lazy template's first launch), by that preparation, which comes before the assign (today up to 15 minutes). `swap_ready_timeout_s`: how long an accepted swap may stay unresolved before the control plane ends the session (amendment 23, today 120). `app_boot_timeout_s` and `reveal_cap_s`: the agent's boot budget and reveal cap for the current generation, from the valid snapshot; `null` when unknown or off. |
 
 **`end_reason` values.** Who writes each is informative; the first writer wins whoever it is.
 
@@ -4890,7 +4890,7 @@ own rule: an unknown value reads as absent (unknown).
 | `agent_restarted` | the agent restarted and could not keep the session | agent |
 | `other` | anything else, including a row that ended before this amendment, a parked session's end, a `session_stop` `reason: error`, and an older agent's end with nothing above to say | — |
 
-*(Amendment 117, DRAFT, not signed. A clarification of what the agent already does.)*
+*(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation. A clarification of what the agent already does.)*
 **`idle_timeout` on a session no client attached to.** This is the session no client tried to
 attach to. The clock is the agent's, not the control plane's. It starts when the session is
 `running` (the host's first offer), or, for a session with an app, when that app first presents;
@@ -5552,7 +5552,7 @@ answers only after the agent's `ack{ok:true}`.
 - `409 session_not_reconnectable`: terminal or stopping, as for the signaling token.
 - `409 transport_unavailable` *(new code)*: the session's `transport` is `webrtc`, or its host's
   endpoint is no longer usable. The client uses WebRTC (`signaling-token`) instead.
-  *(Amendment 117, DRAFT, not signed, a clarification:)* also when the agent refuses the token
+  *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a clarification:)* also when the agent refuses the token
   because it holds no WebTransport session for the id. That lasts when the agent could not serve
   WebTransport for the session at its `session_assign` (`agent-api.md`, amendment 54). It is
   temporary while the agent has not processed `session_assign` yet, which can only be while the
