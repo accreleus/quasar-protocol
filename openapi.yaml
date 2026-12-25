@@ -6594,7 +6594,7 @@ components:
       required: [start_timeout_s, swap_ready_timeout_s, app_boot_timeout_s, reveal_cap_s]
       description: "Amendment 108. The server's clocks, in seconds, so a client times its copy against them."
       properties:
-        start_timeout_s: { type: integer, minimum: 1, description: "The control plane's start watchdog (starting to running)." }
+        start_timeout_s: { type: integer, minimum: 1, description: "The control plane's start watchdog (the agent's session_start ack to running; amendment 117 draft)." }
         swap_ready_timeout_s: { type: integer, minimum: 1, description: "How long an accepted swap may stay unresolved before the control plane ends the session." }
         app_boot_timeout_s: { type: [integer, "null"], minimum: 1, description: "The agent's boot budget for the current generation; null when unknown or off." }
         reveal_cap_s: { type: [integer, "null"], minimum: 1, description: "The agent's reveal cap for the current generation; null when unknown or off." }

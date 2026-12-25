@@ -256,6 +256,10 @@ and attaches WebRTC to the same session (§Takeover). During a fresh build after
 adoption, a client keeps that attach pending while the session's `state` is `assigned` or
 `starting` (`control-api.md` §Session lifecycle fields), and proceeds with the attach when the
 session reaches `running` or abandons it when the session reaches `stopping` or a terminal state.
+*(Amendment 117, DRAFT, not signed, a clarification:)* that is the one case where a client must
+hold the attach. It may hold any first attach the same way, its first `hello` too, on every
+launch (`control-api.md` §`POST /v1/sessions`, "Holding the first attach"). A client that falls
+back because this budget ran out reports `connect_timeout` (`control-api.md` §Transport fallback).
 
 ### Hello ack (agent → client)
 
