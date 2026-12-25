@@ -3882,7 +3882,8 @@ paths:
         Amendment 140. The host's agent checks the folder, changing nothing; the answer can take 40
         seconds. When the check passes, the folder is its user's from their next launch on. When it
         does not, or when no answer comes, the folder still waits and nothing is recorded. A folder
-        already accepted and not detached answers 200 with no check. A body over 65,536 bytes is
+        already accepted, not detached and still a user's answers 200 with no check and free_bytes
+        null. A body over 65,536 bytes is
         400 validation_failed. Audited as library_drive.folder_accept. control-api.md §Library
         drives, "An existing Steam library".
       x-required-role: admin

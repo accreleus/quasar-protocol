@@ -2302,8 +2302,8 @@ agent still ends them all, on an `owned` host exactly as on a `registry` one.
 - **`reason`** *(string)*: on `ok: false` only, and always there: the word of the first test that
   failed.
 - **`names`** *(array of 1 to 5 strings)*: with `unexpected_files` only: the first names in byte
-  order, each decoded as UTF-8 with every invalid sequence replaced by U+FFFD and cut to at most
-  255 bytes at a character boundary.
+  order, each decoded as UTF-8 with every invalid sequence and every character of general category
+  `Cc` or `Cf` replaced by U+FFFD, and cut to at most 255 bytes at a character boundary.
 - **`count`** *(integer, 1 to 1000)*: with `owner_mismatch` only: how many entries have another
   owner. Counting stops at 1000.
 - **`free_bytes`** *(integer)*: with `ok: true` only: the space free to an unprivileged process on
@@ -3526,7 +3526,8 @@ session.
   nothing in it: a manifest's `LastOwner` is a Steam account id. A `libraryfolder.vdf` is not read
   either: its content id is Steam's.
 - **What it does not find:** a wrong owner deeper than three levels, a game whose directory is a
-  symlink or another mount, and another Steam that uses the library.
+  symlink or another mount, a file with a second hard link outside the folder (changing the
+  library's owner changes that file's owner too), and another Steam that uses the library.
 - **What stays with the launch:** `root_in_use` and the five outcomes of "What must be true of the
   bind", which are about an app container. Every launch also repeats the tests of the root, the
   marker, the folder and its owner.

@@ -11246,7 +11246,7 @@ section's first two routes are one such item, so they pair the two as well, to a
 
 > *Additive and admin-gated (accreleus/quasar#1887): three admin routes, one field on the items
 > of the folder list, a seventh carry rule, more `reason` words on their `409`s and one migration
-> (`schema.md`, 0133). The agent side is `agent-api.md` amendment 140: one `register` capability,
+> (`schema.md`, 0134). The agent side is `agent-api.md` amendment 140: one `register` capability,
 > one command and one result. `session_assign` and `session_swap_app` do not change.*
 
 An admin can give one user a Steam library that already exists on the drive's host. It becomes
@@ -11265,7 +11265,8 @@ routes as in the others.
 **What a client tells the admin together with those steps, so before anything is moved:** the
 library's old path stops working; the owner of every file in it changes; the user can change and
 remove every game in it and read all it holds, old saves and other launchers' sign-ins included;
-and its games appear in Steam and get no Quasar tile ("Not part of this amendment", above).
+and its games appear in Steam and get no Quasar tile, and a tile they have today through an app
+mount goes when that mount does ("Not part of this amendment", above).
 
 **`existing_library`** is a folder record's state: `null` for a folder a launch minted,
 `"awaiting"` once the first route minted it, `"accepted"` once the second passed. A detached
@@ -11294,14 +11295,18 @@ drive.
 | the drive's host has no agent connection | `503` | `agent_not_connected` |
 | the host does not offer the check | `409` | `conflict`, `check_unsupported` |
 
+No route clears `folder_taken` for a folder a launch minted. A client then names the two ways left:
+another drive, or moving the games into that folder with the user's Steam closed, which Quasar does
+not check.
+
 **`POST /v1/admin/library-drives/{id}/folders/{folder}/accept`** — body `{ "sole_use": true }`:
 the admin's word that no other Steam uses this library and none will. Nothing can detect one, so
 the control plane does not guess, and any other value is refused. The agent then checks the
 folder (`agent-api.md` §`library_drive_check`). `200` when the check passed: the folder item,
 `existing_library` `"accepted"`, with one more key, `free_bytes`, the space free to the drive
 identity on the folder's filesystem, or `null` when it is not known. Little space is no refusal,
-because nothing is copied; a client warns below 2 GiB (2147483648). **A folder already accepted
-and not detached answers `200`** with `free_bytes` `null`: no check runs, nothing is written and
+because nothing is copied; a client warns below 2 GiB (2147483648). **A folder already accepted,
+not detached and still a user's answers `200`** with `free_bytes` `null`: no check runs, nothing is written and
 nothing is audited.
 
 | condition | status | code, `reason` |
@@ -11332,7 +11337,7 @@ and nothing is written or audited.
 |---|---|---|
 | `{id}` or `{folder}` is not in canonical form; no such drive, a retired one, or the folder is not one of its folders | `404` | `not_found` |
 | `existing_library` is `null` | `409` | `conflict`, `not_existing_library` |
-| the folder is accepted and a runtime may still have it bound: a session whose scheduled set names it is non-terminal (a parked one included), has `teardown_held` or `adopter_stop_pending` true, or is the historical session of an unresolved managed-home cleanup hold, one awaiting repair included; or such a hold on the drive's host names a session whose row is missing | `409` | `conflict`, `in_use` |
+| the folder is accepted, not detached, and a runtime may still have it bound: a session whose scheduled set names it is non-terminal (a parked one included), has `teardown_held` or `adopter_stop_pending` true, or is the historical session of an unresolved managed-home cleanup hold, one awaiting repair included; or such a hold on the drive's host names a session whose row is missing | `409` | `conflict`, `in_use` |
 
 That is the release's test, for one folder; its `message` says whether waiting clears it, as for
 every `in_use`, and what clears it is the same (§Admin routes). A folder that waits is in no
@@ -11341,7 +11346,7 @@ scheduled set, so its detach is never `in_use`.
 **Locks.** Each write takes the drive lock, then the drive's row `FOR UPDATE`, then the folder
 record `FOR UPDATE`; the first route takes a key share on the user in between. A scheduling
 transaction share-locks the drive's row before it reads the folder record (§At launch,
-"Minting"), so each sees the other. **No transaction is open and no lock is held while the agent
+"The scheduled set"), so each sees the other. **No transaction is open and no lock is held while the agent
 checks.** The transaction that accepts a folder starts after the result has arrived, and repeats
 the record's tests under those locks before it writes. Detach reads the sessions and the holds in
 one statement, after the locks.
@@ -11350,19 +11355,23 @@ one statement, after the locks.
 nothing is audited and nothing changed on the host, whether the check passed, failed, timed out
 or was never answered: the admin calls again. Once it has committed, a repeat of the call is the
 `200` above. A result nobody waits for any more is discarded. A prepare whose answer was lost
-answers `folder_taken` when repeated, and the folder list shows the waiting folder.
+answers `folder_taken` when repeated, and the folder list shows the waiting folder. A database
+restored from before the accept shows the folder waiting again; that user's sessions run without
+the drive until an admin accepts it once more.
 
 **What happens at the same moment:**
 - *Two admins prepare a folder for one user on one drive:* one gets `201`, the other
   `folder_taken`.
 - *Two accept one folder:* both checks run, and they only read. One writes and is audited; the
-  other finds the folder accepted and answers `200`.
+  other finds the folder accepted and answers `200` with `free_bytes` `null`.
 - *Accept and detach:* the first to commit decides. An accept that comes second answers
   `not_awaiting`; a detach that comes second detaches an accepted folder.
 - *Prepare and the user's first launch:* one folder. When the launch is first, prepare answers
   `folder_taken`; when prepare is first, the session is scheduled without the drive.
 - *Accept and a launch:* the session carries the accepted folder, or is scheduled without the
-  drive. It never gets a folder that waits, nor a second one.
+  drive. It never gets a folder that waits, nor a second one. A session of that user that is
+  already running stays without the drive: a swap of it to an app that would now carry the drive is
+  `409 session_not_swappable` (§Swaps), and the user gets the library at their next launch.
 - *Accept and a retirement, or the delete of the user:* the first to commit decides, by the third
   and the fourth row.
 
@@ -11401,8 +11410,8 @@ A session **carries** a drive when all of these hold:
    and that one fails the launch.
 7. *(Amendment 140, DRAFT, not signed)* **The owner's folder on the drive does not wait**: their
    record there that is not detached, when they have one, is not `"awaiting"` (§An existing Steam
-   library). Otherwise the session is scheduled without the drive, no folder is minted, and there
-   is no `notice`: the user had no folder there. A scheduling transaction decides this on the
+   library). Otherwise the session is scheduled without the drive, no folder is minted, and this
+   rule gives no `notice`. Rules 5 and 6 are decided first and keep theirs. A scheduling transaction decides this on the
    record it reads after it has locked the drive's row, and every set computed for a comparison
    (a claim, a park, a swap) follows the same rule.
 
@@ -11564,7 +11573,8 @@ Both leave the launch's `201` as it is: the failure arrives on the session, as a
 assignment does. Neither is retryable by the caller. The admin's remedies are the host (allow
 list, root, marker, disk, agent version) or `enabled: false`. For `folder_missing` the operator
 can make the directory again: the folders route names it, and it must be owned by the drive's
-identity. For `root_in_use` another app container on the host still has the root bound; the
+identity. *(Amendment 140, DRAFT, not signed)* For an accepted folder the operator puts the
+library back instead: an empty directory passes the launch and shows no games. For `root_in_use` another app container on the host still has the root bound; the
 launch succeeds once that container is gone.
 
 **A root declared over where a host keeps its homes** before any home is recorded there passes
@@ -11619,8 +11629,9 @@ carry a drive).
   whatever has changed since it started. **When the scheduled set is empty and the target would
   carry a drive on that host for the session's owner, the swap is refused `409
   session_not_swappable`**: the target would reach Steam without a drive its owner is assigned.
-  This covers a session scheduled without the drive under rule 5 or 6 and a session that started
-  before the assignment alike. The target is launched on its own.
+  This covers a session scheduled without the drive under rule 5, 6 or 7 and a session that started
+  before the assignment or the acceptance alike *(rule 7 and the acceptance:
+  Amendment 140, DRAFT, not signed)*. The target is launched on its own.
 - **Different Steam data:** the swap is admitted only when the session's scheduled set is empty
   and the target would carry no drive on that host for the session's owner. Otherwise it is
   `409 session_not_swappable`: the session would take a drive into an app that must not have
@@ -11771,8 +11782,9 @@ delete causes is recorded in that delete's own row, as `retired_library_drives`,
 the app's drives, those retired earlier included (at most 40, then
 `retired_library_drives_truncated: true`); the key is absent when the app had none. Minting a folder is not an admin action and
 is not audited. *(Amendment 140, DRAFT, not signed)* That is a launch's minting; an admin's is
-`library_drive.folder_prepare`. Its three rows leave out the folder's name, so the pairing of a
-folder with a user stays where the folder list has it and ends with the account.
+`library_drive.folder_prepare`. Its three rows leave out the folder's name, so the folder list
+stays the only read that states the pairing. A prepare row's time is the folder's `created_at`, so
+an admin can still match the two after the account is gone.
 
 ### Mixed versions
 
