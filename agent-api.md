@@ -664,7 +664,7 @@ and `session_state.end_reason`, and the control plane sends `swap_id`, only on a
 both sides said so. Like every capability it is bound to the connection epoch and every reconnect
 replaces it.
 
-**Media-client capability.** *(Amendment 121, DRAFT, not signed, accreleus/quasar#1867.)* An agent
+**Media-client capability.** *(Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1867.)* An agent
 that implements §`media_client` includes `"media_client_v1": true` in `register`. Absent or false
 means unsupported. A control plane that implements the amendment echoes `"media_client_v1": true`
 in `registered` (§`registered`); the agent sends `media_client` only on a connection where both
@@ -1508,7 +1508,7 @@ no snapshot for it; that session's reveal then follows the control plane's backs
 (`control-api.md` §Session lifecycle fields, "Reveal backstop") until its next swap.
 
 ### `media_client` — a WebTransport client attached to a session, or left it (amendment 121, accreleus/quasar#1867)
-> **Amendment 121, DRAFT, not signed.** *Additive. A new upstream message, sent only on a
+> **Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.** *Additive. A new upstream message, sent only on a
 > connection where `media_client_v1` was advertised and echoed (§`register`). Fire-and-forget (no
 > `ack`). It carries no session-state authority and changes nothing about the session: it only
 > feeds `attachment` on the session read (`control-api.md` §`attachment`).*
@@ -1576,7 +1576,8 @@ current connection the control plane knows nothing of its client, and the sessio
 (`attached: null`). A session leaves "nothing yet" only by an `attached` or a `detached` with no
 `token_hash`; from then on the read says what is kept. An `attached` whose device the control
 plane fails to look up (its own storage failed) puts the session back to "nothing yet": the client
-kept before it is no longer the session's.
+kept before it is no longer the session's. A `detached` with no `token_hash` that the control
+plane cannot check for the same reason is dropped.
 
 That record is held in memory, with the agent connection that reported it. When a host's agent
 connection ends, every session of that host is back to "nothing yet", and the agent's messages
@@ -2217,7 +2218,7 @@ agent still ends them all, on an `owned` host exactly as on a `registry` one.
 capability in this connection's `register` and the control plane implements it; absent otherwise.
 An older control plane never sends it, so a newer agent stays on the pre-amendment wire.
 
-*(Amendment 121, DRAFT, not signed.)* `"media_client_v1": true` is present when the agent
+*(Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.)* `"media_client_v1": true` is present when the agent
 advertised the capability in this connection's `register` and the control plane implements it;
 absent otherwise.
 

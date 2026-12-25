@@ -5035,7 +5035,7 @@ own rule: an unknown value reads as absent (unknown).
 
 | field | type | meaning |
 |---|---|---|
-| `revision` | integer ≥ 1 | Every distinct serialized envelope of one session has a unique value, and a later one has a larger value. A client applies a session payload (GET or SSE) **only if its `revision` is `>=` the one it already holds**, and drops it otherwise. Equal revisions carry equal envelopes, per caller: `attachment.this_device` is relative to who asks (amendment 121, DRAFT, not signed; §`attachment`, "`revision`"). Not comparable across sessions. |
+| `revision` | integer ≥ 1 | Every distinct serialized envelope of one session has a unique value, and a later one has a larger value. A client applies a session payload (GET or SSE) **only if its `revision` is `>=` the one it already holds**, and drops it otherwise. Equal revisions carry equal envelopes, per caller: `attachment.this_device` is relative to who asks (Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation; §`attachment`, "`revision`"). Not comparable across sessions. |
 | `generation` | integer ≥ 1 | Control-plane owned. `1` at launch; incremented in the write that **commits** a swap (`app_id` moves to the target). A rollback, a rejection or an unresolved swap leaves it unchanged. |
 | `last_swap` | object or `null` | The latest swap accepted for this session, `null` before the first. `{ "swap_id": "<uuid>", "target_app_id": "<uuid>", "outcome": "in_progress" \| "completed" \| "rolled_back" \| "rejected" \| "other", "generation": <int> }`. `swap_id` is minted when `POST /v1/sessions/{id}/swap` accepts the swap; its `202` body already carries it with `outcome: "in_progress"`. `generation` is the generation the swap committed into for `completed`, and the session's generation when the swap was accepted for every other outcome. `rejected` = the agent refused the command (`ack{ok:false}`) or it was never delivered; `rolled_back` = the agent restored the previous app; `other` = the swap ended any other way (the session ended first, or the unresolved-swap sweep stopped it). |
 | `launch_phase` | enum or `null` | `queued` (`pending`), `assigned` (`assigned`), `preparing` (`starting`), `booting` (`running`, not yet `ready_to_reveal`), `ready` (`running` and `ready_to_reveal`), `other`. **`ready` is the last phase**: the server grants permission to show the stream; it does not observe what the client presents. `null` once the session is `stopping` or terminal (read `state` and `end_reason`), and on a parked session. Each generation starts at `booting`: a committed swap moves a `ready` session back to `booting` until the new app may be shown. While a swap is `in_progress` the session keeps the phase of the generation it is still showing. |
@@ -5297,10 +5297,10 @@ new `revision`. A client therefore never sees two different envelopes with one `
   and no `end_reason`, and receives no `swap_id`.
 
 #### `attachment` — whether a client is attached, and whether it is this device (amendment 121, accreleus/quasar#1867)
-> **Amendment 121, DRAFT, not signed. Additive, read-only:** one new object on every session read
+> **Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation. Additive, read-only:** one new object on every session read
 > shape that carries the lifecycle fields (`GET /v1/sessions/{id}`, the session lists, admin
 > oversight, the `202` bodies that carry a session, and every SSE `session` event). No state,
-> status code or route changes, nothing changes on signaling, and one existing rule narrows:
+> status code or route changes, nothing changes on signaling, and one existing rule is qualified:
 > equal `revision`s carry equal envelopes per caller ("`revision`" below). The agent wire
 > gains one upstream message behind a capability (`agent-api.md` §`media_client`). Storage:
 > `schema.md` `session_tokens.device_id`, migration 0127 or the next free number.
@@ -5323,7 +5323,9 @@ exactly while either holds:
   session on `/v1/signal` (`signaling-transport-failed.md` §0), from its registration until that
   socket closes, whoever closes it and for whatever reason. The control plane records both right
   after they happen and holds no signaling for it, so a read in between may still show the state
-  before.
+  before. When the write that carries the new `revision` fails, the control plane keeps serving
+  the previous attachment under the previous `revision`, and corrects it at its next successful
+  record.
 - **A WebTransport client:** the one the control plane keeps for the session from its host's
   `media_client` reports on that host's current agent connection (`agent-api.md`
   §`media_client`).
@@ -5345,7 +5347,7 @@ ICE never connects reads `attached: true`, and its session can still end `client
 | `transport: "webtransport"` session in `assigned`, `starting` or `running`, its host reported a WebTransport client | `true` | per the device rule |
 | the same, WebTransport takeover (a second `hello` is accepted) | `true` throughout: the new client is current from its `attached`, and the displaced one's `detached` changes nothing | moves to the new client's device with its `attached` |
 | the same, no signaling attachment, the control plane keeps "no client" from its host's reports on the current agent connection | `false` | `null` |
-| the same, no signaling attachment, nothing kept for the session on the host's current agent connection (the host is disconnected, has registered and not reported on the session yet, or its agent does not report) | `null` | `null` |
+| the same, no signaling attachment, nothing kept for the session on the host's current agent connection (the host is disconnected, has registered and not reported on the session yet, its agent does not report, or the control plane could not look up a reported client) | `null` | `null` |
 | a parked session (`kind: "parked"`): it has no viewer by construction | `false` | `null` |
 | `stopping`, `stopped` or `failed` | `false`, whatever sockets are still closing | `null` |
 
