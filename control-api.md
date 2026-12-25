@@ -4911,11 +4911,17 @@ transport has connected for the whole idle period from that instant (the host se
 *(Erratum to amendment 117, accreleus/quasar#1795, DRAFT, not signed)*
 This paragraph and the list under it replace the sentences that stored this case `stopped` and
 left accreleus/quasar#1795 open. What the agent reports depends on whether a client's media
-transport ever connected under this session id:
+transport ever connected under this session id. **Connected** means, on WebRTC, that the ICE of
+the video transport of the client that holds the session reached `connected` or `completed`, and
+on WebTransport (PyroWave included) that the agent accepted a `hello`. No receiver report is
+needed: a transport whose ICE failed and then connected has connected, even while the idle
+deadline its failure started still runs (`signaling-transport-failed.md`, D3). An audio
+transport does not count.
 - **One connected at some point** (the session streamed, and its viewer was then lost or its
   transport replaced). The agent reports `stopping` with `end_reason: idle_timeout`, then a
   failure whose text is `idle: transport lost`, or `idle: transport never established` when the
-  transport that did not connect had replaced one that did. Because the session is already
+  transport that did not connect had replaced one that did, or when the transport's ICE had
+  failed before it connected. Because the session is already
   `stopping`, it is stored `stopped`, with `end_reason: idle_timeout`, `error_message` `null`, and
   that text in `state_detail`. Unchanged.
 - **None ever did.** The launch failed to connect. The agent sends no `stopping`: it tears the
@@ -4929,7 +4935,10 @@ transport ever connected under this session id:
     report, as a `stopping` row does. That is seconds, and longer when the app's stop waits (a
     cloud sync at exit). An attach that arrives in that time is not served: a WebTransport `hello`
     is answered `session_ended`, and an answer to an offer the control plane kept gets no media
-    before the session is `failed`.
+    before the session is `failed`. Known edge, not changed here: because the row still reads
+    `running`, a launch the server refuses while that session is live (`409 home_in_use`, "is
+    already running") is refused in this window too, until the `failed` report. A follow-up
+    issue tracks it.
   - **"Under this session id":** a session that adopted a runtime (§Warm Steam) counts from its
     adoption. A transport that connected for the runtime's earlier session does not count for
     the adopting one, so an adopting session whose own viewer never connects ends `failed`. A

@@ -494,6 +494,11 @@ These restate §2 by actor.
       H11, or dropped under R6 or C10) and the transport recovered to routed under class **(a)** and
       failed again, no second report goes to `A`; the client recovers by its own detection (C15).)*
   - When it passes, the session ends on the peer-loss idle path, unchanged.
+    *(Erratum to amendment 117, accreleus/quasar#1795, DRAFT, not signed)*
+    A session no client's media transport ever connected to ends `failed` there, not `stopped`,
+    with the same `end_reason` (`control-api.md` §Session lifecycle fields, "`idle_timeout` on a
+    session no client attached to", which also says what "connected" means: ICE `connected` or
+    `completed` on the owner's video transport is enough, with or without a receiver report).
   - Every end of the current input association follows amendment 92, whether or not a deadline
     runs.
   - The host does not tear down or replace a failed transport by itself (amendment 110, "Why
