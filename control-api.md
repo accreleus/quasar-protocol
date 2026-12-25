@@ -4798,6 +4798,8 @@ preformatted** — the two fields have different rendering needs and must not be
 client. Neither field is a session-state authority: `state` remains the only progress signal.
 *(Amendment 108:)* `failure_code` is written in the same transaction as the terminal transition and
 documents `app_never_presented` and `answer_rejected` (§Session lifecycle fields).
+*(Erratum to amendment 117, accreleus/quasar#1795, DRAFT, not signed)*
+It also documents `client_never_connected` (§Session lifecycle fields).
 
 #### `stop_reason` — why the control plane stopped the session (amendment 24, #516)
 > **Amendment 24 — the session read says when a revoke ended it (#516), additive, signed off by
@@ -4868,7 +4870,7 @@ own rule: an unknown value reads as absent (unknown).
 | `needs_user` | object or `null` | `{ "reason": "sign_in" \| "steam_guard" \| "cloud_conflict" \| "eula" \| "install" \| "other" }` while the launch is blocked on the user acting inside the stream. A flag beside the phase, not a phase: `ready_to_reveal` is `true` while it is set. From the agent snapshot; `null` when there is no valid snapshot (below). *(Erratum, review 2:)* also `null` whenever `launch_phase` is `null` (a `stopping` or terminal session, a parked session), whatever the snapshot says. |
 | `app_launch_state` | (existing enum; omitted when unknown) | Now served. **Its storage supersedes the 2026-08-02 text** (§`app_launch_state`): the value comes from the valid agent snapshot when there is one, and otherwise from the last `session_metrics.app_launch_state` the control plane holds for the session (in memory; lost on a control-plane restart, and then omitted until the next sample). Same enum, same absence and hint-only rules. |
 | `end_reason` | enum or `null` | Why the session ended. `null` while the session is live; set in the write that moves it to `stopping`, or in its terminal transition when it skips `stopping`. **First writer wins**: a later stop, report or reap never replaces it. Values below. Served beside `stop_reason`, which is **deprecated** but kept, still written and still served exactly as amendment 24 says. |
-| `failure_code` | (existing open string) | Now **written in the same transaction as the terminal transition**, so a reader that sees `failed` sees its code. Documented values: `app_exited_early` (§`failure_code`), `app_never_presented` (the app never presented within the agent's boot budget; already emitted), and `answer_rejected` (the agent rejected the client's SDP answer or transport parameters, so no stream could start; an incompatible codec is one possible cause). Still an open string: a client treats an unknown value as no classification. |
+| `failure_code` | (existing open string) | Now **written in the same transaction as the terminal transition**, so a reader that sees `failed` sees its code. Documented values: `app_exited_early` (§`failure_code`), `app_never_presented` (the app never presented within the agent's boot budget; already emitted), and `answer_rejected` (the agent rejected the client's SDP answer or transport parameters, so no stream could start; an incompatible codec is one possible cause). *(Erratum to amendment 117, accreleus/quasar#1795, DRAFT, not signed)* And `client_never_connected` (the agent's idle reap of a session no client's media transport ever connected to; below, "`idle_timeout` on a session no client attached to"). Still an open string: a client treats an unknown value as no classification. |
 | `reconnectable` | object | `{ "signaling": <bool>, "transport": <bool> }`: *(erratum, review 2)* each says whether its route's eligibility holds at read time: `POST /v1/sessions/{id}/signaling-token`, resp. `POST /v1/sessions/{id}/transport-token`. `signaling` = the session is `assigned`, `starting` or `running` and its host agent is connected. `transport` = the same, and the session's `transport` is `webtransport` and its host's endpoint is usable. So `transport` is `false` on every WebRTC session (the route answers `409 transport_unavailable`), and either is `false` on a `stopping` or terminal session (`409 session_not_reconnectable`) or while the host agent reconnects (`503 agent_not_connected`, retryable). A route can still refuse a call that `true` predicted: rate limits, and the transport route's per-request agent ack (5 s, `503`). Read-only advice; the routes stay the authority. |
 | `budgets` | object | The clocks the server runs, so a client times its copy against the server's. `{ "start_timeout_s": <int>, "swap_ready_timeout_s": <int>, "app_boot_timeout_s": <int\|null>, "reveal_cap_s": <int\|null> }`. `start_timeout_s`: the control plane's start watchdog (today 90); past it the session fails with `end_reason: start_timed_out`. *(Amendment 117, accreleus/photon#113, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, a correction of the wording:)* it runs from the agent's ack of `session_start` to `running`, not from `starting`: the session is still `assigned` at that ack, and whatever it then spends in `assigned` (a fresh build after a declined adoption waits there for the old runtime to stop, and the agent finishes its own pull or build of the session's image there) is charged to the same clock. **`assigned` has no clock of its own and no served bound.** Before that ack it is bounded by the control plane's waits for the agent's `session_assign` and `session_start` acks (today 10 s each), and, for a launch whose image the host must first build or pull (a lazy template's first launch), by that preparation, which comes before the assign (today up to 15 minutes). `swap_ready_timeout_s`: how long an accepted swap may stay unresolved before the control plane ends the session (amendment 23, today 120). `app_boot_timeout_s` and `reveal_cap_s`: the agent's boot budget and reveal cap for the current generation, from the valid snapshot; `null` when unknown or off. |
 
@@ -4888,7 +4890,7 @@ own rule: an unknown value reads as absent (unknown).
 | `stream_unsustainable` | the agent ended the stream because it could not be sustained | agent |
 | `game_exited` | the target game exited (`state_detail` `game exited`) | agent |
 | `app_exited` | the session's app container exited by itself (including `failure_code: app_exited_early`) | agent |
-| `idle_timeout` | no viewer for the idle period (the agent's idle reap, or `session_stop` `reason: idle_timeout`) | agent or control plane |
+| `idle_timeout` | no viewer for the idle period (the agent's idle reap, or `session_stop` `reason: idle_timeout`). *(Erratum to amendment 117, accreleus/quasar#1795, DRAFT, not signed)* The session it ends is `stopped`, or `failed` when no client's media transport ever connected (below) | agent or control plane |
 | `client_disconnected` | the agent ended the session when its viewer's connection closed, without an idle period | agent |
 | `agent_restarted` | the agent restarted and could not keep the session | agent |
 | `other` | anything else, including a row that ended before this amendment, a parked session's end, a `session_stop` `reason: error`, and an older agent's end with nothing above to say | — |
@@ -4904,12 +4906,45 @@ WebTransport client leave) starts the period at that failure, also while the app
 booting. A transport the host replaced (`signaling.md`, amendment 27) gets the whole period again
 from its own start. If no client's media
 transport has connected for the whole idle period from that instant (the host setting
-`idle_timeout_secs`, default 120; `0` turns the reap off), the agent ends the session: it reports
-`stopping` with `end_reason: idle_timeout`, then a failure whose text is `idle: transport never
-established`. Because the session is already `stopping`, it is stored `stopped`, with
-`end_reason: idle_timeout`, `error_message` `null`, and that text in `state_detail`. Whether this
-case should end `failed` instead is open (accreleus/quasar#1795); a client reads `end_reason`, not
-`state`, to recognise it.
+`idle_timeout_secs`, default 120; `0` turns the reap off), the agent ends the session.
+
+*(Erratum to amendment 117, accreleus/quasar#1795, DRAFT, not signed)*
+This paragraph and the list under it replace the sentences that stored this case `stopped` and
+left accreleus/quasar#1795 open. What the agent reports depends on whether a client's media
+transport ever connected under this session id:
+- **One connected at some point** (the session streamed, and its viewer was then lost or its
+  transport replaced). The agent reports `stopping` with `end_reason: idle_timeout`, then a
+  failure whose text is `idle: transport lost`, or `idle: transport never established` when the
+  transport that did not connect had replaced one that did. Because the session is already
+  `stopping`, it is stored `stopped`, with `end_reason: idle_timeout`, `error_message` `null`, and
+  that text in `state_detail`. Unchanged.
+- **None ever did.** The launch failed to connect. The agent sends no `stopping`: it tears the
+  session down, then reports `failed` with `end_reason: idle_timeout`, `reason_code:
+  client_never_connected` and the error text `idle: transport never established`. The row is
+  stored `failed`, with `end_reason: idle_timeout`, `failure_code: client_never_connected`, that
+  text in `error_message`, and `state_detail` as the session last reported it. The control plane
+  writes the `session.failed` audit row (`reason_source: agent`), and the session is not play
+  time (§`GET /v1/me/play-history`, "Which sessions count").
+  - **The row reads `running` during the teardown**, and keeps its reservation until the `failed`
+    report, as a `stopping` row does. That is seconds, and longer when the app's stop waits (a
+    cloud sync at exit). An attach that arrives in that time is not served: a WebTransport `hello`
+    is answered `session_ended`, and an answer to an offer the control plane kept gets no media
+    before the session is `failed`.
+  - **"Under this session id":** a session that adopted a runtime (§Warm Steam) counts from its
+    adoption. A transport that connected for the runtime's earlier session does not count for
+    the adopting one, so an adopting session whose own viewer never connects ends `failed`. A
+    parked session and a held runtime have no idle reap, as before.
+
+A client reads `end_reason`, not `state`, to recognise either case: both carry `idle_timeout`.
+
+**Mixed versions.** An agent from before this erratum (before 0.6.9) reports the never-connected
+case as it reports the other, and it is stored `stopped`. A control plane from amendment 108 on
+stores the newer agent's report as `failed` with no change of its own; one from before amendment
+108 never echoes `session_lifecycle_v1`, so it is sent no `end_reason` and stores `failed` with
+the error text and the code. A client from before this erratum read `end_reason` already and
+finds it unchanged: `state` is now `failed` where it was `stopped`, with `error_message` and
+`failure_code` set. A client MUST NOT recognise this case by `stopped` together with
+`idle_timeout`, and reads a `failure_code` it does not know as no classification.
 
 A `session_stop` sent by the control plane maps its `reason` to `end_reason` in the same write:
 `user_requested` → `user_stopped`, `admin` → `admin_stopped`, `entitlement_revoked`,
