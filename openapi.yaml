@@ -2290,7 +2290,8 @@ paths:
             session_not_swappable also when the swap would change which Steam data the session
             mounts while a library drive is involved, the target would carry a drive while the
             session holds none, a drive the session holds collides with a mount of the target, or
-            the target does not run as the drive's identity.
+            the target does not run as the drive's identity, or the session's host has a reserved
+            library-drive root and its agent does not support library drives.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
         "503":
           description: >-

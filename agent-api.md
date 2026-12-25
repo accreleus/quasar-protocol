@@ -2427,7 +2427,9 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   `libraryfolders.vdf` each entry whose path is in its record and is not a path of this
 >   launch**, and drops it from the record: a session that carries no drive, or no longer
 >   carries one, does not leave Steam pointed at a path that is now something else's. Removing
->   an entry deletes no game. The record is the user's own file: this is tidiness, not
+>   an entry deletes no game. The wrapper reads and writes both files as the app user, after
+>   the privilege drop, opens nothing at a recorded path, and ignores a record line that is not
+>   a path in the container-path grammar. The record is the user's own file: this is tidiness, not
 >   isolation, and an image without the wrapper step leaves the entry. The agent never opens a
 >   file in a home or on a drive for this.
 > - **The failure.** If any check, the identity, the helper or a bind fails for any entry, the
