@@ -1061,7 +1061,7 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
   `match_code_mismatch` (409, *amendment 103* — a pairing approve carried a match code that is
   not the one the redeemed phone shows; the body carries `attempts_left` as a top-level sibling
   of `error`, and the third wrong code denies the pairing, §Reverse QR sign-in),
-  `idempotency_key_reused` (409, *amendment 120, DRAFT, not signed* — `POST /v1/sessions`
+  `idempotency_key_reused` (409, *amendment 120, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation* — `POST /v1/sessions`
   carried an `Idempotency-Key` that already names one of the caller's sessions, with a body that
   is a different launch; the remedy is a new key, §Launch idempotency key),
   `rate_limited` (429), `client_too_old` (426, *P9-08 / #380* — the presented client version is
@@ -1451,7 +1451,7 @@ Revokes the presented bearer token (`auth_tokens.revoked_at = now()`). `204`. Id
 // 200
 { "user": { "id": "<uuid>", "email": "...", "username": "...", "role": "user", "created_at": "..." } }
 ```
-*(Amendment 120, DRAFT, not signed, accreleus/quasar#1866, additive.)* The `200` also carries
+*(Amendment 120, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1866, additive.)* The `200` also carries
 `"launch_idempotency_v1": true`, beside `user`, on a control plane that honours `Idempotency-Key`
 on `POST /v1/sessions` (§Launch idempotency key, "The capability"). Absent on an older one.
 
@@ -4032,7 +4032,7 @@ is the single hinge to `signaling.md`.
 - *(Amendment 39, #759:)* a launch of a Steam parent app or one of its derived tiles by a caller
   who holds a parked session may adopt it rather than place a new one; the request and the `201`
   are unchanged (§Warm Steam, "Claim").
-- *(Amendment 120, DRAFT, not signed, accreleus/quasar#1866:)* the request may carry an
+- *(Amendment 120, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1866:)* the request may carry an
   `Idempotency-Key` header. A repeat of a launch that already made a session answers `200` with
   that session and launches nothing (§Launch idempotency key, below). A client repeats freely
   only where `GET /v1/me` advertises `launch_idempotency_v1`. Without the header nothing
@@ -4128,7 +4128,7 @@ is the single hinge to `signaling.md`.
 
 ### Launch idempotency key
 
-> *(Amendment 120, DRAFT, not signed, accreleus/quasar#1866.)* *Additive: one optional request
+> *(Amendment 120, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1866.)* *Additive: one optional request
 > header on `POST /v1/sessions`, one new success status (`200`) and one new error code
 > (`idempotency_key_reused`, `409`) that only a request carrying the header can receive, one
 > optional field on the session body, and one optional field on `GET /v1/me`. A request without
@@ -4191,8 +4191,8 @@ repeat: the `200` says what the launch became, not whether it would be admitted 
 `transport_options`, `notice`) as before. `200` means an earlier request with this key made it,
 and carries `session` alone: the first answer's `signaling.token` is stored hashed and cannot be
 given again, and the `200` mints nothing. A client that reads `200` goes on as a client that
-returns to a session does. If `state` is `pending`, `assigned`, `starting` or `running` it
-follows the session and mints its own coordinates (`POST /v1/sessions/{id}/signaling-token`,
+returns to a session does. If the session is not `stopping` or terminal it follows the session and,
+once it is `assigned`, `starting` or `running`, mints its own coordinates (`POST /v1/sessions/{id}/signaling-token`,
 `POST /v1/sessions/{id}/transport-token`) to attach; if the session is `stopping` or terminal,
 the launch happened and is over, and the client shows that (`end_reason`, `failure_code`).
 **A client that reads `200` with a failed or ended session does not repeat that key again: to
@@ -4209,12 +4209,12 @@ is compared: not the device, not the client version.
 that created no record leaves the key free, whatever its status; a response that follows a
 created record (the `201`, and any error answered after the insert, which leaves the record
 `failed`) has bound it, and a repeat answers `200` with that record. The refusals of §`POST
-/v1/sessions` in which "no session row persists" create no record: every `400`, the `403`, the
+/v1/sessions` in which "no session row persists" create no record: the `400`s, the `403`, the
 `404`, the `409`s and the `503`s decided before or inside the scheduling transaction. A repeat
 after one of those is judged as a new launch, so a client keeps one key through its waits on
 `Retry-After` and on a previous session that is still `stopping`. An error answered after the
 insert is rare and keeps its status: a `500`, a `409 conflict` or a `400` for a codec the placed
-host turned out not to encode, a `409 home_conflict` found when the home was mounted. A client
+host turned out not to encode, a `409 home_conflict` or `409 home_not_provisioned` found when the home was mounted. A client
 need not tell the two kinds apart by status: it repeats with the same key, and reads `200` with
 the failed session where a record was created.
 
