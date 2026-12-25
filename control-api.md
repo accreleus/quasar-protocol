@@ -4138,10 +4138,10 @@ is the single hinge to `signaling.md`.
   drive that the host cannot mount still answers `201`; the session then ends `failed` with
   `failure_code` `library_drive_unavailable` or `library_drive_unsupported` (§Library drives, "At
   launch"). The control plane writes that session's `error_message` itself; nothing the agent
-  wrote about the drive is served. A launch that can only be placed on a host that has a
-  reserved root and whose current connection does not support drives answers `503
-  no_host_available` with `reason` `library_drives_unsupported` (§Library drives, "Which
-  sessions carry a drive"). A launch scheduled without a drive its owner is assigned carries a
+  wrote about the drive is served. A launch that is pinned to a host placement skips because
+  it has a reserved root and its current connection does not support drives, or that would
+  have been placed had the skipped hosts been counted, answers `503 no_host_available` with
+  `reason` `library_drives_unsupported` (§Library drives, "Which sessions carry a drive"). A launch scheduled without a drive its owner is assigned carries a
   `notice` with `code` `library_drive_not_used` (the same section).
 - `state` may already be `starting`/`running` by the time the client reads it — these are the
   `schema.md` states verbatim.
@@ -10632,6 +10632,12 @@ A new drive on a released root mints new folders and binds none of the old ones.
 All admin-only (§Authorization: `401`, then `426`, then `403` before any lookup). Every accepted
 write is audited (§Audit, below) and takes the drive lock (§Reserved roots, rule 1).
 
+**A UUID is in canonical lowercase form in a path and in a body**
+(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`). Any other spelling of a
+path `{id}` names no drive (`404 not_found`), and of a body's `app_id`, `host_id` or
+`subject_id` is `400 validation_failed`. **No request body takes a `null`**: a key is a value
+of its type or is left out, and an explicit `null` is `400 validation_failed`.
+
 **`GET /v1/admin/library-drives`** → `200 { "items": [LibraryDrive…], "retired": [ { "id",
 "name", "host_id", "host_node_name", "host_path", "retired_at" } … ] }`. `items` is ordered by
 `app_name`, `host_node_name`, then `name`; `retired`, the retired roots, by `host_node_name`,
@@ -10678,9 +10684,9 @@ release's `409` uses `in_use` (a runtime may still hold the drive) and `not_reti
 
 **`PATCH /v1/admin/library-drives/{id}`** — `{ "name"?: string, "enabled"?: bool }`, the only
 writable fields; at least one. `200` with the `LibraryDrive`. A repeat of the current values is a `200`
-no-op and is not audited. Enabling re-runs the two control-plane checks above. **Disabling is
-always accepted**, whatever is running: it is the admin's one switch for a drive that is broken
-or gone. `400 validation_failed`; `404 not_found` (also for a retired drive); `409 conflict`
+no-op and is not audited. Enabling re-runs the two control-plane checks above. **A `PATCH` that only
+disables is always accepted**, whatever is running: it is the admin's one switch for a drive
+that is broken or gone. One that also renames can still answer `409` `name_taken`. `400 validation_failed`; `404 not_found` (also for a retired drive); `409 conflict`
 (the name is taken in that pair, or an enable fails a check).
 
 **`DELETE /v1/admin/library-drives/{id}`** — retires the drive (§Reserved roots). `204`;
@@ -10786,8 +10792,9 @@ fails its third check. A session already running there is not stopped.
   polling, no command is sent for it, and it carries no `app.mounts`. The same holds for a
   library scan, whose helper is not an app container.
 - The `503` carries `reason` `library_drives_unsupported` (the error body's existing member,
-  amendment 40) when the launch is pinned to such a host, or when placement found no host and
-  skipped at least one for this cause. It names no host, path or user. A `503` that already
+  amendment 40) when the launch is pinned to a skipped host, or would have been placed had the
+  skipped hosts been counted. A host that is offline counts for neither: a launch pinned to
+  one is refused for that and carries no such reason. It names no host, path or user. A `503` that already
   has a reason (the home's host is offline) keeps it.
 - All of it holds for every session, with or without a drive, and for a retired root as for a
   live drive. The admin's remedies are the agent, or releasing the host's roots. A host with
@@ -10837,9 +10844,11 @@ bound.
   a session whose scheduled set holds it.
 - A session whose scheduled set holds a folder with `created: false` and that reaches a terminal
   state while the folder's `bound_at` is still `NULL` leaves the control plane unable to say
-  whether the directory was made. In that transaction, and only if a `session_assign` carrying
-  the descriptor was handed to a connection, it marks the folder's record detached
-  (`detached_at`). The record keeps its user. A detached record is never scheduled again, and
+  whether the directory was made. In that transaction, and only once the session's dispatch
+  was bound (`sessions.managed_home_id` is set, which the control plane does before it hands
+  the first `session_assign` to a connection), so that a `session_assign` carrying the
+  descriptor may have been handed to a connection, it marks the folder's record detached
+  (`detached_at`). A bound dispatch that was never handed over costs one detached record. The record keeps its user. A detached record is never scheduled again, and
   the user's next launch mints a new folder. A directory that was made stays on the host.
 - The number of detached folders a user can leave is not bounded in this amendment, at most one
   per drive per launch; each is attributed to its user in `GET …/{id}/folders`.
@@ -11044,6 +11053,10 @@ released, exactly this differs from an instance without the amendment:
 Nothing here reaches a non-admin except:
 - the two `failure_code` values and an `error_message` the control plane wrote itself from a
   drive id and a reason word (§At launch);
+- the fixed `error_message` "This host's agent does not support library drives." on a session
+  that failed because a command was withheld from its host (§Which sessions carry a drive). A
+  session that carries no drive gets it with no `failure_code`. It names no drive, host or
+  path;
 - the launch `201`'s `notice` with `code` `library_drive_not_used` and its fixed message, which
   names no drive and no path (§Which sessions carry a drive);
 - `reason` `library_drives_unsupported` on a `503 no_host_available`, which names no host,
@@ -11056,19 +11069,23 @@ export. Nothing the agent wrote about a drive failure is shown to a user.
 
 ### Audit
 
-Each accepted write writes one `admin_activity` row, actor the admin, target the drive:
+Each accepted write writes one `admin_activity` row, actor the admin, target the drive. The row
+is written best effort after the write commits, as every `admin_activity` row is: a row that
+cannot be written is logged and the write still stands.
 
 | action | details |
 |---|---|
 | `library_drive.create` | `name`, `app_id`, `host_id`, `host_path`, `container_path`, `enabled` |
-| `library_drive.update` | the changed fields with their previous values |
-| `library_drive.assign` | `subjects` (at most 100, then `subjects_truncated: true`) and the previous subjects the same way |
+| `library_drive.update` | `name`, always, and each changed field with its previous value (`previous_name`, `previous_enabled`) |
+| `library_drive.assign` | `subjects`, the user ids and `"all"` (at most 40, then `subjects_truncated: true`), and `previous_subjects` the same way (then `previous_subjects_truncated: true`) |
 | `library_drive.delete` | the retirement: `name`, `app_id`, `host_id`, `host_path`, `container_path` |
 | `library_drive.release` | `name`, `host_id`, `host_path`, and `folders`, the number of folder records forgotten |
 
 Names and paths are stamped into `details`, so a row stays readable after the drive is gone
 (§Audit-log names). The activity log is admin-only, like the paths. A retirement that an app
-delete causes is recorded in that delete's own row. Minting a folder is not an admin action and
+delete causes is recorded in that delete's own row, as `retired_library_drives`, the drive ids
+(at most 40, then `retired_library_drives_truncated: true`); the key is absent when it retired
+none. Minting a folder is not an admin action and
 is not audited.
 
 ### Mixed versions

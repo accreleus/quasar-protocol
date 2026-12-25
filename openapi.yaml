@@ -3692,8 +3692,8 @@ paths:
       tags: [admin]
       summary: Rename, enable or disable a library drive (amendment 116).
       description: >-
-        Amendment 116. name and enabled are the only writable fields. Disabling
-        is always accepted and takes the drive out of every session scheduled from then on. No
+        Amendment 116. name and enabled are the only writable fields. A PATCH that only
+        disables is always accepted and takes the drive out of every session scheduled from then on. No
         session is stopped, a parked one included - each keeps the drives it was scheduled with.
         A repeat of the current values is a no-op. Audited as library_drive.update.
       x-required-role: admin
@@ -5817,8 +5817,9 @@ components:
             runtime on that host may still be bound to the path; it clears by itself),
             too_many_roots, too_many_enabled, and on the release also not_retired; and on 503
             no_host_available: library_drives_unsupported (the launch is pinned to a host that
-            has a reserved library-drive root and whose agent does not support library drives, or
-            placement skipped such a host and found no other; names no host, path or user). Open string: a client treats an
+            placement skips because it has a reserved library-drive root and its agent does not
+            support library drives, or would have been placed had the skipped hosts been
+            counted; names no host, path or user). Open string: a client treats an
             unknown value as absent.
     ErrorEnvelope:
       type: object
