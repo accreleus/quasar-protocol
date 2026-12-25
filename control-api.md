@@ -5340,8 +5340,8 @@ for the idle reap of a session no client's media transport ever connected to:
   doing so. *(Amendment 124, DRAFT, not signed, accreleus/quasar#1880: this replaces the sentence that stood
   here, "This amendment sets no bound on the teardown, and the agent keeps none on the whole of
   it: a client bounds its own wait".)* The teardown is bounded: "The teardown bound" below. The
-  header is `2`, or `1` when the holder will be ended within the next 2 s. It is still the
-  interval at which to ask again, and it never points past the bound.
+  header is `2`, or the whole seconds left before the holder is ended when that is fewer,
+  rounded down and never less than `1`. It is still the interval at which to ask again.
 - **The agent's connection ends during the teardown.** A `stopping` row does not outlive its
   agent's connection (amendment 99): when that connection drops, or when the agent registers again
   (after a control-plane restart included), the row is ended `stopped`, with `end_reason: idle_timeout` and
@@ -5360,8 +5360,9 @@ for the idle reap of a session no client's media transport ever connected to:
 An agent MUST NOT send that `stopping` without the echo: a control plane without the exception
 would store the session `stopped`, which is accreleus/quasar#1795 again.
 
-*(Amendment 124, DRAFT, not signed, accreleus/quasar#1880. Additive: one `state_detail` text and one column
-(`schema.md`, `sessions.teardown_held`). No route, field, code or enum value is new.)*
+*(Amendment 124, DRAFT, not signed, accreleus/quasar#1880. Additive: one `state_detail` text, one `reason`
+on `409 home_conflict`, one field on the admin GPU read and one column (`schema.md`,
+`sessions.teardown_held`). No route, code or enum value is new.)*
 **The teardown bound: a session reads `stopping` for at most 125 s.**
 - **The limit.** The control plane ends a session that has been `stopping` for 120 s. It looks
   every 5 s, so a session can read `stopping` for up to 125 s and no longer. The 120 s are the
@@ -5372,45 +5373,67 @@ would store the session `stopped`, which is accreleus/quasar#1795 again.
   each agent's registration ends that host's `stopping` rows first (amendment 99).
 - **What is stored.** `stopped`, as amendment 99's reaper stores a `stopping` row, with
   `state_detail: "teardown_timed_out"`. `end_reason` is the one first written, or `other` if
-  none was. `stop_reason` is kept. `failure_code` and `error_message` are `null`, and there is
-  no `session.failed` audit row. So the never-connected reap above that meets the limit ends
-  `stopped` with `end_reason: idle_timeout`: its exception is for the agent's `failed`, which
-  did not arrive. `state_detail` is the only field that shows the limit; a client that explains
-  an ended session reads `end_reason`, as before.
-- **What stays held.** The row is ended, and its reservation is released with it. What the host
-  may still hold is not handed out. While that host's `heartbeat.running_sessions` lists the
-  session:
-  - no session is placed on the GPU it ran on. A launch that needs that GPU is answered as when
-    the GPU cannot take it: `503 capacity_exhausted` if another GPU that fits is only busy,
-    else `503 no_host_available`;
+  none was. `stop_reason` is kept. `failure_code` and `error_message` are left as they were, and
+  there is no `session.failed` audit row. So the never-connected reap above that meets the limit
+  ends `stopped` with `end_reason: idle_timeout`: its exception is for the agent's `failed`,
+  which did not arrive. `state_detail` is the only field that shows the limit; a client that
+  explains an ended session reads `end_reason`, as before.
+- **What stays held.** One rule: while a host still lists an ended session, its GPU and its home
+  go to nobody; when the host stops listing it or reports its end, both are free. It covers
+  every `stopping` row that is ended without its host's report: at the limit above, and by
+  amendment 99's reaper when the agent's connection drops or the agent registers again. The row
+  is ended, and its reservation is released with it. What the host may still hold is not handed
+  out:
+  - no session is placed on the GPU it ran on, and no parked session there is evicted to make
+    room for one. A launch that needs that GPU is answered as when the GPU is busy:
+    `503 capacity_exhausted` with `Retry-After`, on a fleet of one GPU too. This hold is never a
+    reason for `503 no_host_available`;
   - a launch on the same home (the same app, another app on the same storage, a derived tile)
-    is answered `409 home_conflict`, with no `Retry-After` and no `session_id`: there is no
-    session to go to and no time to give. A managed home's own hold (§Storage) says the same
-    until the agent's cleanup proof arrives; this also covers a host that sends no proof.
+    is answered `409 home_conflict` with `reason: "teardown_pending"`, no `Retry-After` and no
+    `session_id`: there is no session to go to. While the host is connected the launch first
+    waits up to 10 s for the hold to end, as it does for a managed home's settling hold
+    (§Storage), and starts if it ends. A swap does not wait. `teardown_pending` says that the
+    conflict clears by itself and is no fault of the stored home; a client that does not know it
+    reads the `home_conflict` as before. With the host disconnected the answer is the plain
+    `409 home_conflict`. A managed home's own hold (§Storage) says `home_conflict` until the
+    agent's cleanup proof arrives; this hold also covers a host that sends no proof;
+  - a launch of an app that shares that home (§Storage, "A shared Steam library") is refused
+    the same way. It does not start without the library.
 
   The hold ends with the first heartbeat whose `running_sessions` is an explicit list without
-  the session. A heartbeat with no list releases nothing. While the host is disconnected the
-  hold guards nothing (the host takes no session and the home is bound to it), and it is read
-  again against the first list the host sends after it registers.
-- **A late report.** The agent's `stopped` or `failed` for the ended row changes nothing in it
-  and is no error. With `terminal_home_cleanup_v1` it still clears the managed home's hold, as
-  any qualified terminal does. While the host lists the session the control plane keeps sending
-  it `session_stop` (`agent-api.md` §Reconnection & reconciliation).
+  the session, or with the host's own terminal `session_state` for the session (one without
+  `runtime_held`), whichever comes first. A heartbeat with no list releases nothing. A console
+  host's auto-start is evaluated again when a hold ends. While the host is disconnected the
+  hold guards nothing more than before (the host takes no session and the home is bound to it),
+  and it is read against the first list the host sends after it registers: an agent that
+  restarted lists nothing, so its first heartbeat ends every hold on that host.
+- **What an admin sees.** `GET /v1/hosts/{id}/gpus` carries `teardown_holds` on each GPU: an
+  array, always present, of `{session_id, since}` for the ended sessions that hold the GPU,
+  `since` being when the row ended, and empty when none does. It answers "this GPU has free
+  slots and takes no session". The control plane also logs the held session with each launch it
+  refuses for it. The remedy is under "A host that never finishes".
+- **A late report.** The agent's `stopped` or `failed` for the ended row changes nothing in the
+  row and is no error. It ends the hold (above). With `terminal_home_cleanup_v1` it also clears
+  the managed home's hold, as any qualified terminal does. While the host lists the session the
+  control plane keeps sending it `session_stop` (`agent-api.md` §Reconnection & reconciliation).
 - **A host that never finishes.** An agent whose teardown is stuck where it cannot interrupt it
   keeps listing the session, so that GPU and that home stay held. Restarting the agent ends it:
   its boot sweep removes what is left, and its next heartbeat no longer lists the session.
 - **What a client observes.** `stopping`, then a terminal state within 125 s, whatever the host
   does. A launch that a `stopping` holder refuses with `409 home_in_use` gets another answer
-  within that time: a session, or the `409 home_conflict` or `503` above. A client that waits
-  out a `stopping` holder may bound its wait at 125 s; one that bounds it sooner loses nothing.
+  within that time: a session, or the `409 home_conflict` or `503 capacity_exhausted` above. A
+  client that waits out a `stopping` holder may bound its wait at 125 s; one that bounds it
+  sooner loses nothing.
 - **What the bound gives up.** A healthy teardown that needs more than 120 s reads
   `stopped` with `teardown_timed_out` before it is done, and its GPU and home are held until
-  the host stops listing it. And a game's exit cloud sync can be cut short when the stop reached
-  a host that was inside an app swap (`agent-api.md`, "The cloud-sync wait gives way"); a sync
-  slower than 30 s was cut before this amendment too.
+  the host stops listing it or reports its end. And a game's exit cloud sync can be cut short
+  when the stop reached a host that was inside an app swap, or one configured with a long
+  container stop window (`agent-api.md`, "The cloud-sync wait gives way"); a sync slower than
+  30 s was cut before this amendment too.
 - **Mixed versions.** An agent from before this amendment keeps no deadline; the limit and the
-  hold apply to it unchanged, because both read only `heartbeat.running_sessions`. A control
-  plane from before it never ends the row, and nothing else differs.
+  hold apply to it unchanged, because they read only `heartbeat.running_sessions` and the
+  terminal report. A control plane from before it never ends the row and holds nothing, and
+  nothing else differs.
 
 **Mixed versions.** An agent from before this erratum (before 0.6.9) reports the never-connected
 case as it reports the other, and it is stored `stopped`. A control plane from amendment 108 on
