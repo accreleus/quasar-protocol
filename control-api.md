@@ -6342,6 +6342,10 @@ presenter and for PyroWave and decides nothing in this amendment. *(Amendment 55
 `webgpu.available` gates PyroWave, §Ultra-low latency (PyroWave).)* *(Amendment 78: it also gates
 WebTransport, §`POST /v1/sessions` — `transport`.)* A native client reports the
 same keys (`native-client.md` additive superset).
+*(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 26)* `webgpu.available` is
+`true` only for a hardware adapter: a software (fallback) adapter reads `false`, as no adapter does.
+A client whose WebGPU probe timed out or returned no adapter posts `false`, and probes again on its
+next page load.
 
 ## Ultra-low latency (PyroWave) *(Amendment 55, accreleus/quasar#1050, pre-approved by the owner 2026-11-06; revised by amendment 58, accreleus/quasar#1059, pre-approved by the owner 2026-11-07)*
 
@@ -6574,6 +6578,9 @@ amendment: `null` for every session before it, otherwise:
   allowed; an open string.
 - **`wanted`**: the session wants PyroWave now: step 2's result at launch; cleared when the agent
   steps down for `rtt_too_high`, `congestion`, `client_decode_error` or `encoder_error`.
+  *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 20)* Always `false` when
+  `allowed` is `false`, whatever step 2 answered (a session that ended `not_webtransport`, for
+  example).
 - **`choice`** *(amendment 58)*: why it was wanted at launch: `"explicit"` (the user picked it) or
   `"auto"` (Auto, on a `prefer` profile); `null` when it was not wanted, including an explicit pick
   the plan refused (then `reason` says why). Written once at launch. The client keeps its own
@@ -6752,7 +6759,7 @@ installed until the tool is enabled. `201 { CompatTool }`.
 |---|---|---|
 | body malformed, unknown key, or tag outside the grammar | `400` | `validation_failed` |
 | a tool with this tag exists (any source) | `409` | `compat_tool_exists` |
-| the release, a usable asset or its checksum file is missing, or the checksum file is malformed, names another file, or the asset exceeds the size cap | `422` | `compat_tool_unverifiable` (`message` names which: `release_not_found`, `asset_not_found`, `checksum_missing`, `checksum_malformed`, `asset_too_large`) |
+| the release, a usable asset or its checksum file is missing, or the checksum file is malformed, names another file, or the asset exceeds the size cap | `422` | `compat_tool_unverifiable` (`message` names which: `release_not_found`, `asset_not_found`, `checksum_missing`, `checksum_malformed`, `asset_too_large`, and *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 17)* `redirect_refused`: a redirect of the checksum file that T2 refuses or past the fifth, or any redirect of the release metadata) |
 | github.com unreachable or answered 5xx / rate-limited | `503` | `upstream_unavailable` (retryable; nothing stored) |
 
 **`PATCH /v1/admin/compat-tools/{id}`** — `{ "enabled": bool }`, the only writable field. `200 { CompatTool }`.
@@ -7023,9 +7030,13 @@ Exactly four things read it, and they read the same predicate:
 | `session_assign.compat_tools.entries` (the wrapper's mapping) | Valve builds that are usable, and GE tools in `mount` |
 | `force-remove` | the sessions whose `compat_tool_names` holds the tool's name, i.e. every session that had it mounted |
 
-**Where it is evaluated.** A launch (a claim included) evaluates it **inside its scheduling
-transaction**, after taking a share lock (`SELECT … FOR SHARE`) on every `compat_tools` row it
-reads: its per-game mapping's tool, the default, and the GE rows it puts in `mount`. Every write
+**Where it is evaluated.** *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item
+24)* Placement reads it without a lock. When the control plane is about to send `session_assign`, it
+evaluates it again **in a short transaction of its own**, after taking a share lock (`SELECT … FOR
+SHARE`) on every `compat_tools` row it reads: the launch's per-game mapping's tool, the default, and
+the GE rows it puts in `mount`; that transaction also writes the session's `compat_tool_names` and
+`compat_mapping_revision`. A claim evaluates it inside its scheduling transaction, under the same
+locks (§Hot Loading below), and keeps the parked session's names. Every write
 that can make a tool unusable (disable, `force-remove`, setting a mark) first locks the row
 `FOR UPDATE`. So a launch and such a write serialize on the row: a launch that committed first is
 already a live session with the tool in `compat_tool_names`, which `force-remove` stops; a launch
@@ -7191,7 +7202,11 @@ adds a tag; the agent applies T1–T8 to every install, whatever the control pla
   change), after unmapping an IPv4-mapped IPv6 address, must not be loopback, private
   (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`), link-local, CGNAT `100.64/10`, NAT64
   `64:ff9b::/96`, multicast, unspecified, or any other IANA special-purpose or reserved range;
-  otherwise `redirect_refused`. Connections are **direct**: proxy environment variables
+  otherwise `redirect_refused`. *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29
+  item 17)* The agent refuses all of `64:ff9b::/96`; the control plane judges an address in it by
+  the IPv4 address it embeds, so it can reach GitHub through NAT64. An address the control plane
+  refuses this way answers `503 upstream_unavailable`, not `redirect_refused`. Connections are
+  **direct**: proxy environment variables
   (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and the rest) are ignored. The control plane reads
   release metadata only from
   `https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/tags/<tag>` and, for the
@@ -7283,9 +7298,10 @@ adds a tag; the agent applies T1–T8 to every install, whatever the control pla
   /v1/admin/settings`), sent in the params as `reserve_bytes`. The agent clamps `reserve_bytes` to
   at least 1 GiB, whatever the params say.
 - **T8 — never executed by the agent.** The agent never runs, sources or loads any file from a
-  download. Tools run only inside a user's session container, from a read-only, `nosuid,nodev`
+  download. Tools run only inside a user's session container, from a read-only
   mount of each enabled tool (`agent-api.md` §`session_assign` `compat_tools`), with the session's
-  own privileges.
+  own privileges. *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 15)* The
+  mount is not `nosuid,nodev`; T5 is what keeps setuid files and device nodes out of a tool.
 
 **The install record.** The agent records each tool it installed (name, tag, SHA-512, bytes) in its
 own state, **outside** the tools directory, never inside a tool's tree, which the archive controls.
@@ -7330,6 +7346,10 @@ error clears only when that failed hold is released (§Install job, "The first d
 Valve tool never constrains placement, and neither does the fleet default (a GE default missing
 on a host falls back to Steam's own default there, because the payload leaves it out). A launch of
 the Steam parent app itself (or a parked start) names no game and has no tool constraint.
+*(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 25)* When the mapped GE tool
+stops being usable on the chosen host after placement and before the assign (§Usable, "Where it is
+evaluated"), the launch was already accepted, so it is not a `503`: the session ends `failed` with
+an `error_message` that starts `compat_tool_missing: `, and the agent is sent no `session_assign`.
 
 *(Amendment 71, accreleus/quasar#1178.)* **A swap** into a derived Steam game whose per-game
 mapping names a GE tool is admitted only if that tool's `steam_name` is in the session's
@@ -7367,7 +7387,11 @@ host whose connection advertised `compat_tools_v1`, the control plane sends
   is not mounted is left out, so Steam uses its own choice for it: a name Steam does not know would
   run the Windows executable with no tool at all.
 
-All of it is computed in the launch's scheduling transaction under the share locks of §Usable. The
+All of it is computed under the share locks of §Usable, *(Amendment 132, DRAFT, not signed,
+accreleus/quasar-protocol#29 item 24)* just before the assign is sent (§Usable, "Where it is
+evaluated"), not in the scheduling transaction. If that read fails or takes more than 2 s, the
+control plane sends no `compat_tools`, records nothing, and the session starts with Steam's own
+default. The
 control plane records `mount` on the session (`schema.md` `sessions.compat_tool_names`). Template
 preparation runs never receive
 `compat_tools`, so no mapping is baked into a template.
@@ -7399,7 +7423,11 @@ change to the effective mapping (a mapping `PUT` that changes `tool_id` or `forc
 in the same transaction as the write, each non-terminal parked session moves to `stopping`, and
 after commit it is sent `session_stop` with `reason: "parked_superseded"` (§Warm Steam). The next
 heartbeat warms Steam again with the new mapping. Play sessions are not stopped; the change
-reaches their next start.
+reaches their next start. *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 22)*
+Nor is their runtime parked when they end: the same transaction sets `sessions.park_on_end` to
+`false` on every live play session, once before it stops the parked ones and once after (for a claim
+that commits in between), and such a session releases its runtime (§Park on exit). A warm start that
+read the mapping just before the write and commits just after it is not caught.
 
 The claim of a parked session (§Warm Steam, "Claim") gains a **sixth check**: when the launch
 names a game whose **per-game mapping** names a GE tool, that tool's Steam name is in the parked
@@ -7654,7 +7682,10 @@ The control plane logs each superseded claim at `INFO` (`warm steam: claim super
 (the GPU cannot encode the launch's codec), *(amendment 106)* `transport_differs` (the launch plans
 `webtransport`, on a host without `adopt_restream_transport_v1`), `stream_differs` (any other
 check-4 difference, on a host without `adopt_restream_v1`), `no_room` (check 5) and `compat_tool`
-(check 6). Check 1 is
+(check 6). *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 27)* Check 6 is
+evaluated before check 5, so a claim that fails both logs `compat_tool`. A parked session that is
+still warming and has no `compat_tool_names` recorded yet (`NULL`) passes check 6, so it is left to
+finish as above. Check 1 is
 never logged: a launch claims only a parked session of its own family, so check 1 cannot fail for
 it. A claim lost to a racing launch (above) is not a supersede and is not logged here. `cause` is
 logged, never served. A claim that adopts with a stream other than the parked session's logs
@@ -7690,6 +7721,8 @@ parks or releases the runtime:
   arrived (a session that was `stopping`, because the control plane asked it to stop, is never
   parked; the agent sends no `stopping` before this report, `agent-api.md` §`session_state`), and
   its Steam parent app is enabled and visible to the user (the predicate of `GET /v1/apps`).
+  *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 22)* The ended session's
+  `park_on_end` must also be `true` (§Compatibility tools, "Hot Loading").
   *(Amendment 106, accreleus/quasar#1214; records accreleus/quasar#1212.)* For an ended play
   assigned `webtransport`, parking also requires `adopt_restream_transport_v1` on the host's
   current connection; otherwise it releases the held runtime as below, because no launch could
