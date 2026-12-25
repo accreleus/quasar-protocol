@@ -10800,7 +10800,7 @@ into a pending row nothing could ever claim.
 > reserved root whose agent does not support drives is not scheduled on or sent a command that
 > builds an app container), one more `notice` code on the launch `201`, `reason` words on a
 > drive write's `409`, a seventh claim check and one more park-on-exit condition for
-> a parked Steam, and one migration (`schema.md`, the next free number at landing). The agent
+> a parked Steam, and one migration (`schema.md`, 0128). The agent
 > side is `agent-api.md` amendment 116: a `register` capability, two `session_assign` fields,
 > one `session_swap_app` field and a `session_state` field. What an instance with no drive sees
 > is stated exactly in "An instance with no drive", below. Design: ADR 0016 in accreleus/quasar;
@@ -11053,6 +11053,8 @@ must be a root app (`parent_app_id` is `null`) with `library_provider = "steam"`
 agent does not support drives removes that host from placement for everyone until it does**
 (§Which sessions carry a drive); the answer's `supported: false` says so.
 
+Request bodies are limited to 65,536 bytes. Larger bodies return `400 validation_failed`.
+
 **`name`**, on `POST` and `PATCH` alike: 1–64 Unicode scalar values, none of general category
 `Cc` (U+0000–U+001F, U+007F–U+009F), and neither the first nor the last a white-space
 character, which here means exactly U+0020, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029,
@@ -11060,7 +11062,7 @@ U+202F, U+205F and U+3000. A name that breaks the rule is refused; the server do
 
 | condition | status | code |
 |---|---|---|
-| malformed body, unknown key, wrong type, a `name` outside its rule, a path that fails rules 1–6, or an app that is not a root Steam provider app with an effective managed home | `400` | `validation_failed` (`message` names the rule) |
+| malformed body, a body over the limit, unknown key, wrong type, a `name` outside its rule, a path that fails rules 1–6, or an app that is not a root Steam provider app with an effective managed home | `400` | `validation_failed` (`message` names the rule) |
 | no such app or host | `404` | `not_found` |
 | the pair (`app_id`, `host_id`) already has a drive with this `name` or a *C* that fails rule 7; *C* collides with the home container path or a declared destination; *H* fails a reserved-roots rule (a declared source, a managed home's host path, another root, a source a runtime on that host may still be bound to, or the 64); the pair already has 4 enabled drives and the new drive is enabled | `409` | `conflict` (`reason` and `message` say which) |
 
@@ -11366,7 +11368,9 @@ carry a drive).
   `409 session_not_swappable`: the session would take a drive into an app that must not have
   it, or reach Steam without one it needs. The target is launched on its own.
 
-Both refusals come before any claim, hold or write. The agent checks the target again before it
+Before admission, refuse with `409 session_not_swappable`. After admission, withhold the command
+and resolve the accepted swap as `rejected`. A refused transaction commits no new claim, hold or
+write. The agent checks the target again before it
 builds any container for the swap: its whole mount set against the drives, its sources against
 the reserved roots, and its identity (`agent-api.md`). A user with no drive swaps exactly as
 before.

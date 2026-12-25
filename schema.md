@@ -2349,7 +2349,7 @@ check. At most 1000 rows, enforced by the API.
 `PRIMARY KEY (host_id, name)`.
 
 ## `library_drives` *(Amendment 116, DRAFT, not signed)*
-> *New table; changes nothing existing. Migration: the next free number at landing. One row per
+> *New table; changes nothing existing. Migration 0128 ("0128 — library drives", below). One row per
 > library drive: one directory on one host, its root, offered to chosen users of one library
 > provider app (`control-api.md` §Library drives). A row outlives its drive: deleting a drive
 > retires the row, which keeps the root reserved until it is forgotten. The directory and
@@ -2897,7 +2897,7 @@ control-plane/migrations/
   0122_session_lifecycle.up.sql -- (session lifecycle, amendment 108, accreleus/quasar-protocol#87, ADDITIVE -- defaulted or nullable columns, one CHECK, one trigger, one UPDATE. Number: 0122 or the next free one at landing; amendment 105 also names 0122 provisionally, and whichever lands first takes it.) ALTER TABLE sessions ADD COLUMN end_reason TEXT NULL CHECK (...), generation INT NOT NULL DEFAULT 1 CHECK (generation >= 1), swap_id UUID NULL, last_swap JSONB NULL, agent_lifecycle JSONB NULL, reveal_reason TEXT NULL, reveal_deadline_at TIMESTAMPTZ NULL, revision BIGINT NOT NULL DEFAULT 1; UPDATE sessions SET reveal_reason = 'legacy' WHERE state = 'running' AND kind = 'play' (before the trigger, so every existing row stays at revision 1; erratum, review 2); then CREATE TRIGGER sessions_revision BEFORE UPDATE ON sessions (NEW.revision := OLD.revision + 1). DOWN: drops the trigger and the columns; it never refuses. The loss is the recorded end reasons, swap history and snapshots; `stop_reason` still holds what it held. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
   0126_launch_idempotency_key.up.sql -- (launch idempotency key, amendment 120, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1866, ADDITIVE -- two nullable columns and one partial unique index; no data change, no backfill. Number: 0126 or the next free one at landing.) ALTER TABLE sessions ADD COLUMN idempotency_key TEXT, ADD COLUMN idempotency_request_hash BYTEA; CREATE UNIQUE INDEX sessions_user_idempotency_key_uniq ON sessions (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL. Down: drops the index and both columns; the keys are lost and a repeat of an earlier launch then launches again.
   0127_session_token_device.up.sql -- (session attachment, Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1867, ADDITIVE -- one nullable column; no data change, no backfill. Number: 0127 or the next free one at landing.) ALTER TABLE session_tokens ADD COLUMN device_id UUID REFERENCES user_devices(id) ON DELETE SET NULL. Down: drops the column; `attachment.this_device` then reads null for tokens minted before the next up.
-  01NN_library_drives.up.sql -- (library drives, accreleus/quasar#1831. Amendment 116, DRAFT, not signed. ADDITIVE -- three new tables, two nullable columns; no data change, no backfill. Number: the next free one at landing.) CREATE TABLE library_drives (id, name, app_id, host_id, host_path, container_path, enabled, retired_at, created_at, updated_at, the retired CHECK, one unique index and two partial unique indexes); CREATE TABLE library_drive_assignments (drive_id, subject_type, subject_id, created_at, the shape CHECK, two partial unique indexes, one index); CREATE TABLE library_drive_folders (folder, drive_id, user_id, bound_at, detached_at, created_at, one partial unique index, one index); ALTER TABLE sessions ADD COLUMN library_drives JSONB NULL, ADD COLUMN mount_sources TEXT[] NULL. The down REFUSES while a runtime may still hold a drive (below).
+  0128_library_drives.up.sql -- (library drives, accreleus/quasar#1831. Amendment 116, DRAFT, not signed. ADDITIVE -- three new tables, two nullable columns; no data change, no backfill. Number: 0128, on the condition in "0128 — library drives" below.) CREATE TABLE library_drives (id, name, app_id, host_id, host_path, container_path, enabled, retired_at, created_at, updated_at, the retired CHECK, one unique index and two partial unique indexes); CREATE TABLE library_drive_assignments (drive_id, subject_type, subject_id, created_at, the shape CHECK, two partial unique indexes, one index); CREATE TABLE library_drive_folders (folder, drive_id, user_id, bound_at, detached_at, created_at, one partial unique index, one index); ALTER TABLE sessions ADD COLUMN library_drives JSONB NULL, ADD COLUMN mount_sources TEXT[] NULL. The down REFUSES while a runtime may still hold a drive (below).
   0129_session_teardown_held.up.sql -- (teardown bound, Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1880, ADDITIVE -- one column with a default and one partial index; no data change, no backfill.) ALTER TABLE sessions ADD COLUMN teardown_held BOOLEAN NOT NULL DEFAULT false; CREATE INDEX sessions_teardown_held_idx ON sessions (host_id) WHERE teardown_held. Down: drops the index and the column; a hold in force at that moment is forgotten, so let any session listed under `teardown_holds` clear its host first.
   0131_adopter_stop_pending.up.sql -- (adopter stop pending, amendment 127, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1654, ADDITIVE -- one defaulted column; no data change, no backfill. Number: 0131 or the next free one at landing. Every migration with a lower number must be in the same build or an earlier one: a database already at this number skips lower ones.) ALTER TABLE sessions ADD COLUMN adopter_stop_pending BOOLEAN NOT NULL DEFAULT false. DOWN: drops the column; it never refuses. The loss is the marks: the cleanup proof of the runtime an ended adopter was to adopt can then release the home before that adopter has stopped. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
 ```
@@ -3012,17 +3012,23 @@ plane writes every other column; no JSONB column has two writers. Every existing
 already `running` are latched open (`reveal_reason = 'legacy'`), so no live client loses its
 stream on upgrade. The down drops the trigger and the columns and never refuses.
 
-### 01NN — library drives *(Amendment 116, DRAFT, not signed)*
+### 0128 — library drives *(Amendment 116, DRAFT, not signed)*
 
-Number: the next free one at landing. Adds `library_drives`, `library_drive_assignments`,
+Number: 0128, below the signed 0129. Use 0128 only if every build applying 0129 or higher
+already includes 0128. Otherwise use a new migration above every deployed version, preserving
+existing drive data. Adds `library_drives`, `library_drive_assignments`,
 `library_drive_folders`, `sessions.library_drives` and `sessions.mount_sources`. No data change,
 no backfill and no seeding: there is no drive until an admin declares one, and every existing
-session reads both columns NULL, so no session changes. A session scheduled from then on records
-its `mount_sources`; a row that still reads NULL counts as overlapping any root declared on its
+session reads both columns NULL, so no session changes. From then on every write that makes a
+session row able to hold a runtime records its `mount_sources` in that transaction, the parked
+row of a park on exit included; NULL is left only to a row older than this migration and to a
+row that adopts such a row's runtime. A row that still reads NULL counts as overlapping any root declared on its
 host until its runtime's cleanup is proven: until it is terminal and no managed-home cleanup
 hold names it.
 
-**The down refuses while a runtime may still hold a drive.** It raises when either holds:
+**The down refuses while a runtime may still hold a drive.** It first locks `sessions` and
+`managed_home_claims` (`ACCESS EXCLUSIVE`), so a launch or a hold that commits beside it is seen
+by the checks. It raises when either holds:
 
 - a session with a non-empty `library_drives` is not terminal;
 - a managed-home cleanup hold is unresolved (a released runtime whose terminal proof has not
