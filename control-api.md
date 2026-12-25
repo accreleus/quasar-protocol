@@ -5388,7 +5388,8 @@ on `409 home_conflict`, one field on the admin GPU read and one column (`schema.
   - no session is placed on the GPU it ran on, and no parked session there is evicted to make
     room for one. A launch that needs that GPU is answered as when the GPU is busy:
     `503 capacity_exhausted` with `Retry-After`, on a fleet of one GPU too. This hold is never a
-    reason for `503 no_host_available`;
+    reason for `503 no_host_available`. A claim of a parked session on that GPU (§Warm Steam) is
+    not a new placement and is not refused by this hold;
   - a launch on the same home (the same app, another app on the same storage, a derived tile)
     is answered `409 home_conflict` with `reason: "teardown_pending"`, no `Retry-After` and no
     `session_id`: there is no session to go to. While the host is connected the launch first
@@ -5396,8 +5397,9 @@ on `409 home_conflict`, one field on the admin GPU read and one column (`schema.
     (§Storage), and starts if it ends. A swap does not wait. `teardown_pending` says that the
     conflict clears by itself and is no fault of the stored home; a client that does not know it
     reads the `home_conflict` as before. With the host disconnected the answer is the plain
-    `409 home_conflict`. A managed home's own hold (§Storage) says `home_conflict` until the
-    agent's cleanup proof arrives; this hold also covers a host that sends no proof;
+    `409 home_conflict`. While both this hold and a managed home's own hold (§Storage) are in
+    force, the answer is `teardown_pending`. Once only the managed home's hold is left, it is
+    the plain `home_conflict`;
   - a launch of an app that shares that home (§Storage, "A shared Steam library") is refused
     the same way. It does not start without the library.
 
@@ -5405,14 +5407,17 @@ on `409 home_conflict`, one field on the admin GPU read and one column (`schema.
   the session, or with the host's own terminal `session_state` for the session (one without
   `runtime_held`), whichever comes first. A heartbeat with no list releases nothing. A console
   host's auto-start is evaluated again when a hold ends. While the host is disconnected the
-  hold guards nothing more than before (the host takes no session and the home is bound to it),
-  and it is read against the first list the host sends after it registers: an agent that
+  hold guards nothing more than before (the host takes no session and the home is bound to it);
+  a launch on that home reads the plain `409 home_conflict`, where a host without
+  `terminal_home_cleanup_v1` gave `503 no_host_available` with `home_host_unavailable`. The hold
+  is read against the first list the host sends after it registers: an agent that
   restarted lists nothing, so its first heartbeat ends every hold on that host.
 - **What an admin sees.** `GET /v1/hosts/{id}/gpus` carries `teardown_holds` on each GPU: an
   array, always present, of `{session_id, since}` for the ended sessions that hold the GPU,
   `since` being when the row ended, and empty when none does. It answers "this GPU has free
-  slots and takes no session". The control plane also logs the held session with each launch it
-  refuses for it. The remedy is under "A host that never finishes".
+  slots and takes no session". The control plane also logs the held sessions when it refuses a
+  launch for capacity, each at most once a minute. The remedy is under "A host that never
+  finishes".
 - **A late report.** The agent's `stopped` or `failed` for the ended row changes nothing in the
   row and is no error. It ends the hold (above). With `terminal_home_cleanup_v1` it also clears
   the managed home's hold, as any qualified terminal does. While the host lists the session the
@@ -5420,6 +5425,9 @@ on `409 home_conflict`, one field on the admin GPU read and one column (`schema.
 - **A host that never finishes.** An agent whose teardown is stuck where it cannot interrupt it
   keeps listing the session, so that GPU and that home stay held. Restarting the agent ends it:
   its boot sweep removes what is left, and its next heartbeat no longer lists the session.
+  A host that never reconnects, or an agent that sends no session list and no end report, keeps
+  its holds until the host is deleted. Until then a launch on that home answers the plain
+  `409 home_conflict`, and the home can be neither released nor deleted.
 - **What a client observes.** `stopping`, then a terminal state within 125 s, whatever the host
   does. A launch that a `stopping` holder refuses with `409 home_in_use` gets another answer
   within that time: a session, or the `409 home_conflict` or `503 capacity_exhausted` above. A
@@ -14489,7 +14497,10 @@ For launch, swap and local launch, `409 home_conflict` returns the ordinary
 `ErrorEnvelope` with fixed message `Managed home for <caller-visible canonical
 app name> needs operator review`. It includes no conflict reason, host IDs or
 names, claim state, recorded locations, path, another user's identity or
-session ID. When the pinned home host is eligible but currently lacks capacity,
+session ID. *(Amendment 124, DRAFT, not signed.)* Except `reason: "teardown_pending"` (§Session lifecycle
+fields, "The teardown bound"), which has its own message and says only that the caller's last
+session on this home has not finished closing.
+When the pinned home host is eligible but currently lacks capacity,
 existing `503 capacity_exhausted` is returned generically without identifying
 whose work occupies it. Ranking, totals and refusal classification use the
 same home constraint and cannot leak another user's session details.
@@ -14528,7 +14539,10 @@ confirmation and claim release. A swap by the **same** session into an
 already-held canonical target may reuse the existing hold without replacing
 its token; rejection of that later command does not release the earlier hold.
 `home_conflict` keeps its fixed message and reveals neither hold nor session
-identity to the caller. A successful swap or rollback callback cannot clear a
+identity to the caller. *(Amendment 124, DRAFT, not signed.)* Except `reason: "teardown_pending"` (§Session lifecycle
+fields, "The teardown bound"), which has its own message and says only that the caller's last
+session on this home has not finished closing.
+A successful swap or rollback callback cannot clear a
 hold because the current callback does not identify the operation. Only a
 terminal report on the claim-owner host's authenticated connection with
 `terminal_home_cleanup_v1` may clear that historical session's holds, including

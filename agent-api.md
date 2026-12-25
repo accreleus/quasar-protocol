@@ -2774,12 +2774,13 @@ exit cloud sync, the app container's stop, the pipelines. It is not a limit per 
   the default window that reaches the teardown within 28 s of the stop therefore waits the
   whole 30 s. One that reaches it later waits less, down to nothing: that is a stop which
   arrived while the agent was inside an app swap, which it finishes or abandons first. So does
-  one with a window above 24 s; from 39 s the kept-back time alone exceeds the deadline, and the
+  one with a window above 24 s; from 39 s the kept-back time takes the whole deadline, and the
   forced stop below can cut the window short. The game is still asked to quit, and the
   container stop that follows gives it that stop's own window.
 - **At the deadline**, checked on each heartbeat while the agent is connected, an agent whose
   teardown has not finished stops the session's app containers itself, by the engine's stop and
-  then its kill, and asks again every 30 s until none is left. This is what takes the home's
+  then its kill, and asks again every 30 s until the teardown has finished: a teardown stuck
+  before its launch can still start a container. This is what takes the home's
   mount away when the teardown is stuck somewhere else.
 - **What it reports.** Nothing new and nothing early. The terminal `session_state` is sent only
   when the teardown has in fact finished, and with `terminal_home_cleanup_v1` only when the
