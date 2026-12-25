@@ -1361,7 +1361,7 @@ distinction, to avoid user enumeration).
 > the optional `X-Quasar-Client-Version` header — see §Client version gate on
 > bearer-authenticated endpoints. The login shape above is unchanged.***
 
-> *(Amendment 131, DRAFT, not signed, accreleus/quasar-protocol#11. P9-08's rule as it shipped; no
+> *(Amendment 131, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#11. P9-08's rule as it shipped; no
 > behaviour change.)* **The gate at login.** With a floor configured, login answers `426 client_too_old`, with
 > the body shown in §Client version gate on bearer-authenticated endpoints, when `client_version` is
 > below the floor, or is not empty and not a valid version. An absent or empty `client_version` is

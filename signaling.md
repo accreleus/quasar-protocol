@@ -435,7 +435,7 @@ Two bounded recovery paths are defined:
     passes (120 s by default) or it sees the association end. An attach within that time is
     served.
 
-  *(Amendment 131, DRAFT, not signed, accreleus/quasar-protocol#17. Rows R1, R4, R8, G0–G2 and
+  *(Amendment 131, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#17. Rows R1, R4, R8, G0–G2 and
   G11 of `signaling-transport-failed.md`; no behaviour change.)* **An attach while the session is
   still starting.** A transport sends its first `offer` unasked. If no signaling socket is attached at that
   moment, the control plane keeps the offer and delivers it to the next one that attaches
