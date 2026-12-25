@@ -2421,6 +2421,23 @@ paths:
         "202": { description: Accepted. }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/sessions/{id}/trace/frames:
+    parameters: [ { $ref: "#/components/parameters/PathId" } ]
+    post:
+      tags: [sessions]
+      summary: Client uploads one chunk of its session's per-frame records (owner or admin).
+      description: "Amendment 126. Accepted until 10 minutes after the session ended. A chunk the session already holds is accepted and not stored again. 16 posts at once, then one per 2 s; after a 429 the same chunk may be sent again 2 s later. A body over 384 KiB is 400."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TraceFramesRequest" } } }
+      responses:
+        "202": { description: Accepted. }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: "conflict — the session already holds 16 chunks, or ended more than 10 minutes ago." , content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   # ─── users (admin) ───────────────────────────────────────────────────────
   /v1/users:
@@ -4711,6 +4728,23 @@ paths:
       x-required-role: admin
       responses:
         "200": { description: OK. , content: { application/json: { schema: { $ref: "#/components/schemas/Capture" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /v1/admin/sessions/{id}/trace/frames:
+    parameters:
+      - { $ref: "#/components/parameters/PathId" }
+      - { name: from, in: query, schema: { type: integer }, description: "Window start, unix ms, against each frame's ts_unix_ms. Same default (5 min) and clamp ([2,10] min) as the diagnostic bundle." }
+      - { name: to, in: query, schema: { type: integer }, description: "Window end, unix ms." }
+      - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 20000, default: 5000 } }
+      - { name: cursor, in: query, schema: { type: string } }
+    get:
+      tags: [admin]
+      summary: A session's per-frame client records, decoded, oldest arrival first.
+      description: "Amendment 126. A value the client did not measure is null, never 0."
+      x-required-role: admin
+      responses:
+        "200": { description: OK. , content: { application/json: { schema: { $ref: "#/components/schemas/TraceFramesResponse" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -11285,6 +11319,22 @@ components:
               ts_unix_ms: { type: integer }
               type: { type: string, enum: [playout.changed, client.freeze_detected, client.visibility_changed, webrtc.state_changed, bench.window] }
               payload: { type: object, additionalProperties: true }
+    TraceFramesRequest:
+      type: object
+      description: "POST /v1/sessions/{id}/trace/frames body (amendment 126): at most 384 KiB. The 28-byte record is in control-api.md."
+      required: [view, v, transport, base_unix_ms, chunk, chunks, overwritten, record_bytes, data]
+      properties:
+        client: { type: string, enum: [browser, native], description: "Optional reporter discriminator. Absent ⇒ browser." }
+        view: { type: string, format: uuid, description: "One per recording. client, transport, chunks and overwritten are the same in every chunk of a view." }
+        v: { type: integer, enum: [1] }
+        transport: { type: string, enum: [webtransport, webrtc] }
+        base_unix_ms: { type: number, description: "The client clock that client_offset_ms is measured against. This chunk's arrival times count from it." }
+        base_capture_us: { type: integer, format: int64, minimum: 0, maximum: 9007199254740992, description: "Agent's wall clock, Unix microseconds. This chunk's capture times count from it. WebTransport only." }
+        chunk: { type: integer, minimum: 0, maximum: 15 }
+        chunks: { type: integer, minimum: 1, maximum: 16 }
+        overwritten: { type: integer, minimum: 0, description: "Records the client's bounded buffer dropped, oldest first." }
+        record_bytes: { type: integer, enum: [28] }
+        data: { type: string, format: byte, description: "Whole little-endian records, at most 256 KiB decoded." }
     TraceClockRequest:
       type: object
       description: "POST /v1/sessions/{id}/trace/clock body (ST-05). Both values required + finite; uncertainty non-negative."
@@ -11347,6 +11397,53 @@ components:
         events:
           type: array
           items: { $ref: "#/components/schemas/TraceEvent" }
+    TraceFramesResponse:
+      type: object
+      description: "GET /v1/admin/sessions/{id}/trace/frames (amendment 126)."
+      required: [session_id, window, clock, views, frames, next_cursor]
+      properties:
+        session_id: { type: string, format: uuid }
+        window: { $ref: "#/components/schemas/TraceWindow" }
+        clock: { $ref: "#/components/schemas/TraceClock" }
+        views:
+          type: array
+          items: { $ref: "#/components/schemas/TraceFramesView" }
+        frames:
+          type: array
+          items: { $ref: "#/components/schemas/TraceFrame" }
+        next_cursor: { type: [string, "null"] }
+    TraceFramesView:
+      type: object
+      required: [view, client, transport, chunks, received, overwritten]
+      properties:
+        view: { type: string, format: uuid }
+        client: { type: string, enum: [browser, native] }
+        transport: { type: string, enum: [webtransport, webrtc] }
+        chunks: { type: integer }
+        received: { type: array, items: { type: integer }, description: "Chunk indices held; one missing never arrived." }
+        overwritten: { type: integer }
+    TraceFrame:
+      type: object
+      description: "One video frame as the client saw it. Null means not measured."
+      required: [view, seq, ts_unix_ms, host_ts_unix_ms, capture_ts_unix_ms, rtp_timestamp, last_arrival_ms, decode_in_ms, decode_ms, present_ms, size_bytes, lost, repaired, keyframe, incomplete, overdrawn, hidden]
+      properties:
+        view: { type: integer, description: "Index into views." }
+        seq: { type: [integer, "null"], format: int64, description: "WebTransport: the unwrapped frame number, one per frame sent. WebRTC: the browser's presentedFrames; a gap is not a lost frame." }
+        ts_unix_ms: { type: number, description: "First arrival, client clock." }
+        host_ts_unix_ms: { type: [number, "null"], description: "The same instant on the host's clock; null while the clock offset is unmeasured." }
+        capture_ts_unix_ms: { type: [number, "null"], description: "The frame's capture_us to 0.1 ms, host clock. WebTransport only." }
+        rtp_timestamp: { type: [integer, "null"], format: int64, description: "WebRTC only." }
+        last_arrival_ms: { type: [number, "null"], description: "The last fragment or the repair that rebuilt it, after ts_unix_ms. 6553.4 means that or more, here and in the other durations." }
+        decode_in_ms: { type: [number, "null"], description: "After ts_unix_ms." }
+        decode_ms: { type: [number, "null"], description: "Length of the decode." }
+        present_ms: { type: [number, "null"], description: "After ts_unix_ms; null when the frame was never shown." }
+        size_bytes: { type: [integer, "null"], format: int64, description: "Payload held, rebuilt fragments included." }
+        lost: { type: [integer, "null"], description: "Fragments; 254 means that or more." }
+        repaired: { type: [integer, "null"], description: "Fragments; 254 means that or more." }
+        keyframe: { type: boolean }
+        incomplete: { type: boolean }
+        overdrawn: { type: boolean }
+        hidden: { type: boolean }
     TraceAnnotationRequest:
       type: object
       description: "POST /v1/admin/sessions/{id}/trace/annotations body (§B.4)."
