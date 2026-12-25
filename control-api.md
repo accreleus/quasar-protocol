@@ -7437,7 +7437,7 @@ All of it is computed under the share locks of §Usable, *(Amendment 132, signed
 accreleus/quasar-protocol#29 item 24)* just before the assign is sent (§Usable, "Where it is
 evaluated"), not in the scheduling transaction.
 *(Amendment 134, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1886: a behaviour change; every such launch used to start without its tools.)*
-For a launch that adopts nothing, if that read fails or takes more than 2 s, the control plane sends
+If that read fails or takes more than 2 s, the control plane sends
 no `compat_tools` and records nothing, and what follows depends on the game's per-game mapping as placement read it:
 - The mapping named a **GE** tool: the session ends `failed`, as when the tool stops being usable
   after placement (§Effective mapping, "Placement"): `error_message` starts `compat_tool_missing: `
@@ -7446,15 +7446,23 @@ no `compat_tools` and records nothing, and what follows depends on the game's pe
 - Any other launch (no per-game mapping, a mapping to a Valve tool, the Steam parent app itself, a
   parked start) starts with Steam's own default.
 
-For a launch that adopts nothing, the same split holds when the connection the assign would go out on does not advertise
+The same split holds when the connection the assign would go out on does not advertise
 `compat_tools_v1` (the host's agent was replaced by an older one after placement): a launch whose
 mapping named a GE tool ends `failed` as above, and `error_message` says the host's agent is too old.
 Any other launch starts with no `compat_tools`.
 
-An adoption does not take this read: it keeps the parked session's tools (§Hot Loading). Its
-`compat_tools` comes from an earlier read without the locks, and the agent uses it only if it builds
-the session fresh; the block is omitted when that read fails or the connection does not advertise
-`compat_tools_v1`. The control plane records `mount` on the session (`schema.md` `sessions.compat_tool_names`). Template
+*(Amendment 141, DRAFT, not signed, accreleus/quasar#1908: a behaviour change; a take-over used to send no `compat_tools` in these cases.)*
+Both paragraphs above cover an adoption too (§Hot Loading). The agent uses an adoption's
+`compat_tools` only if it builds the session fresh, which the control plane cannot know when it
+sends the assign. So a launch whose mapping named a GE tool is refused even when the adoption would
+have worked, and it is also refused when that tool stopped being usable on the host after the claim.
+Such an adoption takes the read above under the locks. The `compat_tools` of any other adoption
+comes from an earlier read without them, and is omitted when that read fails or the connection does
+not advertise `compat_tools_v1`; the adopted Steam keeps the tools it mounted. A refused take-over stops the parked session as any assign failure
+does (§Warm Steam, "Claim"), so a new launch can answer `503` until that Steam has stopped.
+
+The control plane records `mount` on the session (`schema.md` `sessions.compat_tool_names`); an adopting session keeps the
+names its claim copied instead (§Hot Loading). Template
 preparation runs never receive
 `compat_tools`, so no mapping is baked into a template.
 
