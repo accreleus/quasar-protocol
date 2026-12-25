@@ -47,6 +47,51 @@ Ping/pong over the same channel establishes the client<->host clock offset so gl
 ```
 Offset ~= `ts - (tc + RTT/2)`, RTT from matched ping/pong. Combine with a frame-index overlay on the video (rendered host-side, read client-side on decode) to attribute latency to encode / network+pacing / jitter buffer / decode+display.
 
+### `pong.frames`: the host's frame counters
+> **Amendment 122, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation** (accreleus/quasar#1868). Additive: one optional object on
+> the host's `pong`. It lets a client tell a host that stopped producing video from a transport
+> that stopped delivering it. The same object rides the WebTransport `pong`
+> (`transport-webtransport.md` §Ping and pong).
+
+```json
+{ "t": "pong", "id": 17, "tc": 123456.7, "ts": 998877.1, "frames": { "captured": 48211, "encoded": 48207 } }
+```
+
+- `frames.captured` (unsigned integer): video frames the session's capture has produced, counted
+  from a start the host chooses (a session that adopts a warm runtime may start above zero).
+- `frames.encoded` (unsigned integer): video frames that have left the encoder of the stream the
+  session's client is sent, counted from the same kind of start. On a session streaming PyroWave
+  (`codec-pyrowave.md`) that is the PyroWave encoder, otherwise the session's H.264, H.265 or AV1
+  encoder.
+
+Both members are present whenever the object is. A host that cannot count encoded frames for a
+session omits `frames` rather than send a counter it is not counting. Neither ever decreases within one
+session, across an app swap, a size or rate step, a codec switch and a rebuilt encoder alike. The
+value itself means nothing, only its change between two `pong`s; and the two are counted at
+different points, so a client compares each with its own earlier value, never one with the other.
+
+What a client may conclude from two `pong`s of one session:
+
+- **`encoded` is larger in the later one, and no video arrived between them:** the host's encoder
+  is producing video. Over one pair the newest frames can still be on their way, because a `pong`
+  can overtake them; over several pairs, with `encoded` larger each time and still no video, what
+  keeps it from this client is after the encoder: the host's sender (which may be holding video
+  back from this client, as after a take-over or until a key frame), the transport or the path.
+- **`captured` is larger and `encoded` is not:** the host captured frames that had not left its
+  encoder by the later `pong`. Over one pair that can be a frame still being encoded; over several
+  it is a host whose encoder is stalled or being rebuilt.
+- **Neither is larger:** nothing, by itself. A host makes no promise about how often it produces a
+  frame, and an unchanged screen may produce none.
+
+This object changes no other rule. Nothing in amendment 111 reads it: the rows of
+`signaling-transport-failed.md` (C13, C15 among them) and every client rule there are as they
+were, and no rule of this document or of `signaling.md` depends on it.
+
+**Mixed versions.** There is no negotiation. A host that predates this amendment sends `pong`
+without `frames`, and a host MAY omit it from any `pong`; a client reads a missing `frames` as
+"not reported" and concludes nothing from it. A client that predates this amendment ignores the
+field (§Coordinate + code conventions: a client tolerates additive fields).
+
 ## Host-side mapping (reference)
 The host translates each message to a compositor input call (`gst-wayland-display`):
 - `mm` -> pointer_motion(dx,dy);  `ma` -> pointer_motion_absolute(x*w, y*h)

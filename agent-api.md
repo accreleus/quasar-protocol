@@ -683,6 +683,23 @@ and `session_state.end_reason`, and the control plane sends `swap_id`, only on a
 both sides said so. Like every capability it is bound to the connection epoch and every reconnect
 replaces it.
 
+**Media-client capability.** *(Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1867.)* An agent
+that implements §`media_client` includes `"media_client_v1": true` in `register`. Absent or false
+means unsupported. A control plane that implements the amendment echoes `"media_client_v1": true`
+in `registered` (§`registered`); the agent sends `media_client` only on a connection where both
+sides said so. Like every capability it is bound to the connection epoch and every reconnect
+replaces it.
+
+**Idle-reap `stopping` capability.** *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1862.)* An agent that
+implements "Amendment 123" of §`session_state` includes `"idle_reap_stopping_v1": true` in
+`register`. Absent or false means unsupported. A control plane that stores that report as
+`control-api.md` §Session lifecycle fields says ("With `idle_reap_stopping_v1`") echoes
+`"idle_reap_stopping_v1": true` in `registered` (§`registered`), and only beside
+`"session_lifecycle_v1": true`: the report carries `end_reason`, so the capability means nothing
+without that one, and an agent reads the echo only beside it. The agent sends the `stopping` of
+that amendment only on a connection where both sides said so. Like every capability it is bound to
+the connection epoch and every reconnect replaces it.
+
 **Adopt-across-transports capability.** *(Amendment 106, accreleus/quasar#1214.)* An agent that
 does step (d) of an adoption (§`session_assign`, `adopt_session_id`, "An agent that advertised
 `adopt_restream_transport_v1`") includes `"adopt_restream_transport_v1": true` in `register`.
@@ -1268,7 +1285,7 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   discards the value and the payload. When it accepts, it builds the user's text from those
 >   two and discards the report's `error`, `detail` and `app_log_tail`
 >   (`control-api.md` §Library drives, "At launch"). **Never load-bearing for lifecycle**: state transitions key on `state` alone,
->   never on `reason_code`.
+>   never on `reason_code`. *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: one exception, "Amendment 123" below.)*
 >   *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 >   Also defined: `"client_never_connected"`, on the `failed` report of the idle reap of a session
 >   no client's media transport ever connected to (`control-api.md` §Session lifecycle fields,
@@ -1385,11 +1402,16 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   answering a `session_stop` (the control plane already wrote its reason). The control plane
 >   keeps the first reason it recorded; a later one is ignored. Like `reason_code`, never
 >   load-bearing for lifecycle.
+>   *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: one exception, the row's `end_reason` is read together with
+>   `reason_code` for one transition, "Amendment 123" below.)*
 >   *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 >   The idle reap of a session no client's media transport ever connected to sends no `stopping`:
 >   its `failed`, sent once the session is torn down, carries `end_reason: idle_timeout`
 >   (`control-api.md` §Session lifecycle fields, "`idle_timeout` on a session no client attached
 >   to"). Every other idle reap sends `stopping` first, as before.
+>   *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1862: the sentence "sends no `stopping`" above is
+>   amended. It holds on a connection without `idle_reap_stopping_v1`. With it, this reap sends
+>   `stopping` first too: "Amendment 123" below.)*
 > - **`swap_id`: string (uuid)** on every report of a swap's progress or resolution: `swapping`,
 >   the success report, `swap failed; rolled back`, and a `failed` or ending report caused by the
 >   swap. It echoes the `swap_id` of the `session_swap_app` being reported.
@@ -1419,6 +1441,55 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >     without the capability) resolves by unstamped reports as before.
 >
 >   On a connection without the capability nothing else changes.
+
+> **Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation — the never-connected idle reap reports `stopping`
+> (accreleus/quasar#1862).** *Additive: one capability (§`register`) and one report, which an
+> agent already sends for every other idle reap. No new field or value.* It amends one sentence
+> of the erratum to amendment 117 above ("The idle reap of a session no client's media transport
+> ever connected to sends no `stopping`"): that sentence now holds only on a connection without
+> the capability. The reason for it is unchanged there: a control plane without the capability
+> stores a `failed` that follows a `stopping` as `stopped`.
+>
+> On a connection where `idle_reap_stopping_v1` was advertised and echoed, an agent that decides
+> the idle reap of a session no client's media transport ever connected to sends, in this order:
+> 1. `session_state` with `state: "stopping"` and `end_reason: "idle_timeout"`, at once, before it
+>    tears anything down. `detail` is free text as on any `stopping`; no `error`, no
+>    `reason_code`.
+> 2. No other `session_state` for the session while it tears it down (the app's stop window and a
+>    cloud sync at exit included). Metrics, lifecycle snapshots and trace events continue as for
+>    any stopping session.
+> 3. The `failed` of the erratum, unchanged: `error: "idle: transport never established"`,
+>    `reason_code: "client_never_connected"`, and the RH05 terminal proof where the agent sends
+>    one. It may repeat `end_reason: "idle_timeout"`; the control plane keeps the first.
+>
+> The agent sends the `stopping` only on a connection that echoed the capability. On one without
+> the echo it sends none and the `failed` alone follows. A `stopping` raised while the agent holds
+> no connection waits for the next one and follows the same rule there, so it can reach the control
+> plane after the teardown began; the `failed` still follows it.
+> The `failed` is the same report either way; what a reconnect between
+> the two reports does to the row is in `control-api.md` §Session lifecycle fields ("The agent's
+> connection ends during the teardown"). Every other report is unchanged: the idle reap of a
+> session that streamed sends `stopping`, then a `failed` with no `reason_code`; a held game
+> exit sends no `stopping`.
+>
+> **The `stopping` carries no `error` and no `reason_code`.** Both stay on the `failed` alone:
+> "`error` is set (string) only with `failed`" and `reason_code` is "present only on a terminal
+> report" (above), and `schema.md` keeps `sessions.failure_code` "NULL ... for every non-failed
+> session". So the control plane has the code and the text only from the `failed`.
+>
+> **A `session_stop` during this teardown changes nothing.** The control plane sends one when a
+> client stops the session (`DELETE /v1/sessions/{id}`) or when it repeats a stop. The agent acks
+> it, as it acks a repeated stop of any session it is already tearing down, and still sends the
+> `failed` with `reason_code: "client_never_connected"`, not a `stopped`. A `session_stop` that
+> arrives before the agent decides the reap is an ordinary stop: the agent sends no idle-reap
+> report at all.
+>
+> **`reason_code` and the row's `end_reason` are read for this one transition.** The rule above,
+> "state transitions key on `state` alone, never on `reason_code`", gets one exception: the
+> control plane stores this `failed` as `failed` although the row is `stopping`, and tells it
+> from every other `failed` on a `stopping` row by `reason_code: "client_never_connected"`
+> together with the row's `end_reason` (`control-api.md` §Session lifecycle fields, "With
+> `idle_reap_stopping_v1`"). No other transition reads either.
 
 ### `session_lifecycle` — the agent's lifecycle snapshot of one session (amendment 108)
 > *Additive amendment (accreleus/quasar-protocol#87, signed off 2026-12-08). A new upstream
@@ -1485,6 +1556,87 @@ one the agent's host does not hold, is dropped.
 An agent that restarted and can no longer tell which swap a surviving session last received sends
 no snapshot for it; that session's reveal then follows the control plane's backstop
 (`control-api.md` §Session lifecycle fields, "Reveal backstop") until its next swap.
+
+### `media_client` — a WebTransport client attached to a session, or left it (amendment 121, accreleus/quasar#1867)
+> **Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.** *Additive. A new upstream message, sent only on a
+> connection where `media_client_v1` was advertised and echoed (§`register`). Fire-and-forget (no
+> `ack`). It carries no session-state authority and changes nothing about the session: it only
+> feeds `attachment` on the session read (`control-api.md` §`attachment`).*
+
+```json
+{
+  "type": "media_client",
+  "session_id": "<uuid>",
+  "transport": "webtransport",
+  "state": "attached",
+  "token_hash": "<hex sha-256>"
+}
+```
+- **`transport`** — always `"webtransport"`. A WebRTC client is not reported: the control plane
+  holds its signaling socket and sees it attach and leave itself.
+- **`state`** — `"attached"` or `"detached"`.
+- **`token_hash`** — the hash of the transport token a connection's `hello` redeemed: the
+  `wt_token_hash` the control plane gave the agent (`session_assign`, `session_transport_token`),
+  lowercase hex. It names the connection. Required on `attached`, and on a `detached` that ends
+  a connection, which says by it which `attached` it ends. Omitted on a `detached` that reports
+  a session with no client (cases 1 and 4).
+
+**When it is sent:**
+1. `detached` with no `token_hash`, once for each WebTransport session the agent is assigned
+   (`session_assign`), one it cannot serve included, after the `ack` and before any `attached`
+   for it: no client has attached. No latency is promised: the session reads `null` until it
+   arrives.
+2. `attached`, once, when the agent accepts a `hello` (`transport-webtransport.md` §Hello), in the
+   step that spends the token. A `hello` that takes the session over from another connection
+   (§Takeover there) is an `attached` like any other.
+3. `detached` with that connection's `token_hash`, once, when a connection whose `hello` was
+   accepted ends, whatever ended it: the client closed it, it went quiet, a takeover displaced
+   it, a rebuild sent it away.
+4. after every registration: exactly one message for each live WebTransport session the agent
+   holds, one it cannot serve included. `attached` with the `token_hash` of the session's
+   client, or `detached` with no `token_hash` for a session with no client. The session's client
+   is the connection of the last `hello` accepted, until that connection ends. A connection it
+   displaced is never the client again: when the newest has ended and a displaced one is still
+   closing, the session has no client. The control plane knows nothing of a session on a new
+   connection until this message (below), and a message this one covers is not sent after it.
+
+For one session the agent sends these in the order the events happened, so a takeover reads
+`attached` (the new connection) then `detached` (the displaced one). It sends each promptly. A
+session that has ended owes no `detached`: the control plane forgets a session's client with the
+session.
+
+**Control-plane handling.** A `media_client` is accepted only from the current authenticated
+connection of the session's assigned host, by the check §Signaling relay applies to an agent's
+`signaling`; one for a session that host does not own is dropped. It is also dropped when
+`transport` or `state` is a value the control plane does not know, when an `attached` has no
+`token_hash`, when a `token_hash` is not 64 lowercase hex digits, and when the session is not
+`assigned`, `starting` or `running`, is parked, or was not assigned `transport: "webtransport"`.
+
+For each WebTransport session the control plane keeps what the host's reports on its **current**
+agent connection last said: nothing yet, no client, or one client (its `token_hash`).
+- `attached` — that client is the session's client.
+- `detached` with a `token_hash` — no client, only when that `token_hash` is the kept client's.
+  Any other changes nothing: a session with nothing kept stays "nothing yet", and a displaced
+  connection's `detached` that arrives after the new connection's `attached` never clears the new
+  one.
+- `detached` with no `token_hash` — no client.
+
+A repeat of what is kept changes nothing. While nothing is kept for a session on the host's
+current connection the control plane knows nothing of its client, and the session read says so
+(`attached: null`). A session leaves "nothing yet" only by an `attached` or a `detached` with no
+`token_hash`; from then on the read says what is kept. An `attached` whose device the control
+plane fails to look up (its own storage failed) puts the session back to "nothing yet": the client
+kept before it is no longer the session's. A `detached` with no `token_hash` that the control
+plane cannot check for the same reason is dropped.
+
+That record is held in memory, with the agent connection that reported it. When a host's agent
+connection ends, every session of that host is back to "nothing yet", and the agent's messages
+after its next registration (case 4) say again where each one stands. A control-plane restart is
+the same case: every agent reconnects and reports.
+
+`token_hash` is used for one thing: to find the device the token was minted under (`schema.md`
+`session_tokens.device_id`). An `attached` whose hash matches no transport token of that session is
+still an attach, under no device. **`token_hash` is never serialized to any client**, on any route.
 
 ### `ack` — reply to a downstream command
 ```json
@@ -2115,6 +2267,15 @@ agent still ends them all, on an `owned` host exactly as on a `registry` one.
 *(Amendment 108.)* `"session_lifecycle_v1": true` is present when the agent advertised the
 capability in this connection's `register` and the control plane implements it; absent otherwise.
 An older control plane never sends it, so a newer agent stays on the pre-amendment wire.
+
+*(Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.)* `"media_client_v1": true` is present when the agent
+advertised the capability in this connection's `register` and the control plane implements it;
+absent otherwise.
+
+*(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation.)* `"idle_reap_stopping_v1": true` is present when the agent
+advertised the capability in this connection's `register`, the control plane implements it, and
+this `registered` carries `"session_lifecycle_v1": true`; absent otherwise. An older control plane
+never sends it, so a newer agent sends no `stopping` for that reap.
 
 ### `session_assign` — reserve + prepare (control plane has already reserved in Postgres)
 The scheduler has picked this host+GPU and written the reservation to the `sessions`/`gpus`
@@ -2854,7 +3015,9 @@ changes nothing here. No message changes.
 ```
 `reason` ∈ `user_requested | idle_timeout | host_draining | admin | error | entitlement_revoked`.
 The agent tears down and reports `session_state: stopping` → `stopped`. The reservation is
-released when `stopped` arrives. *(Amendment 23, #503, signed off by the operator 2026-10-10:
+released when `stopped` arrives. *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: a `session_stop` that arrives
+during the never-connected idle reap's teardown is followed by that reap's `failed` instead,
+§`session_state`, "Amendment 123".)* *(Amendment 23, #503, signed off by the operator 2026-10-10:
 `entitlement_revoked` is sent when the session's owner lost access to its app, `control-api.md`
 §Derived tiles. Additive: `reason` is informational, and an agent tears down the same way
 whatever its value. A stop the agent did not take is sent again, §Reconnection &
