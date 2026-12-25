@@ -10929,7 +10929,7 @@ into a pending row nothing could ever claim.
 >
 > *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* *Relaxes amendment 116 (accreleus/quasar#1831): one more
 > field, `aliases` (`add_aliases` and `remove_aliases` on the `PATCH`), two more `reason` words, one optional key in the
-> agent's failure (`library_drive.path`), one more activity row (`library_drive.refused`), one column (`schema.md`, 0135), and "Which names are
+> agent's failure (`library_drive.path`), one more activity row (`library_drive.refused`), one column (`schema.md`, 0134 *(Erratum, DRAFT not signed; was 0135)*), and "Which names are
 > compared", which replaces the check of what the engine bound. Amendment 116 has been in no
 > release, so no behaviour migrates.*
 
@@ -11371,7 +11371,7 @@ section's first two routes are one such item, so they pair the two as well, to a
 
 > *Additive and admin-gated (accreleus/quasar#1887): three admin routes, one field on the items
 > of the folder list, a seventh carry rule, more `reason` words on their `409`s and one migration
-> (`schema.md`, 0134). The agent side is `agent-api.md` amendment 140: one `register` capability,
+> (`schema.md`, assigned at landing *(Erratum, DRAFT not signed; was 0134)*). The agent side is `agent-api.md` amendment 140: one `register` capability,
 > one command and one result. `session_assign` and `session_swap_app` do not change.*
 
 An admin can give one user a Steam library that already exists on the drive's host. It becomes
