@@ -1461,43 +1461,56 @@ no snapshot for it; that session's reveal then follows the control plane's backs
 - **`transport`** — always `"webtransport"`. A WebRTC client is not reported: the control plane
   holds its signaling socket and sees it attach and leave itself.
 - **`state`** — `"attached"` or `"detached"`.
-- **`token_hash`** — the hash of the transport token that connection's `hello` redeemed: the
+- **`token_hash`** — the hash of the transport token a connection's `hello` redeemed: the
   `wt_token_hash` the control plane gave the agent (`session_assign`, `session_transport_token`),
-  lowercase hex. It names the connection, so it is present on both states: a `detached` says
-  which `attached` it ends.
+  lowercase hex. It names the connection. Required on `attached`, and on a `detached` that ends
+  a connection, which says by it which `attached` it ends. Omitted on a `detached` that reports
+  a session with no client (cases 1 and 4).
 
 **When it is sent:**
-1. `attached`, once, when the agent accepts a `hello` (`transport-webtransport.md` §Hello), in the
+1. `detached` with no `token_hash`, once for each WebTransport session the agent is assigned
+   (`session_assign`), before any `attached` for it: the agent holds the session and no client
+   has attached.
+2. `attached`, once, when the agent accepts a `hello` (`transport-webtransport.md` §Hello), in the
    step that spends the token. A `hello` that takes the session over from another connection
    (§Takeover there) is an `attached` like any other.
-2. `detached`, once, when a connection whose `hello` was accepted ends, whatever ended it: the
-   client closed it, it went quiet, a takeover displaced it, a rebuild sent it away.
-3. after every registration: `attached` again for each connection attached at that moment, each
-   session's in the order they attached. The control plane forgot them with the old connection
-   (below).
+3. `detached` with that connection's `token_hash`, once, when a connection whose `hello` was
+   accepted ends, whatever ended it: the client closed it, it went quiet, a takeover displaced
+   it, a rebuild sent it away.
+4. after every registration: exactly one message for each live WebTransport session the agent
+   holds. `attached` with the `token_hash` of the session's client (of the last `hello`
+   accepted, where a displaced connection has not ended yet), or `detached` with no
+   `token_hash` for a session with no client. The control plane knows nothing of a session on a
+   new connection until this message (below).
 
 For one session the agent sends these in the order the events happened, so a takeover reads
-`attached` (the new connection) then `detached` (the displaced one). It sends each soon after
-the event, not in the same step, and no latency is promised. A session that has ended owes no
-`detached`: the control plane forgets a session's client with the session.
+`attached` (the new connection) then `detached` (the displaced one). It sends each promptly. A
+session that has ended owes no `detached`: the control plane forgets a session's client with the
+session.
 
 **Control-plane handling.** A `media_client` is accepted only from the current authenticated
 connection of the session's assigned host, by the check §Signaling relay applies to an agent's
 `signaling`; one for a session that host does not own is dropped. It is also dropped when
-`transport` or `state` is a value the control plane does not know, when `token_hash` is not 64
-lowercase hex digits, and when the session is not `assigned`, `starting` or `running`, is parked,
-or was not assigned `transport: "webtransport"`.
+`transport` or `state` is a value the control plane does not know, when an `attached` has no
+`token_hash`, when a `token_hash` is not 64 lowercase hex digits, and when the session is not
+`assigned`, `starting` or `running`, is parked, or was not assigned `transport: "webtransport"`.
 
-The control plane keeps, for each session, at most one WebTransport client: the `token_hash` of
-the last `attached` it accepted. A `detached` clears it only when its `token_hash` is the kept
-one; any other `detached` changes nothing, so a displaced connection's `detached` that arrives
-after the new connection's `attached` never clears the new one. A repeat of the kept `attached`
-changes nothing.
+For each WebTransport session the control plane keeps what the host's reports on its **current**
+agent connection last said: nothing yet, no client, or one client (its `token_hash`).
+- `attached` — that client is the session's client.
+- `detached` with a `token_hash` — no client, but only when that `token_hash` is the kept
+  client's. Any other changes nothing, so a displaced connection's `detached` that arrives after
+  the new connection's `attached` never clears the new one.
+- `detached` with no `token_hash` — no client.
+
+A repeat of what is kept changes nothing. Until the control plane has accepted a `media_client`
+for a session on the host's current connection it knows nothing of that session's client, and the
+session read says so (`attached: null`); from then on the read says what the last one said.
 
 That record is held in memory, with the agent connection that reported it. When a host's agent
-connection ends, the control plane forgets every WebTransport client that host reported; the
-agent's re-send (case 3) restores them on its next connection. A control-plane restart is the
-same case: every agent reconnects and re-sends.
+connection ends, every session of that host is back to "nothing yet", and the agent's messages
+after its next registration (case 4) say again where each one stands. A control-plane restart is
+the same case: every agent reconnects and reports.
 
 `token_hash` is used for one thing: to find the device the token was minted under (`schema.md`
 `session_tokens.device_id`). An `attached` whose hash matches no transport token of that session is

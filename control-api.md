@@ -5180,8 +5180,8 @@ exactly while either holds:
   session on `/v1/signal` (`signaling-transport-failed.md` §0), from the instant its token is
   consumed and the socket registered, until that socket closes, whoever closes it and for
   whatever reason.
-- **A WebTransport client:** the session's host reported one `attached` and has not reported it
-  `detached`, on that host's current agent connection (`agent-api.md` §`media_client`).
+- **A WebTransport client:** the last `media_client` the session's host sent for it on that
+  host's current agent connection says a client is attached (`agent-api.md` §`media_client`).
 
 It says that a client holds the session's signaling or its media connection. It does not say that
 media is flowing: the control plane never sees media.
@@ -5197,28 +5197,34 @@ media is flowing: the control plane never sees media.
 | `transport: "webtransport"` session, a signaling attachment is current (the client fell back to WebRTC, §Transport fallback) | `true` | per the device rule |
 | `transport: "webtransport"` session in `assigned`, `starting` or `running`, its host reported a WebTransport client | `true` | per the device rule |
 | the same, WebTransport takeover (a second `hello` is accepted) | `true` throughout: the new client is current from its `attached`, and the displaced one's `detached` changes nothing | moves to the new client's device with its `attached` |
-| the same, neither kind of client, the host's current agent connection has `media_client_v1` | `false` | `null` |
-| the same, neither kind of client, the host's agent is disconnected or its connection lacks `media_client_v1` | `null` | `null` |
+| the same, no signaling attachment, the host's last `media_client` for the session on its current agent connection says no client | `false` | `null` |
+| the same, no signaling attachment, no `media_client` for the session on the host's current agent connection yet (the host is disconnected, has registered and not reported on the session yet, or its agent does not report) | `null` | `null` |
 | a parked session (`kind: "parked"`): it has no viewer by construction | `false` | `null` |
 | `stopping`, `stopped` or `failed` | `false`, whatever sockets are still closing | `null` |
 
 **WebTransport.** A WebTransport client attaches to the agent, not to the control plane: its
 token is redeemed by the agent with no control-plane round trip (`transport-webtransport.md`
 §Authentication and tokens). The control plane learns of it only from the host's `media_client`
-reports, which it holds in memory with the agent connection that made them:
-- A host whose current connection did not negotiate `media_client_v1` reports nothing. Its live
-  WebTransport session with no signaling attachment reads `attached: null`, never `false`. A
-  client reads `null` as "unknown", not as "nobody".
-- When a host's agent connection ends, the control plane forgets every WebTransport client that
-  host reported. Those sessions read `null` while the host is disconnected. On the next connection
-  the agent reports again every client attached then, and each session reads `true` again from
-  that report; a session with a client may read `false` between the registration and that report,
-  which follows it on the same connection.
+reports, which it holds in memory with the agent connection that made them. For a live
+WebTransport session with no signaling attachment:
+- Until the control plane has received a `media_client` for the session on the host's current
+  agent connection, the session reads `attached: null`, never `false`. A client reads `null` as
+  "unknown", not as "nobody". After that it reads what the last one said: `true` for `attached`,
+  `false` for `detached`.
+- The agent reports a session with no client once it is assigned it, so a new session reads
+  `null` only until that report, then `false` until its client's `hello`.
+- When a host's agent connection ends, every session of that host is unknown again and reads
+  `null`. After its next registration the agent sends one `media_client` for each live
+  WebTransport session it holds, with a client or without, and each session reads `true` or
+  `false` from its own message. No session reads `false` in between.
+- A host whose agent does not implement `media_client` never reports, so its sessions stay `null`.
 - A mint is not an attach: a transport token that no `hello` has redeemed changes nothing here.
 
 When a session has both a signaling attachment and a WebTransport client (a fallback or a
-takeover across transports, until the displaced one closes), `this_device` follows the one that
-attached later.
+takeover across transports, until the displaced one closes), the one that attached later is the
+attached client and decides `this_device`. When that one detaches while the other is still
+attached, the other is the attached client again: `attached` stays `true` and `this_device`
+follows it.
 
 **This device.** The control plane records, on each signaling token and each transport token,
 the `user_devices` row the bearer token that minted it was bound to (the launch for the first
@@ -5251,7 +5257,7 @@ session reads `attached: false` until its client attaches again (the in-place re
 `signaling.md`), even while its media still flows peer to peer. That is the true state of what
 `attached` names there: no client holds the session's signaling. A WebTransport client is not a
 socket here, and a restart does not end it: its session reads `null` until its host's agent
-reconnects and reports it again. The device recorded on a token is stored, so a token minted
+reconnects and reports on it, then `true` or `false` as that report says. The device recorded on a token is stored, so a token minted
 before the restart and attached with after it still knows its device.
 
 **`revision`.** `attachment` is part of the served envelope, with one qualification to amendment
@@ -5268,7 +5274,7 @@ a stale attachment. A host's agent connection ending or returning already yields
 **Mixed versions.** *Older server, newer client:* `attachment` is absent; the client shows nothing
 that depends on it. *Newer server, older client:* the client ignores the field. *Older agent,
 newer control plane:* the agent never advertises `media_client_v1`, is sent nothing new, and its
-WebTransport sessions read `attached: null` as above. *Newer agent, older control plane:* the
+WebTransport sessions with no signaling attachment read `attached: null`. *Newer agent, older control plane:* the
 capability is not echoed, so the agent sends no `media_client`.
 
 #### `kind` / `launch_progress` — parked sessions and shader progress (amendment 39, #759)

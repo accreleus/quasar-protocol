@@ -6651,8 +6651,8 @@ components:
             true while a client signaling WebSocket is attached to the session, or its host
             reports a WebTransport client attached. false when neither is, and on a pending,
             parked, stopping or ended session. null when the server cannot tell: a live
-            WebTransport session with no signaling attachment whose host is disconnected or does
-            not report WebTransport clients.
+            WebTransport session with no signaling attachment that its host has not reported on
+            over its current agent connection.
         this_device:
           type: [boolean, "null"]
           description: >-
