@@ -1252,7 +1252,7 @@ signaling (P1-D).
 | `state` | `TEXT` NOT NULL DEFAULT `'pending'` | `CHECK (state IN ('pending','assigned','starting','running','stopping','stopped','failed'))`. See state machine below. |
 | `state_detail` | `TEXT` NULL | human-readable substate / progress. |
 | `error_message` | `TEXT` NULL | populated on `failed`. |
-| `failure_code` | `TEXT` NULL | *(first-run-experience §S5, migration 0062, additive)* machine-readable classification of a terminal failure, sent by the agent as `session_state.reason_code` (`agent-api.md`). Defined values: `'app_exited_early'`; *(amendment 108)* `'app_never_presented'` and `'answer_rejected'`, written in the same transaction as the terminal transition. *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)* And `'client_never_connected'` (`control-api.md` §Session lifecycle fields). An open string. Sits **beside** `error_message` rather than replacing it: `error_message` is operator prose that may be rewritten freely, while this is the stable key the UI branches on. NULL for every failure that carries no classification, and for every non-failed session. |
+| `failure_code` | `TEXT` NULL | *(first-run-experience §S5, migration 0062, additive)* machine-readable classification of a terminal failure, sent by the agent as `session_state.reason_code` (`agent-api.md`). Defined values: `'app_exited_early'`; *(amendment 108)* `'app_never_presented'` and `'answer_rejected'`, written in the same transaction as the terminal transition. *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)* And `'client_never_connected'` (`control-api.md` §Session lifecycle fields). An open string. Sits **beside** `error_message` rather than replacing it: `error_message` is operator prose that may be rewritten freely, while this is the stable key the UI branches on. NULL for every failure that carries no classification, and for every non-failed session. *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* Also `'library_drive_unsupported'`, written by the control plane alone when a session that carries a library drive is on a host that does not support drives, and `'library_drive_unavailable'`, written by the control plane from the agent's `reason_code` (accepted only for a session whose `library_drives` is not empty, and only with the `failed` it commits) or when the scheduled set cannot be read back; an agent classification outside those conditions is discarded and writes nothing here (`control-api.md` §Library drives, "At launch"). |
 | `app_log_tail` | `TEXT` NULL | *(first-run-experience §S5, migration 0062, additive)* the app container's own captured log tail (newline-joined, oldest first, ~100 lines bound), sent by the agent as `session_state.app_log_tail`. Its own column because it cannot share `error_message` — that field renders inline as a one-line reason everywhere it appears, and a hundred lines of Steam output pasted into it would wreck every existing surface. App containers run `--rm`, so these lines are otherwise unrecoverable once the daemon reaps the container (#463) — this column is the only surviving copy. NULL unless a failure warranted capturing it. |
 | `stop_reason` | `TEXT` NULL | *(amendment 24 #516, migration 0101, additive)* the `session_stop` reason (`agent-api.md`) the control plane recorded in the write that moved the session to `stopping`. Written once: a later stop of the same session keeps the first reason. NULL when the control plane never stopped the session through that path (live, `failed`, a session the reaper failed). *(Amendment 99, #1697:)* a `stopping` session the host-loss reaper ends `stopped` keeps the reason it had. Unconstrained text, and **not served as is**: `control-api.md` §`stop_reason` exposes only its closed set and reads every other value as `null`. *(Amendment 39, #759:)* also `parked_expired`, `parked_evicted` and `parked_superseded` on parked rows, and `runtime_released`, written with the `stopped` of a play session whose held runtime the control plane released; the launch path reads it, as it reads a holder whose adopting row (`adopt_session_id`) ended unadopted, to answer `503` while that runtime's cleanup proof is pending (`control-api.md` §Warm Steam, "Park on exit"). `runtime_released` is the one exception to "written once": it replaces any earlier reason except `entitlement_revoked` (the only served one), because a user stop can race the game exit. *(Amendment 108:)* **deprecated** in favour of `end_reason`; kept, written and served unchanged. |
 | `end_reason` | `TEXT` NULL | *(Amendment 108, accreleus/quasar-protocol#87, migration 0122 or the next free number.)* `CHECK (end_reason IN ('user_stopped','admin_stopped','entitlement_revoked','host_draining','host_lost','start_timed_out','session_lost','launch_failed','signaling_failed','stream_unsustainable','game_exited','app_exited','idle_timeout','client_disconnected','agent_restarted','other'))`. Why the session ended (`control-api.md` §Session lifecycle fields). Control-plane written: set in the write that moves the row to `stopping`, or in its terminal transition when it skips `stopping`, only while NULL (first writer wins; the reaper, a stop route and an agent report all use `end_reason IS NULL` as the guard). NULL on a live row and on every row that ended before 0122 (served as `other`). |
@@ -1281,6 +1281,8 @@ signaling (P1-D).
 | `pyrowave_slot` | `BOOLEAN` NOT NULL DEFAULT `false` | *(Amendment 58, accreleus/quasar#1059, pre-approved 2026-11-07; PyroWave's migration, 0114 or above.)* Whether the session holds one of its GPU's PyroWave slots (`control-api.md` §The PyroWave ceiling). **A reservation, read by scheduling**, unlike `pyrowave` above: set true by the scheduling transaction, in the same insert, while it holds the picked GPU's row `FOR UPDATE` (host row first) and has counted the GPU's sessions with it true in the **active set**, `state IN ('assigned','starting','running','stopping')` (the encode-slot reservation's set, `gpus` above), below `instance_settings.pyrowave_max_per_gpu`; cleared by the stream plan's write when the session ends up not allowed or not wanted, and *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar-protocol#29 item 21)* by the write that records a step-down that clears `wanted` (`control-api.md` §The PyroWave ceiling). A launch inserts its row in `assigned`, so it counts at once. A claim of a parked session (Hot Loading) takes the slot in its own transaction, locking session row → host row → GPU row. A session outside the active set never counts, so the slot needs no clearing at stop. **No new index**: the count reads one GPU's active rows through the existing partial index `sessions_active_gpu_idx (gpu_id) WHERE state IN ('assigned','starting','running','stopping')` and filters `pyrowave_slot` on them; there are at most that GPU's `encode_slots_total` such rows, the same rows the encode-slot sum in the same transaction already reads, so a narrower `(gpu_id) WHERE pyrowave_slot AND state IN (…)` index would save nothing measurable. Every existing row reads `false`. |
 | `compat_tool_names` | `TEXT[]` NULL | *(Amendment 56, accreleus/quasar#1066, migration 0113, pre-approved 2026-11-06.)* The GE Steam names in `session_assign.compat_tools.mount`: the enabled tools installed on its host at assign, which the agent mounted. NULL when no `compat_tools` was sent. Read by the parked-session claim check and by `force-remove`'s stop step to find the sessions that mount a tool, through `sessions_compat_tool_names_live_idx` (`CREATE INDEX … ON sessions USING GIN (compat_tool_names) WHERE state NOT IN ('stopped','failed')`) (`control-api.md` §Compatibility tools). |
 | `compat_mapping_revision` | `BIGINT` NULL | *(Amendment 90, accreleus/quasar#1555, migration 0118, 2026-11-18, erratum.)* The highest `compat_tool_mappings.revision` the launch's compat-tool assign read, written with `compat_tool_names` in the same transaction; a Hot Loading adoption copies it with them. The swap guard admits a mapped GE tool only when the mapping's `revision` is ≤ this (`control-api.md` §Compatibility tools, "Placement"). NULL for every session from before 0118 and for one that was sent no `compat_tools`: such a session carries no mapping, so a swap into a game with a GE mapping is refused. |
+| `library_drives` | `JSONB` NULL | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* The session's **scheduled set** of library drives (`control-api.md` §Library drives, "At launch"): an array, in `container_path` order, of complete descriptors `{ "id", "host_path", "folder", "container_path", "created" }`, at most 4. NULL when the session carries none; `[]` is never written. Written once, by the transaction that schedules the row, whether or not the session is then dispatched: a launch computes it, and a claim or a park copies the set of the runtime it adopts with every `created` `true`; **no later write changes it**, and a swap never does. Every `session_assign` of the row sends exactly it. **It is the authority after scheduling**: dispatch, a repeat, an adoption and a replacement container use it as recorded and consult no `library_drives`, `library_drive_assignments` or `library_drive_folders` row to reconstruct it (the host's reserved roots are still read live for every command), so retiring or releasing a drive, or detaching a folder, changes nothing for the row. No foreign key and no index: it is read only with its own row. It holds a host path, so it is **served on no session read shape and in no diagnostic export.** |
+| `mount_sources` | `TEXT[]` NULL | *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* The host paths this session's runtime was told to mount: the source of every `app.mounts` entry of its `session_assign` and of every admitted `session_swap_app`, each cleaned (repeated `/`, `.` components and a trailing `/` removed). A library drive's folder is not an `app.mounts` entry and is not listed. **Who writes it:** the scheduling transaction writes the sources known then, for every session, with or without a drive; a source resolved only at dispatch (the managed home's) is appended by that dispatch transaction before the command is enqueued; the transaction that admits a swap appends the target's sources; a claim or a park starts from a copy of the adopted row's array, and stays NULL when that array is NULL, because the runtime it adopts keeps those mounts. Entries are only ever added: nothing shortens or clears the array, and a terminal row keeps it. `'{}'` means the session was scheduled and mounts nothing; NULL means that the row, or a row whose runtime it adopted, predates the migration, so what it mounts is unknown. **Who reads it:** only a `POST` of a library drive, which locks the host's row and is refused while a session on that host whose runtime's cleanup is not proven (a non-terminal session, an ended one with `teardown_held` or `adopter_stop_pending` true, or the historical session of an unresolved managed-home cleanup hold) lists a source that overlaps the new root; **NULL counts as overlapping, and so does a hold whose session row is missing** (`control-api.md` §Library drives, "Reserved roots", rule 2). No index. It holds host paths, so it is **served on no session read shape and in no diagnostic export.** |
 | **launch params** | | drive the P1-5 pipeline; default from `apps` then overridable per launch. |
 | `width` | `INT` NOT NULL | |
 | `height` | `INT` NOT NULL | |
@@ -2355,6 +2357,104 @@ check. At most 1000 rows, enforced by the API.
 
 `PRIMARY KEY (host_id, name)`.
 
+## `library_drives` *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
+> *New table; changes nothing existing. Migration 0132 ("0132 — library drives", below). One row per
+> library drive: one directory on one host, its root, offered to chosen users of one library
+> provider app (`control-api.md` §Library drives). A row outlives its drive: deleting a drive
+> retires the row, which keeps the root reserved until it is forgotten. The directory and
+> what is in it are never Quasar's to delete.*
+
+| column | type | notes |
+|---|---|---|
+| `id` | `UUID` PRIMARY KEY DEFAULT `gen_random_uuid()` | |
+| `name` | `TEXT` NOT NULL | `CHECK (char_length(name) BETWEEN 1 AND 64)`. The admin's label; the only column besides `enabled` and `retired_at` a route changes. |
+| `app_id` | `UUID` NULL → `apps(id)` **ON DELETE SET NULL** | the library provider app the drive serves; fixed at creation. A root app with `library_provider = 'steam'` and an effective managed home (amendment 82) at write time, enforced by the API. NULL only on a retired row: the app's delete retires its drives in the same transaction, so the root stays reserved after the app is gone. |
+| `host_id` | `UUID` NOT NULL → `hosts(id)` **ON DELETE CASCADE** | the host that holds the directory; fixed at creation. `CASCADE`: a deleted host is no longer known to the control plane, and neither are its roots. |
+| `host_path` | `TEXT` NOT NULL | `CHECK (octet_length(host_path) <= 1024 AND host_path ~ '^/' AND host_path <> '/')`. The drive's root on the host; fixed at creation. It is never bound into a session: only a user's folder in it is. The full path rules are the API's and the agent's (`control-api.md` §Library drives, "Path rules"); the CHECK is the floor. **Admin-only**: no non-admin read serves it. |
+| `container_path` | `TEXT` NOT NULL | `CHECK (octet_length(container_path) <= 1024 AND container_path ~ '^(/[A-Za-z0-9._-]+)+$')`. Where a session sees its folder; fixed at creation. **This grammar is injection containment**: the value is written into `QUASAR_LIBRARY_DRIVES` and into `libraryfolders.vdf`, so it is checked here, at the API, at the agent and in the Steam image's wrapper. |
+| `enabled` | `BOOLEAN` NOT NULL DEFAULT `true` | a disabled drive is carried by no session scheduled from then on; a live session keeps what it was scheduled with. |
+| `retired_at` | `TIMESTAMPTZ` NULL | set by `DELETE /v1/admin/library-drives/{id}` and by the delete of the drive's app; never cleared. A retired row is no drive: it is listed only as a retired root, scheduled into no session, and has no assignments. **Its root is still reserved.** A row is deleted in three ways and no other: `POST …/{id}/release`, the delete of its host (cascade), and the migration's down. |
+| `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
+| `updated_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | shared `set_updated_at()` trigger. |
+
+```sql
+CONSTRAINT library_drives_retired_ck CHECK (retired_at IS NOT NULL OR app_id IS NOT NULL)
+CREATE UNIQUE INDEX library_drives_host_path_uk      ON library_drives (host_id, host_path);
+CREATE UNIQUE INDEX library_drives_container_path_uk ON library_drives (app_id, host_id, container_path) WHERE retired_at IS NULL;
+CREATE UNIQUE INDEX library_drives_name_uk           ON library_drives (app_id, host_id, name)           WHERE retired_at IS NULL;
+```
+
+`library_drives_host_path_uk` covers every row, retired ones included: **a root is reserved for
+as long as its row exists.** The two partial indexes hold the equal-path and equal-name halves of
+the API's rules among live drives whatever `enabled` says, so enabling a drive can never collide.
+The rest is enforced by the API under the **drive lock**, one transaction-scoped advisory lock
+taken by every drive route's write, by every write of `mounts` on an app or a runtime preset
+through any door, and by the delete of an app, a host or a user, after any provider-app lock and before any row
+lock (`control-api.md` §Library drives, "Reserved roots"): no root equal to, containing or under
+another root of the host, a declared mount source, a managed home's host path on that host or a
+source a runtime on that host may still be bound to (`sessions.mount_sources`, read for every
+session whose cleanup is not proven); no collision
+with the home container path or a declared destination; at most 64 rows per host; and at most 4
+enabled, unretired drives per (`app_id`, `host_id`). That limit counts enabled rows only.
+
+## `library_drive_assignments` *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
+> *New table, same migration. Who a drive is assigned to, in the entitlement's subject shape
+> (`entitlements`). **Presence of the row is the fact.** `PUT
+> /v1/admin/library-drives/{id}/assignments` replaces a drive's rows as a whole; retiring a
+> drive deletes them.*
+
+| column | type | notes |
+|---|---|---|
+| `drive_id` | `UUID` NOT NULL → `library_drives(id)` **ON DELETE CASCADE** | |
+| `subject_type` | `TEXT` NOT NULL | `CHECK (subject_type IN ('user','all'))`, as `entitlements.subject_type`; widening to `'group'` is additive the same way. |
+| `subject_id` | `UUID` NULL → `users(id)` **ON DELETE CASCADE** | the user, `NULL` for `'all'`. Deleting a user removes the row and **nothing on any host**. |
+| `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
+
+```sql
+CONSTRAINT library_drive_assignments_subject_shape_ck
+  CHECK ((subject_type = 'all') = (subject_id IS NULL))
+CREATE UNIQUE INDEX library_drive_assignments_all_uk  ON library_drive_assignments (drive_id)             WHERE subject_type = 'all';
+CREATE UNIQUE INDEX library_drive_assignments_user_uk ON library_drive_assignments (drive_id, subject_id) WHERE subject_type = 'user';
+CREATE INDEX        library_drive_assignments_subject_idx ON library_drive_assignments (subject_id);
+```
+
+Two partial unique indexes, for the reason `entitlements` has two. The API writes a drive's set
+in one transaction.
+
+## `library_drive_folders` *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
+> *New table, same migration. The folder each user has on each drive: a random name the control
+> plane mints, so that nothing sent to a host says whose folder it is (`control-api.md` §Library
+> drives). Read by `GET /v1/admin/library-drives/{id}/folders`, admin-only.*
+
+| column | type | notes |
+|---|---|---|
+| `folder` | `UUID` PRIMARY KEY DEFAULT `gen_random_uuid()` | the directory name in the drive's root. Random: derived from nothing about the user or the drive. Sent to the agent in canonical lowercase form. A value that collides with an existing row is minted again. |
+| `drive_id` | `UUID` NOT NULL → `library_drives(id)` **ON DELETE CASCADE** | a folder belongs to one drive. Retiring the drive keeps the rows; releasing it drops them. The directories stay on the host. |
+| `user_id` | `UUID` NULL → `users(id)` **ON DELETE SET NULL** | whose folder it is. `NULL` only after the account is deleted: the record stays as a folder of no user. **No row with a `NULL` user is ever scheduled into a session.** |
+| `bound_at` | `TIMESTAMPTZ` NULL | when a session first bound the folder: stamped once, in the transaction that stores the first `running` of a session whose scheduled set holds it. `NULL` means no session has. A launch's descriptor takes `created` as `bound_at IS NOT NULL`, read in its scheduling transaction. |
+| `detached_at` | `TIMESTAMPTZ` NULL | set once, never cleared: a session whose scheduled set held this folder with `created: false` reached a terminal state while `bound_at` was still `NULL`, once the session's dispatch was bound (`sessions.managed_home_id` is set), so a `session_assign` carrying the descriptor may have been handed to a connection and the control plane cannot say whether the directory was made (`control-api.md` §Library drives, "At launch"). The row **keeps its user**, so the folders route still says whose it is. **A detached row is never scheduled into a session**; the user's next launch mints a new row. Not bounded per user in this amendment. |
+| `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
+
+```sql
+CREATE UNIQUE INDEX library_drive_folders_user_uk ON library_drive_folders (drive_id, user_id) WHERE user_id IS NOT NULL AND detached_at IS NULL;
+CREATE INDEX        library_drive_folders_user_idx ON library_drive_folders (user_id);
+```
+
+A row is inserted by the transaction that schedules a session carrying the drive for a user
+who has no row there that is not detached (`INSERT … ON CONFLICT DO NOTHING`, then read: a
+concurrent insert that loses reads the winner's row), and by nothing else: no scan and no admin
+write mints one. It reads the folder record `FOR UPDATE`, and the terminal transaction that
+detaches a record locks it the same way, so each sees the other. Unassigning a user keeps the
+row, so the same folder comes back with the drive.
+
+**The pairing of a folder with a user is read in a scheduling transaction and nowhere else.**
+Scheduling puts a folder in a session's set only when a row that is not detached pairs it with
+that session's owner; a claim and a park read a row here only to compare sets, and record a
+copy.
+From then on the descriptor in `sessions.library_drives` is the authority: dispatch, adoption
+and a replacement container need no row here, and deleting or detaching one changes no session
+already scheduled.
+
 ## `jobs` (background-jobs framework, 2026-08-12)
 > *Migration 0066. New table; changes nothing existing. The registry row for one piece of
 > background work. **Its columns are split by OWNERSHIP and the split is load-bearing:** identity
@@ -2810,6 +2910,7 @@ control-plane/migrations/
   0129_session_teardown_held.up.sql -- (teardown bound, Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1880, ADDITIVE -- one column with a default and one partial index; no data change, no backfill.) ALTER TABLE sessions ADD COLUMN teardown_held BOOLEAN NOT NULL DEFAULT false; CREATE INDEX sessions_teardown_held_idx ON sessions (host_id) WHERE teardown_held. Down: drops the index and the column; a hold in force at that moment is forgotten, so let any session listed under `teardown_holds` clear its host first.
   0130_journal_restored_history.up.sql -- (accepted restored journal history, Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1865, ADDITIVE -- one new table; no data change, no backfill. Number: 0130 or the next free one at landing. Every migration with a lower number must be in the same build or an earlier one: a database already at this number skips lower ones.) CREATE TABLE host_journal_restored_history (host_id UUID NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, attempt_id UUID NOT NULL, group_key TEXT NOT NULL, approved_digest TEXT NOT NULL, approved_revision BIGINT NOT NULL CHECK (approved_revision >= 0), grant_boot TEXT NOT NULL, grant_connection TEXT NOT NULL, phase TEXT NOT NULL, journal_sequence BIGINT NOT NULL CHECK (journal_sequence >= 0), reported_at TIMESTAMPTZ NOT NULL DEFAULT now(), accepted_at TIMESTAMPTZ, accepted_by UUID REFERENCES users(id) ON DELETE SET NULL, review TEXT NOT NULL DEFAULT 'listed' CHECK (review IN ('listed','accepted','unlisted')), PRIMARY KEY (host_id, attempt_id), CHECK (review = 'listed' OR accepted_at IS NOT NULL), CHECK (review <> 'accepted' OR phase IN ('applied','recovered','released'))); the down drops the table.
   0131_adopter_stop_pending.up.sql -- (adopter stop pending, amendment 127, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1654, ADDITIVE -- one defaulted column; no data change, no backfill. Number: 0131 or the next free one at landing. Every migration with a lower number must be in the same build or an earlier one: a database already at this number skips lower ones.) ALTER TABLE sessions ADD COLUMN adopter_stop_pending BOOLEAN NOT NULL DEFAULT false. DOWN: drops the column; it never refuses. The loss is the marks: the cleanup proof of the runtime an ended adopter was to adopt can then release the home before that adopter has stopped. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
+  0132_library_drives.up.sql -- (library drives, accreleus/quasar#1831. Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation. ADDITIVE -- three new tables, two nullable columns; no data change, no backfill. Number: 0132, above every migration of 0.6.9 and 0.6.10.) CREATE TABLE library_drives (id, name, app_id, host_id, host_path, container_path, enabled, retired_at, created_at, updated_at, the retired CHECK, one unique index and two partial unique indexes); CREATE TABLE library_drive_assignments (drive_id, subject_type, subject_id, created_at, the shape CHECK, two partial unique indexes, one index); CREATE TABLE library_drive_folders (folder, drive_id, user_id, bound_at, detached_at, created_at, one partial unique index, one index); ALTER TABLE sessions ADD COLUMN library_drives JSONB NULL, ADD COLUMN mount_sources TEXT[] NULL. The down REFUSES while a runtime may still hold a drive (below).
 ```
 The golang-migrate CLI can target this path directly:
 `migrate -path control-plane/migrations -database "$DATABASE_URL" up`
@@ -2945,6 +3046,44 @@ attempt: it has no approval, no restriction and no lifecycle, and nothing joins 
 a host; the GET and the approval preview read without it. Rows go only with their host. The
 down drops the table; a host whose journal still holds such an entry is then quarantined again
 at its next inventory.
+
+### 0132 — library drives *(Amendment 116, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
+
+Number: 0132, above every migration of 0.6.9 and 0.6.10.
+Adds `library_drives`, `library_drive_assignments`,
+`library_drive_folders`, `sessions.library_drives` and `sessions.mount_sources`. No data change,
+no backfill and no seeding: there is no drive until an admin declares one, and every existing
+session reads both columns NULL, so no session changes. From then on every write that makes a
+session row able to hold a runtime records its `mount_sources` in that transaction, the parked
+row of a park on exit included; NULL is left only to a row older than this migration and to a
+row that adopts such a row's runtime. A row that still reads NULL counts as overlapping any root declared on its
+host until its runtime's cleanup is proven: until it is terminal, its `teardown_held` and
+`adopter_stop_pending` are false, and no managed-home cleanup hold names it.
+
+**The down refuses while a runtime may still hold a drive.** It first locks `sessions` and
+`managed_home_claims` (`ACCESS EXCLUSIVE`), so a launch or a hold that commits beside it is seen
+by the checks. It raises when any of these holds:
+
+- a session with a non-empty `library_drives` is not terminal;
+- an ended session with a non-empty `library_drives` has `teardown_held` or
+  `adopter_stop_pending` true (migrations 0129 and 0131, which are still applied when this down
+  runs);
+- a managed-home cleanup hold is unresolved (a released runtime whose terminal proof has not
+  arrived, or a hold awaiting repair) and the session it came from cannot be shown to have
+  carried no drive: its row is missing, or its `library_drives` is not empty.
+
+After a refusal, end those sessions, let the cleanup holds resolve or repair them, run
+`migrate … force 132`, then the down again.
+
+The last test is conservative on purpose: a hold whose origin cannot be read counts as
+drive-bearing, so the down can refuse on an instance where no drive is in fact held, and never
+runs on one where a drive is. An older control plane has no record of those binds and would
+park, adopt and swap such a runtime as if it had none.
+
+Once none holds, the down drops the two columns and the three tables. It loses the declarations,
+the assignments, the record of whose folder is whose **and every reserved root, retired ones
+included**: after it, nothing stops an app mount from naming a former root. The directories,
+the games in them and the marker files stay on each host.
 
 ## Steam preparation persistence (2026-09-06, Quasar #145)
 
