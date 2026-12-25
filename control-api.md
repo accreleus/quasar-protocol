@@ -9929,7 +9929,9 @@ under":
    locks its host's row, as scheduling does, and is refused `409 conflict` while any
    non-terminal session on that host records a source that overlaps *H*. A non-terminal session
    on that host with no record (`mount_sources` `NULL`: a row from before the migration) counts
-   as overlapping.
+   as overlapping. The scheduling transaction, and the transaction that admits a swap, read the
+   app's mounts after they hold the host row lock, so a drive `POST` and a scheduling
+   transaction each see the other.
 3. **The agent.** Every `session_assign` and `session_swap_app` sent on a connection that
    supports drives carries the host's reserved roots (`agent-api.md`, `reserved_roots`), read
    when the command is enqueued: the list is live, unlike a scheduled set. The agent refuses
