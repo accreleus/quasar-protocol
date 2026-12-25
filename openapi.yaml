@@ -4102,6 +4102,47 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound", description: "No restart attempt with this ID on this host. No write." }
         "409": { $ref: "#/components/responses/Conflict", description: "attempt_not_uncertain: the attempt is neither uncertain nor released, nor (amendment 86) applied with a recovery restriction or a recorded release. No write." }
+  /v1/admin/hosts/{id}/journal-review:
+    parameters: [ { $ref: "#/components/parameters/PathId" } ]
+    get:
+      tags: [admin]
+      summary: Read the journal entries a restored database has no record of.
+      description: >-
+        The restart-scope entries of the agent's last complete journal inventory that the
+        database has neither an attempt nor an approval row for. Empty when the quarantine has
+        another cause or more than 256 entries are unknown. Normative behavior: control-api.md
+        section "Accepting restored journal history".
+      x-required-role: admin
+      responses:
+        "200": { description: "The current review.", content: { application/json: { schema: { $ref: "#/components/schemas/JournalReview" } } } }
+        "400": { $ref: "#/components/responses/ValidationFailed", description: "validation_failed: malformed host ID." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound", description: "not_found: unknown host." }
+  /v1/admin/hosts/{id}/journal-review/accept-restored:
+    parameters: [ { $ref: "#/components/parameters/PathId" } ]
+    post:
+      tags: [admin]
+      summary: Accept the reviewed journal entries as history of a restored database.
+      description: >-
+        The administrator states that the database was restored from an earlier backup and
+        names the reviewed list. The listed final entries are recorded as accepted history and
+        audited once; the journal gate returns to pending. It opens nothing: the host stays
+        restricted until the agent's next complete inventory is reconciled. No attempt is
+        written, no setting changes and nothing is sent to the agent. A repeat on a host that
+        is no longer quarantined answers 200 and writes nothing. Every 4xx writes nothing.
+        Normative behavior: control-api.md section "Accepting restored journal history".
+      x-required-role: admin
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/JournalAcceptRestoredRequest" } } }
+      responses:
+        "200": { description: "Accepted, or already accepted; the review as it now reads.", content: { application/json: { schema: { $ref: "#/components/schemas/JournalReview" } } } }
+        "400": { $ref: "#/components/responses/ValidationFailed", description: "validation_failed: malformed host ID, or a body other than exactly {\"acknowledge\":\"database_restored\",\"review\":\"<64 lowercase hex>\"}. No write." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound", description: "not_found: unknown host. No write." }
+        "409": { $ref: "#/components/responses/Conflict", description: "journal_not_quarantined: the journal gate is not quarantined and the host has no accepted history. journal_not_repairable: the review is null (another cause, an unfinished or uncertain entry, or nothing listed). journal_review_changed: review does not name the current list. No write." }
   /v1/admin/hosts/{id}/policy/retry:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
     post:
@@ -7483,6 +7524,34 @@ components:
         error: { $ref: "#/components/schemas/Error" }
         current: { $ref: "#/components/schemas/HostPolicy" }
         changed_keys: { type: array, items: { type: string }, description: Keys changed since expected_revision. }
+    JournalReview:
+      type: object
+      required: [state, review, entries]
+      properties:
+        state: { type: string, enum: [pending, complete, quarantined], description: The host's journal gate. }
+        review: { type: [string, "null"], pattern: "^[0-9a-f]{64}$", description: Opaque token naming exactly the listed entries. Null unless the gate is quarantined and every listed entry is final. }
+        entries:
+          type: array
+          maxItems: 256
+          items: { $ref: "#/components/schemas/JournalReviewEntry" }
+    JournalReviewEntry:
+      type: object
+      required: [attempt_id, group, revision, content_sha256, phase, journal_sequence, reported_at]
+      properties:
+        attempt_id: { type: string, format: uuid }
+        group: { type: string }
+        revision: { type: string, pattern: "^(0|[1-9][0-9]*)$" }
+        content_sha256: { type: string }
+        phase: { type: string, description: "The agent's journal phase. Only applied, recovered and released can be accepted." }
+        journal_sequence: { type: string, pattern: "^(0|[1-9][0-9]*)$" }
+        reported_at: { type: string, format: date-time }
+    JournalAcceptRestoredRequest:
+      type: object
+      additionalProperties: false
+      required: [acknowledge, review]
+      properties:
+        acknowledge: { type: string, enum: [database_restored], description: The administrator states that this database was restored from an earlier backup. }
+        review: { type: string, pattern: "^[0-9a-f]{64}$", description: The review token read from GET journal-review. }
     HostPolicyRetryRequest:
       type: object
       additionalProperties: false
