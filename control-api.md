@@ -3866,7 +3866,9 @@ every `inherit` app for every user in one invisible step.
 ```
 `default_profile_id` names a **launch profile**, owner is the bearer identity, and it is honoured
 only while `user_overrides_allowed` is true. The two policy fields are echoed read-only so a client
-can render "your admin has pinned everyone to the default" without a second call. *(Amendment 39,
+can render, without a second call, "your admin has turned off profile choice; launches use the
+default, or another profile when this device cannot run it" *(wording changed by Amendment 129,
+DRAFT, not signed)*. *(Amendment 39,
 #759:)* both verbs also carry `steam_dialogs` (§Warm Steam, "`steam_dialogs`").
 
 ### `GET` / `PATCH /v1/me/ui-preferences`
@@ -4592,14 +4594,27 @@ is empty and therefore inert for every app an operator has not restricted.
   **filtered** catalogue. Without this, the implicit path would silently grant what the explicit
   path is rejected for. The app's own pin is never skipped — it is implicitly always included.
 - *(Amendment 129, DRAFT, not signed, accreleus/quasar#1849:)* **An ineligible default is skipped
-  too.** On a launch with no `profile_id` and no `stream` block, a user preference or global default
-  that is `ineligible` for the caller's device (the verdict `GET /v1/me/profiles` returns) is
-  **skipped**, falling through to the next source. The stored value is kept, and applies again once
-  the profile is no longer `ineligible`. A `risky` default, including one due a retry, is not
-  skipped. The app's own pin is never skipped, and for an **admin** caller, whom the eligibility
-  gate does not refuse, nothing is skipped for eligibility. If the source finally reached is itself
-  `ineligible`, the launch is `409 profile_ineligible` as before. A launch that names a
-  `profile_id` is unchanged.
+  too.** This applies to a launch with no `profile_id` and no `stream` field set (an empty
+  `stream` counts as absent). A user preference or global default is **skipped**, falling through
+  to the next source, when it is `ineligible` for the caller's device or is no longer user-facing.
+  The verdict is the one `GET /v1/me/profiles?app_id=` gives for the app being launched. It is
+  evaluated once, at the launch, and the same evaluation decides the `409`; a menu read earlier can
+  differ. The stored value is kept, and applies again once the profile is launchable. A `risky`
+  default, including one due a retry, is not skipped.
+
+  The global default is skipped **also while `user_overrides_allowed` is false**: that setting
+  limits what a user may choose, not this fallback. The profile reached may be more demanding than
+  the one skipped. An operator who needs a limit uses `force` or the app's allow-list.
+
+  The app's own pin (`prefer` or `force`) is never skipped. For an **admin** caller nothing is
+  skipped for eligibility or visibility. A `stream` holding only `codec` skips nothing for
+  eligibility: the default is judged on that codec's rung, as before.
+
+  If the source finally reached is itself `ineligible`, the launch is `409 profile_ineligible`.
+  That includes the recommendation, which can name an `ineligible` profile when there is no fresh
+  probe or nothing is fully eligible, even if another profile would launch. The session's
+  `profile_id` names the profile launched, not the one skipped; there is no notice. A launch that
+  names a `profile_id` is unchanged.
 - **An explicit `stream` override does NOT bypass it.** This is the one place the override hatch
   stops. `stream` is available to **every authenticated caller** — it carries no role gate on this
   endpoint — so letting it through would make the allow-list opt-out-able by exactly the party it
@@ -4636,7 +4651,9 @@ is empty and therefore inert for every app an operator has not restricted.
 *(UI-P4)* `profile_id` now names a **launch profile**, which is the object a user picks. The
 **rung** the launch actually resolved to is the separate, additive **`stream_profile_id`** field,
 also persisted and echoed in every session body, and also `null` on a legacy/tier/override launch.
-`profile_id` answers "what did the user pick"; `stream_profile_id` answers "what did they get".
+`profile_id` answers "which launch profile was launched": the user's pick, or the one the server
+resolved when none was named *(wording corrected by Amendment 129, DRAFT, not signed)*;
+`stream_profile_id` answers "what did they get".
 Because a rung carries its own resolution, those two can legitimately disagree about width, height,
 fps and bitrate, and **`stream` is always the truth** for a live session.
 
