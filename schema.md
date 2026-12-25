@@ -2411,8 +2411,10 @@ CREATE INDEX        library_drive_folders_user_idx ON library_drive_folders (use
 
 A row is inserted by the transaction that schedules a session carrying the drive for a user
 who has no row there that is not detached (`INSERT … ON CONFLICT DO NOTHING`, then read: a
-concurrent insert that loses reads the winner's row), and by nothing else: no scan and no admin write mints one. Unassigning a user
-keeps the row, so the same folder comes back with the drive.
+concurrent insert that loses reads the winner's row), and by nothing else: no scan and no admin
+write mints one. It reads the folder record `FOR UPDATE`, and the terminal transaction that
+detaches a record locks it the same way, so each sees the other. Unassigning a user keeps the
+row, so the same folder comes back with the drive.
 
 **The pairing of a folder with a user is read in a scheduling transaction and nowhere else.**
 Scheduling puts a folder in a session's set only when a row that is not detached pairs it with

@@ -378,7 +378,8 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > (§`session_swap_app`). The library scan is untouched. No field names a user: a folder name is
 > a random UUID the control plane minted.
 > **Compatibility:** an older agent never advertises the capability, so it is sent neither
-> field; a session that needed a drive is failed by the control plane, not sent without it. An
+> field; a session that needed a drive is failed by the control plane, not sent without it,
+> and while its host has a reserved root the control plane schedules no session on it. An
 > older control plane sends neither, and the agent binds nothing.
 
 ## Transport: one persistent, node-initiated WebSocket
@@ -699,7 +700,9 @@ agent includes `"library_drives_v1": true` in `register` only when it applies
 **and, on the engine and identity mode it runs with, it can establish every outcome of "What
 must be true of the bind", of "The drive identity" and of "No other bind of the root"**
 (§`session_assign`, `library_drives`) **and of "The realized mount decides"** (§`session_assign`,
-`reserved_roots`).
+`reserved_roots`), **and only while no app container it builds is privileged, holds
+`CAP_SYS_ADMIN`, `CAP_DAC_READ_SEARCH`, `CAP_SYS_RAWIO` or `CAP_MKNOD` in the host's user
+namespace, or is given a block device.**
 An agent that cannot establish one of them there does not advertise, whatever its version. This
 contract names no engine as qualifying: that is evidence the build produces. The control plane
 counts the capability only when the same `register` also carries `terminal_home_cleanup_v1`;
@@ -2400,7 +2403,9 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   engine enforces or by verifying the realized mount of that application container.** A
 >   helper's own mount table, a flag in a create request, or a check that a pathname exists is
 >   not, alone, either of those. If one cannot be established for a container, no code runs in
->   it and the session fails (`bind_unverified`). A session gets its own folder and never the
+>   it and the session fails (`bind_unverified`). Code here means the image's and the app's. A
+>   process the agent supplies from its own read-only files, that only waits for the agent's
+>   verdict, is not code of that container. A session gets its own folder and never the
 >   directory above it; that bind, not the folder's mode, is what separates users, since
 >   sessions share one identity. The session keeps these binds for its whole life.
 > - **The environment.** With at least one drive the agent sets two keys in the app container,
@@ -2410,7 +2415,9 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   amendment removes any value of it that `app.env` supplies, from every app container, and
 >   sets it only as above. The Steam image's launch wrapper acts only when
 >   `QUASAR_LIBRARY_DRIVES_LAUNCH` is set: it then adds each path of `QUASAR_LIBRARY_DRIVES` to
->   the user's `libraryfolders.vdf` if no entry names it. A `QUASAR_LIBRARY_DRIVES` without that
+>   the user's `libraryfolders.vdf` if no entry names it. The wrapper edits it as the app user,
+>   after the privilege drop, and follows no symlink at `libraryfolders.vdf`. A
+>   `QUASAR_LIBRARY_DRIVES` without that
 >   key came from the catalog, not from this launch, and the wrapper ignores it. The agent never
 >   opens a file in a home or on a drive for this.
 > - **The failure.** If any check, the identity, the helper or a bind fails for any entry, the
@@ -2441,10 +2448,13 @@ capability but does not by itself put ordinary browser sessions on a physical di
 > drives, "Reserved roots"). It is sent only on a connection that supports drives, on every
 > such command while the host has at least one, and omitted otherwise, never sent empty. The
 > control plane reads the list when it enqueues the command, not when the session was scheduled.
+> The control plane reads the list while it holds the host's row lock and hands commands to a
+> connection in the order of those reads.
 > - **For every session, whether or not it carries a drive**, the agent refuses a command when
 >   the source of any `app.mounts` entry of that command is equal to, under or containing a
->   root in that command's list or a root the agent holds (the last bullet below). Both paths are compared as written, after lexical
->   cleaning only (repeated `/`, `.` components and a trailing `/` removed).
+>   root in that command's list or a root the agent holds (the last bullet below). Both paths
+>   are compared as written, after lexical cleaning only (repeated `/`, `.` components and a
+>   trailing `/` removed).
 > - **A drive root is declared by its real path.** The agent resolves nothing for this
 >   comparison of names, and a reserved root that does not exist on the host is compared as
 >   written. A symlink in a reserved root's own path is the operator's responsibility. A
@@ -2456,11 +2466,15 @@ capability but does not by itself put ordinary browser sessions on a physical di
 > - **The realized mount decides.** A source can stop naming what it named when it was checked:
 >   a declared mount nested under a mount a user can write to can be replaced by a symlink
 >   between the check and the engine's bind, and a host symlink can make a source reach a root
->   under another name. So for every app container the agent builds while it holds a reserved
->   root (a session's first container, a swap's replacement and a rollback alike, whether or
->   not the session carries a drive and whatever its own command carried), **before any code of that container runs, this
->   is true of every mount realized in it for an `app.mounts` entry: the object the engine bound
->   is not the directory of a reserved root, does not contain one and is not inside one.**
+>   under another name. So for every app container the agent builds (a session's first
+>   container, a swap's replacement and a rollback alike, whether or not the session carries a
+>   drive, whatever its own command carried, and whether or not the agent held a root when the
+>   build began), **before any code of that container runs, this is true of every mount
+>   realized in it for an `app.mounts` entry: the object the engine bound is not the directory
+>   of a reserved root the agent then holds, does not contain one and is not inside one.**
+>   - "Code" is as "What must be true of the bind" defines it: the image's and the app's. A
+>     process the agent supplies from its own read-only files, that only waits for the agent's
+>     verdict, is not code of that container.
 >   - The object is the one the host's kernel records for the realized mount, never the path
 >     that was validated. "Contains" and "inside" are the kernel's relation between those
 >     objects, whatever names reach them. The relation is judged in the host's mount tree,
@@ -2493,7 +2507,10 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   `session_swap_app` it received on this connection (none when that command carried no list),
 >   and every root sent as a drive's `host_path`, from that `session_assign` until that
 >   session's runtime is gone. No other command changes what it holds. A container is judged by
->   what the agent holds when it is built, together with its own command's list.
+>   what the agent holds at the moment its mounts have been realized and before its code runs,
+>   together with its own command's list. An agent that advertises the capability makes that
+>   check for every app container it builds, whether or not it held a root when the build
+>   began.
 
 > *(first-run-experience §S2, additive, 2026-08-09)* The `app` object may also carry an optional
 > **`network`: `"none" | "bridge"`** — the docker network mode for the app container.
@@ -2960,8 +2977,9 @@ name their swap; the hold rules above are unchanged and stay keyed on `terminal_
 > `library_drives`, as it carries no `compat_tools`. It may carry `reserved_roots`, applied to
 > the target's `app.mounts` as on an assign (§`session_assign`, `reserved_roots`); a target that
 > fails the comparison of names is `ack{ok:false}`, and "The realized mount decides" holds for
-> every container the swap builds while the agent holds a reserved root, for a session with or
-> without a drive and whether or not the swap carried a list.
+> every container the swap builds, judged by what the agent holds once that container's mounts
+> have been realized, for a session with or without a drive and whether or not the swap
+> carried a list.
 > - **A session with no drive** hands the target nothing and does not add, replace or remove
 >   `QUASAR_LIBRARY_DRIVES` in the target's `app.env`.
 > - **A session with drives** gives the target its binds and its two environment keys,

@@ -3670,7 +3670,7 @@ paths:
             session row is missing, count as overlapping); the host already has 64 reserved
             roots;
             or the app and host already have 4 enabled drives and the new drive is enabled. The
-            message says which.
+            error's reason and message say which.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
   /v1/admin/library-drives/{id}:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
@@ -3707,7 +3707,8 @@ paths:
         Amendment 116. Retires the drive - it stops being a drive, its
         assignments are removed and no session is scheduled with it, but its row stays as a
         retired root and its directory stays reserved. Its folder records are kept. Always
-        accepted - no session is stopped and no file on the host is touched. The root stays
+        accepted, with no in-use refusal - a live session that carries the drive keeps its bind
+        until it ends, no session is stopped and no file on the host is touched. The root stays
         reserved until it is forgotten. Audited as library_drive.delete.
       x-required-role: admin
       security: [ { bearerAuth: [] } ]
@@ -5381,7 +5382,7 @@ components:
         host_path: { $ref: "#/components/schemas/LibraryDriveHostPath" }
         container_path: { $ref: "#/components/schemas/LibraryDriveContainerPath" }
         enabled: { type: boolean, description: "A disabled drive is carried by no new session. The limit of 4 per app and host counts enabled drives only." }
-        supported: { type: boolean, description: "The host's current agent connection advertised library_drives_v1 and terminal_home_cleanup_v1; false also while the host is not connected. A session that carries the drive on an unsupported host fails library_drive_unsupported." }
+        supported: { type: boolean, description: "The host's current agent connection advertised library_drives_v1 and terminal_home_cleanup_v1. false covers two cases - the host is connected with an agent that does not support drives, and the host is not connected at all; a client tells them apart by the host's own status. While it is false and the host has a reserved root, no session is scheduled on that host." }
         subjects: { type: array, maxItems: 500, uniqueItems: true, items: { $ref: "#/components/schemas/LibraryDriveSubject" }, description: "The all subject first, then users by username." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -5785,7 +5786,11 @@ components:
             (accreleus/quasar#1133), on 503 capacity_exhausted: steam_restarting, on every one a
             launch gets while the caller's parked session is stopping (a claim that fails stops
             it) or the caller's released runtime holds the home (control-api.md §Warm Steam,
-            "Claim" and "Park on exit"); the client keeps its automatic retry. Open string: a client treats an
+            "Claim" and "Park on exit"); the client keeps its automatic retry. Amendment 116,
+            on 409 conflict from a library-drive write: name_taken, container_path_taken,
+            container_path_collides, overlaps_root, overlaps_mount, overlaps_home, in_use (a
+            runtime on that host may still be bound to the path; it clears by itself),
+            too_many_roots, too_many_enabled, and on the release also not_retired. Open string: a client treats an
             unknown value as absent.
     ErrorEnvelope:
       type: object
