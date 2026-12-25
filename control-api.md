@@ -10687,6 +10687,9 @@ Returns the resolved (effective) knob values and the sparse override map for one
   process. `null` when the agent has never reported one (pre-amendment agent). A mismatch
   between `resolved` and `effective` on a restart-class knob means a restart is pending, or the
   agent's env differs from the catalog default the display view assumes.
+  *(Amendment 128, DRAFT, not signed, accreleus/quasar#1784.)* For `encoder` it can also mean the host runs
+  on an encoder fallback, which the `encoder_fallback_gpu<N>` readiness check marks (`agent-api.md`
+  `effective_settings`).
 - **`overrides`** — the sparse map of only the knobs that differ from their catalog defaults.
   Empty object when no overrides are set.
 - **`codecs`** *(NEW, wizard-v2 §S5, additive)* — the **wire** codec set this host last reported
@@ -13790,7 +13793,13 @@ Codec-probe IDs with a suffix do not qualify; missing or renamed media-floor
 checks leave Automatic unresolved. Missing driver identity
 leaves Automatic unresolved. Multiple eligible GPUs are ambiguous unless an
 explicit render node selects exactly one of them. Existing encoder preference maps NVIDIA
-and AMD to `vulkan`, Intel to `va`; an unrecognized vendor is unresolved. *(Amendment 112,
+and AMD to `vulkan`, Intel to `va`; an unrecognized vendor is unresolved. *(Amendment 128, DRAFT, not signed, accreleus/quasar#1784.)* When the GPU's
+`media_probe_gpu<N>` pass was earned on an encoder fallback (`encoder_fallback_gpu<N>` in the same
+report, `agent-api.md` `effective_settings`), this mapping does not change: Automatic still resolves
+to `vulkan`, the approved candidate, its evidence and its digest carry `vulkan`, and the applied
+Automatic value shown to the admin stays `vulkan`, although `effective.encoder` names the encoder
+in use. The fallback is the agent's, per GPU and temporary; choosing the working encoder is an
+explicit choice the admin makes. *(Amendment 112,
 accreleus/quasar#1793. Signed off 2026-12-14 (delegated sign-off, reported to the owner).)* A selected GPU reported with
 `vulkan_encode_excluded: true` (`agent-api.md` `capacity.gpus[]`) maps instead to its vendor's
 hardware encoder: NVIDIA to `nvenc`, AMD to `va`. This applies only to the **automatic** choice:
