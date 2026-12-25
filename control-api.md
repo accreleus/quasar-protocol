@@ -4530,7 +4530,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `app.library.rule.{set,delete}` · `library.scan.force` · `runtime_preset.{create,update,delete}` ·
 `stream_profile.*` · `launch_profile.*` · `host.{drain,uncordon,delete,restart}` ·
 `host.recovery.release` *(amendment 51)* ·
-`host.policy.update` · `host.idle_apply.{approve,cancel}` *(Amendment TBD, DRAFT, not signed)* ·
+`host.policy.{update,retry}` · `host.idle_apply.{approve,cancel}` *(Amendment 135, DRAFT, not signed)* ·
 `host.webtransport.update` *(amendment 54)* ·
 `host.settings.update` · `console.config.update` · `storage.home.tombstone` · `storage.gc.confirm` ·
 `session.{stop,capture,launched,failed}` · `job.{run,update}` · `instance.secret.{set,cleared}` ·
@@ -13893,13 +13893,16 @@ view and changed keys. Success commits choices, monotone revision and durable
 reconcile obligation in one transaction, returns `200` with the new typed view,
 and reports offline work pending. Independent groups succeed/fail separately
 at application time; a multi-group PATCH is atomic at persistence time.
-*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1869:)* that transaction also writes one
+*(Amendment 135, DRAFT, not signed, accreleus/quasar#1869:)* that transaction also writes one
 `admin_activity` row, `host.policy.update` (severity `info`, target the host, actor the
 admin). Its details are `{"groups":[...],"keys":[...],"revision":"13"}`: the setting groups
 and keys the edit carried, sorted, and the new policy revision. **Names only, never a value.**
-Every new revision has a row, also one that saves the values already stored, because it re-arms
-verification and can revoke a waiting approval. If the row cannot be written, nothing is saved.
-A refused edit writes none. A legacy settings PATCH records `host.settings.update` only.
+An edit that ended a waiting or offered approval also carries `revoked_attempt_id`.
+Every revision this route makes has a row, also one that saves the values already stored,
+because it re-arms verification and can revoke a waiting approval. If the row cannot be
+written, nothing is saved. A refused edit writes none. A legacy settings PATCH also makes a
+revision, but never writes this action; it keeps its own `host.settings.update`, recorded
+after the commit.
 Only an authenticated current connection observation matching group, revision
 **and** content digest can advance applied status. Older agents retain supported
 legacy settings but RH05-only choices show `upgrade_required`.
@@ -14130,7 +14133,7 @@ replay and dispatch check expiry synchronously and refuse it. A sweep settles
 the durable state without ever treating time expiry as agent nonacceptance for
 an offered or restored approval.
 
-*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1869.)* **Audit.** A new grant and a cancel
+*(Amendment 135, DRAFT, not signed, accreleus/quasar#1869.)* **Audit.** A new grant and a cancel
 that moves an attempt each write one `admin_activity` row in the transaction that makes the
 change (severity `info`, target the host, actor the admin). If the row cannot be written,
 nothing changes.
@@ -14141,8 +14144,9 @@ nothing changes.
 | `host.idle_apply.cancel` | a cancel moves the attempt out of `waiting` or `offered` | `{"group","attempt_id","phase"}`: `phase` is `revoked_unstarted`, or `cancel_pending` while the agent has not proven nonacceptance (such an attempt can still turn out `accepted`) |
 
 An identical approval replay, a repeated cancel and every refused request write no row. An
-approval that ends without an admin's cancel (expiry, a later edit, a control-plane boot or a
-reconnect) writes none either.
+approval that ends without an admin's cancel (for example expiry, a later edit, changed hardware
+evidence, a control-plane boot or a reconnect) writes no `host.idle_apply.cancel`; a later edit
+names it in its own `host.policy.update` row.
 
 ### Releasing a recovery hold (amendment 51, #656)
 
