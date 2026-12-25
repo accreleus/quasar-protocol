@@ -3867,7 +3867,7 @@ every `inherit` app for every user in one invisible step.
 `default_profile_id` names a **launch profile**, owner is the bearer identity, and it is honoured
 only while `user_overrides_allowed` is true. The two policy fields are echoed read-only so a client
 can render "your admin has turned off profile choice" without a second call *(wording changed by
-Amendment 129, DRAFT, not signed)*. *(Amendment 39,
+Amendment 129, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*. *(Amendment 39,
 #759:)* both verbs also carry `steam_dialogs` (§Warm Steam, "`steam_dialogs`").
 
 ### `GET` / `PATCH /v1/me/ui-preferences`
@@ -4592,7 +4592,7 @@ is empty and therefore inert for every app an operator has not restricted.
   **skipped**, falling through to the next source; the recommendation is computed over the
   **filtered** catalogue. Without this, the implicit path would silently grant what the explicit
   path is rejected for. The app's own pin is never skipped — it is implicitly always included.
-- *(Amendment 129, DRAFT, not signed, accreleus/quasar#1849:)* **A default this device cannot run
+- *(Amendment 129, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1849:)* **A default this device cannot run
   is skipped too.** On the same implicit path, a user preference or global default is also
   **skipped** when it is `ineligible` for the caller's device or no longer user-facing. The verdict
   is the one `GET /v1/me/profiles?app_id=` gives for the app being launched; the launch reads its
@@ -4645,7 +4645,7 @@ is empty and therefore inert for every app an operator has not restricted.
 **rung** the launch actually resolved to is the separate, additive **`stream_profile_id`** field,
 also persisted and echoed in every session body, and also `null` on a legacy/tier/override launch.
 `profile_id` answers "which launch profile was launched": the user's pick, or the one the server
-resolved when none was named *(wording corrected by Amendment 129, DRAFT, not signed)*;
+resolved when none was named *(wording corrected by Amendment 129, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*;
 `stream_profile_id` answers "what did they get".
 Because a rung carries its own resolution, those two can legitimately disagree about width, height,
 fps and bitrate, and **`stream` is always the truth** for a live session.
