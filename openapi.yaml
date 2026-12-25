@@ -46,6 +46,14 @@ info:
     malformed value ⇒ treated as absent (logged, not gated). Order of checks on a
     bearer request: 401 → 426 → 403 → handler. See control-api.md §Client version
     gate on bearer-authenticated endpoints.
+
+    MEDIA ENGINE (additive). A client MAY send the request header
+    `X-Quasar-Media-Engine` (`<name>` or `<name>/<version>`) on any bearer
+    endpoint. It is read on one operation only, POST /v1/sessions, and only
+    where the operator set a floor for that media runtime; the launch then MAY
+    answer `426 media_engine_too_old` after the client version gate. No other
+    operation refuses for the media engine. Never a 400; a request read as
+    browser is never refused. See control-api.md §Media engine.
   x-global-request-headers:
     - $ref: "#/components/parameters/ClientVersionHeader"
   x-global-responses:
@@ -2104,6 +2112,7 @@ paths:
         machine-readable channel and must not be parsed.
       parameters:
         - { $ref: "#/components/parameters/IdempotencyKeyHeader" }
+        - { $ref: "#/components/parameters/MediaEngineHeader" }
       requestBody:
         required: true
         content:
@@ -2142,6 +2151,7 @@ paths:
           headers:
             Retry-After: { description: "delta-seconds; sent with home_in_use only when the session holding the home is stopping.", schema: { type: integer, minimum: 0 } }
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+        "426": { $ref: "#/components/responses/ClientOrMediaEngineTooOld" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/sessions/{id}:
     parameters: [ { $ref: "#/components/parameters/PathId" } ]
@@ -5147,6 +5157,22 @@ components:
         and malformed is 400 validation_failed. Absent: no change. Honoured only where GET
         /v1/me carries launch_idempotency_v1. See control-api.md, Launch idempotency key.
       schema: { type: string, minLength: 16, maxLength: 64, pattern: "^[A-Za-z0-9_-]{16,64}$" }
+    MediaEngineHeader:
+      name: X-Quasar-Media-Engine
+      in: header
+      required: false
+      description: >-
+        The media stack that plays the stream, as the client states it: `<name>` or
+        `<name>/<version>`, read up to the first comma. An empty value counts as no header.
+        name is 1 to 32 of a-z 0-9 . _ - (first a
+        letter or digit; read without regard to case), an open set with gstreamer, browser and
+        none in use; any other name is an unknown engine and proceeds. version is that runtime's
+        own version, strict MAJOR.MINOR.PATCH with no leading v; browser and none carry none.
+        Never refused for itself. With no header, a request carrying Origin reads as browser,
+        else one carrying X-Quasar-Client-Version reads as gstreamer with no version, else
+        browser. Read at launch only. Client-stated: it informs compatibility and authorizes
+        nothing. See control-api.md, Media engine.
+      schema: { type: string }
     ClientVersionHeader:
       name: X-Quasar-Client-Version
       in: header
@@ -5248,6 +5274,18 @@ components:
         bearer token minted in the last 15 minutes and not by a device sign-in. The client sends
         the user through the normal sign-in, keeping the code, and retries.
       content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
+    ClientOrMediaEngineTooOld:
+      description: >-
+        Either client_too_old (the shared client version gate, checked first), or
+        media_engine_too_old: the launch is read as GStreamer below the operator's floor, or of
+        no version the server can read. Tell them apart by error.code. Neither is retryable. A
+        client that knows media_engine_too_old refuses only the launch.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - { $ref: "#/components/schemas/ClientTooOldError" }
+              - { $ref: "#/components/schemas/MediaEngineTooOldError" }
     ClientTooOld:
       description: >-
         client_too_old (P9-08 / #380) - the presented client version is below the
@@ -5763,7 +5801,7 @@ components:
       type: object
       required: [code, message]
       properties:
-        code: { type: string, description: "e.g. validation_failed, unauthorized, forbidden, not_found, conflict, session_quota_exceeded, home_in_use, home_not_provisioned, parent_app_disabled, profile_ineligible, profile_not_launchable_for_app, no_host_available, capacity_exhausted, host_not_ready, restart_required, stale_revision, unsupported_source, approval_superseded, approval_expired, attempt_conflict, cancel_too_late, retry_exhausted, home_conflict, placement_ineligible, inherited_placement, recovery_uncertain, rate_limited, authorization_pending, slow_down, access_denied, expired_token, reauthentication_required (amendment 102), match_code_mismatch (amendment 103), idempotency_key_reused (amendment 120), internal. Open string, not an enum: new codes are additive and an unknown one falls through to a client's generic per-status branch." }
+        code: { type: string, description: "e.g. validation_failed, unauthorized, forbidden, not_found, conflict, session_quota_exceeded, home_in_use, home_not_provisioned, parent_app_disabled, profile_ineligible, profile_not_launchable_for_app, no_host_available, capacity_exhausted, host_not_ready, restart_required, stale_revision, unsupported_source, approval_superseded, approval_expired, attempt_conflict, cancel_too_late, retry_exhausted, home_conflict, placement_ineligible, inherited_placement, recovery_uncertain, rate_limited, authorization_pending, slow_down, access_denied, expired_token, reauthentication_required (amendment 102), match_code_mismatch (amendment 103), idempotency_key_reused (amendment 120), media_engine_too_old (amendment 125), internal. Open string, not an enum: new codes are additive and an unknown one falls through to a client's generic per-status branch." }
         message: { type: string }
         live_sessions: { type: integer, description: "Present on restart_required." }
         session_id:
@@ -5827,6 +5865,25 @@ components:
       properties:
         error: { $ref: "#/components/schemas/Error" }
 
+    MediaEngineTooOldError:
+      type: object
+      description: >-
+        The 426 media_engine_too_old body: the standard error envelope plus its fields as
+        top-level siblings. error.message is written for the person and names the floor and what
+        the client reported. min_client_version is never present.
+      required: [error, media_engine, min_media_engine_version]
+      properties:
+        error: { $ref: "#/components/schemas/Error" }
+        media_engine:
+          type: string
+          description: "The media engine the floor is for. Today: gstreamer."
+        min_media_engine_version:
+          type: string
+          description: "The operator's floor for that engine, MAJOR.MINOR.PATCH."
+        latest_client_version:
+          type: string
+          description: "Present only when the operator configured a latest-version advisory."
+
     ClientTooOldError:
       type: object
       description: >-
@@ -5839,7 +5896,7 @@ components:
         error: { $ref: "#/components/schemas/Error" }
         min_client_version:
           type: string
-          description: "Always present on a 426 - the gate only fires when a floor is configured."
+          description: "Always present on a 426 client_too_old - the gate only fires when a floor is configured."
         latest_client_version:
           type: string
           description: "Present only when the operator configured a latest-version advisory."
