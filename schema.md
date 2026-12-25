@@ -3609,7 +3609,7 @@ terminal only after all original and swapped source containers are removed
 and retains home refs until cleanup completes. A current agent without that
 capability, an old agent, a NULL-host claim, a report from another host, or a
 terminal report with uncertain cleanup leaves the hold for audited repair
-(#347). *(Amendment 139, DRAFT, not signed, accreleus/quasar#347; no DDL change, no
+(#347). *(Amendment 139, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#347; no DDL change, no
 migration.)* That repair is `POST /v1/admin/storage/home-claims/release` with
 `expected_pending_home_operation: true` (`control-api.md`), and it takes only a `conflict`
 claim whose `host_id` is NULL. In one transaction it sets the three hold columns of that one
