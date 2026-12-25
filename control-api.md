@@ -5037,7 +5037,8 @@ device binding. The attached client's device is the device of the token its sock
 - `attached` is `true`;
 - the caller is the session's owner (an admin reading another user's session always gets `null`);
 - the caller's bearer token is bound to a device;
-- the attached socket's token was minted under a device binding, and that device still exists.
+- the attached socket's token was minted under a device binding (a token whose device was
+  deleted before the socket attached counts as minted under none).
 
 Then `this_device` is `true` when the two devices are the same `user_devices` row, and `false`
 otherwise. "Device" is the device binding (`§Device management`): two tabs of one browser are one
