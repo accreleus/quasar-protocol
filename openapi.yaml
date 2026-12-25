@@ -3728,7 +3728,7 @@ paths:
             session row is missing, count as overlapping); the host already has 64 reserved
             roots;
             or the app and host already have 4 enabled drives and the new drive is enabled.
-            Amendment 143: an alias is held to all that host_path is, and aliases count towards the
+            Amendment 143: host_path may not overlap the host's homes root either; an alias is held to all that host_path is, and aliases count towards the
             64; or a mount source declared on an app or a runtime preset is under a read-write one
             or overlaps a homes root. The
             error's reason and message say which.

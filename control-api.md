@@ -11120,9 +11120,7 @@ each compares "equal to, containing or under":
    For each such session the `POST` is refused when a source the session records overlaps
    *H*; **when the session has no record (`mount_sources` `NULL`: a row, or a row whose runtime it adopted,
    from before the migration); and when the hold's session row is missing. A runtime whose mounts cannot be
-   read counts as bound to every path.** *(Amendment 143, DRAFT, not signed)* A `POST` is also refused
-   `in_use` while such a session records one source strictly under another of its own, whatever *H* is:
-   that runtime was built when nothing refused the pair. The sessions and the holds are read in one statement,
+   read counts as bound to every path.** The sessions and the holds are read in one statement,
    so a session that ends between two reads is not missed. The scheduling transaction, and the
    transaction that admits a swap, read the app's mounts after they hold the host row lock, so
    a drive `POST` and a scheduling transaction each see the other.
@@ -11169,7 +11167,8 @@ on one disk. When that name is neither the root nor an alias, Quasar cannot tell
 place. **An app with a mount under such a name gives everyone who uses the app every user's folder on
 the drive**: to read, and to change unless the mount is read-only. Preventing that is the operator's
 part: declare every other name as an alias, before the drive is deleted, as a retired drive takes no
-more, and never mount one into an app.
+more, and never mount one into an app. A runtime that started before the host's first drive is judged
+by the names it was given, so declare the first drive while no session runs on that host.
 
 #### Which names are compared *(Amendment 143, DRAFT, not signed)*
 
@@ -11191,7 +11190,7 @@ The control plane, under the drive lock:
 | `POST` of a drive: the root and each alias. `PATCH`: each alias it adds | the drive's | overlaps another reserved name of that host, the drive's own included | `overlaps_root` |
 | | | overlaps a declared source | `overlaps_mount` |
 | | | overlaps the homes root of that host, or the host path of a managed home recorded for it | `overlaps_home` |
-| | | overlaps a source that a runtime on that host may still be bound to (rule 2); for a `POST` also while such a runtime records one source strictly under another | `in_use` |
+| | | overlaps a source that a runtime on that host may still be bound to (rule 2) | `in_use` |
 | a write of `mounts` | each source it sets | overlaps a reserved name of any host | none |
 | `POST` of a drive; and a write of `mounts` while any host has a reserved name | each declared source, as the write would leave them; for a write of `mounts` only a pair or a source that includes one it sets | is under another declared source that is read-write, whichever app or preset declares either; equal is allowed | `mount_under_mount` |
 | | | is equal to or under the homes root of any host, or is read-write and contains one | `mount_overlaps_homes` |
@@ -11271,7 +11270,7 @@ U+202F, U+205F and U+3000. A name that breaks the rule is refused; the server do
 |---|---|---|
 | malformed body, a body over the limit, unknown key, wrong type, a `name` outside its rule, a path that fails rules 1–6, or an app that is not a root Steam provider app with an effective managed home | `400` | `validation_failed` (`message` names the rule) |
 | no such app or host | `404` | `not_found` |
-| the pair (`app_id`, `host_id`) already has a drive with this `name` or a *C* that fails rule 7; *C* collides with the home container path or a declared destination; *H* fails a reserved-roots rule (a declared source, a managed home's host path, another root, a source a runtime on that host may still be bound to, or the 64); *(Amendment 143, DRAFT, not signed)* a declared source breaks a rule of "Which names are compared"; the pair already has 4 enabled drives and the new drive is enabled | `409` | `conflict` (`reason` and `message` say which) |
+| the pair (`app_id`, `host_id`) already has a drive with this `name` or a *C* that fails rule 7; *C* collides with the home container path or a declared destination; *H* fails a reserved-roots rule (a declared source, a managed home's host path, another root, a source a runtime on that host may still be bound to, *(Amendment 143, DRAFT, not signed)* the host's homes root, or the 64); *(Amendment 143, DRAFT, not signed)* a declared source breaks a rule of "Which names are compared"; the pair already has 4 enabled drives and the new drive is enabled | `409` | `conflict` (`reason` and `message` say which) |
 
 **A `409 conflict` from a drive write carries `reason`**, the error body's existing optional
 member (amendment 40), so a client can mark the field and tell "still in use" from an overlap.
@@ -11288,7 +11287,7 @@ does not know as absent:
 | `overlaps_home` | *H* overlaps the host path of a managed home recorded for that host *(Amendment 143, DRAFT, not signed)* or that host's homes root | `host_path` |
 | `mount_under_mount` | *(Amendment 143, DRAFT, not signed)* a declared source is under a read-write one; `message` names the app or preset and both paths | none |
 | `mount_overlaps_homes` | *(Amendment 143, DRAFT, not signed)* a declared source is equal to or under a homes root, or is read-write and contains one; `message` as above | none |
-| `in_use` | a runtime on that host may still be bound to a source that overlaps *H*, *(Amendment 143, DRAFT, not signed)* or, on a `POST`, records one source under another (§Reserved roots, rule 2); it clears once that runtime's cleanup is proven, below | `host_path` |
+| `in_use` | a runtime on that host may still be bound to a source that overlaps *H* (§Reserved roots, rule 2); it clears once that runtime's cleanup is proven, below | `host_path` |
 | `too_many_roots` | the host already has 64 reserved roots, *(Amendment 143, DRAFT, not signed)* or would have more than 64 with this write | none |
 | `too_many_enabled` | the pair already has 4 enabled drives | `enabled` |
 
@@ -11297,7 +11296,7 @@ does not know as absent:
 
 A `PATCH` refusal uses `name_taken`, `container_path_collides` and `too_many_enabled`,
 *(Amendment 143, DRAFT, not signed)* and, when it adds an alias, `overlaps_root`, `overlaps_mount`,
- `overlaps_home`, `in_use` and `too_many_roots`. The
+`overlaps_home`, `in_use` and `too_many_roots`. The
 release's `409` uses `in_use` (a runtime may still hold the drive) and `not_retired`.
 
 **`in_use` clears once that runtime's cleanup is proven.** For a live, stopping or released
