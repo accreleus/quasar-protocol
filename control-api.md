@@ -11073,8 +11073,8 @@ launch); the control plane does not retry, drop the drive or send the session wi
 
 **A root is reserved from the `POST` that declares it until it is forgotten (below), and for all
 of that time it reaches a session only as that drive's folders.** Enabled, disabled and retired
-roots are reserved alike. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* So is each alias of a root, for as
-long as the root: the roots and aliases of a host are its **reserved names**, and wherever this
+roots are reserved alike. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* So is each alias of a root,
+until it is removed or the root is forgotten *(Erratum to amendment 143, DRAFT, not signed)*: the roots and aliases of a host are its **reserved names**, and wherever this
 contract compares, lists or counts a reserved root, an alias is one more. Three rules hold it, and
 each compares "equal to, containing or under":
 
@@ -11174,7 +11174,8 @@ place. **An app with a mount under such a name gives everyone who uses the app e
 the drive**: to read, and to change unless the mount is read-only. Preventing that is the operator's
 part: declare every other name as an alias, before the drive is deleted, as a retired drive's aliases
 cannot change, and never mount one into an app. A runtime that started before the host's first drive is judged
-by the names it was given, so declare the first drive while no session runs on that host.
+by the names it was given, so declare the first drive while that host has no session, a
+parked one included, and no runtime still shutting down *(Erratum to amendment 143, DRAFT, not signed)*.
 
 #### Which names are compared *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 
@@ -11316,7 +11317,8 @@ with them. The host on the control plane's own machine cannot be forgotten
 **`PATCH /v1/admin/library-drives/{id}`** — `{ "name"?: string, "enabled"?: bool, "add_aliases"?: [string…], "remove_aliases"?: [string…] }`, the only
 writable fields; at least one. *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* `add_aliases` holds names to add
 and `remove_aliases` names to remove. One the drive already has, or has not, is no change; the same name in both is
-`400 validation_failed`. Only an added name is compared, with the removed ones already gone. A removal is never refused for its own sake; a `PATCH` is applied whole or not at all. `200` with the `LibraryDrive`. A repeat of the current values is a `200`
+`400 validation_failed`. Only an added name is compared, and the 64
+are counted, with the removed ones already gone *(Erratum to amendment 143, DRAFT, not signed)*. A removal is never refused for its own sake; a `PATCH` is applied whole or not at all. `200` with the `LibraryDrive`. A repeat of the current values is a `200`
 no-op and is not audited. Enabling re-runs the two control-plane checks above. **A `PATCH` that only
 disables is always accepted**, whatever is running: it is the admin's one switch for a drive
 that is broken or gone. One that also renames can still answer `409` `name_taken`, *(Amendment 143, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* and one that also adds an alias that alias's refusals. `400 validation_failed`; `404 not_found` (also for a retired drive); `409 conflict`
@@ -11690,7 +11692,8 @@ compares every reserved name. So the control plane also reads `library_drive.pat
 when it equals, byte for byte, a reserved name of that session's host. It then writes one
 `library_drive.refused` row in the activity log (§Audit), which names the drive the name was declared
 on, a retired one included and the session's own included, with the root or alias and the reason. A
-`path` that matches none, as after a release, is ignored and writes no row. The user's text does not
+`path` that matches none, as after a release or the removal of an alias
+*(Erratum to amendment 143, DRAFT, not signed)*, is ignored and writes no row. The user's text does not
 change: `<id>` stays the drive the agent named, and neither another drive nor a path is in it. The report's `error`,
 `detail` and `app_log_tail` are discarded and stored nowhere a session read serves:
 `state_detail` and `app_log_tail` are `null` for these failures. For
