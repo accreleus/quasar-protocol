@@ -371,7 +371,7 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > container: the agent checks each one itself, prepares the folder through an unprivileged
 > helper, binds it and sets two environment keys (§`session_assign`). **(3)** `session_assign`
 > and `session_swap_app` gain `reserved_roots`, host paths no ordinary mount of any session may
-> overlap, by the name it was declared with or by what the engine bound (§`session_assign`).
+> overlap, by name *(Amendment 143, DRAFT, not signed)* (§`session_assign`).
 > **(4)** A `failed` `session_state` may carry `library_drive`, the drive and the reason
 > (§`session_state`), with `reason_code` `library_drive_unavailable`.
 > `session_swap_app` carries no drives: the swap target keeps the session's, established again
@@ -2573,10 +2573,10 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >      assignment, or the source of any bind the agent itself adds to the app container. Each
 >      path is compared as written, after lexical cleaning only (repeated `/`, `.` components
 >      and a trailing `/` removed); the agent resolves nothing for this comparison.
->      *(Amendment 143, DRAFT, not signed)* The same holds for every entry of
->      `reserved_roots`, because an alias of the root arrives there and is not marked as one; one
->      that fails is reported with the first drive's `id` and with `path`, that entry as sent
->      ("The failure", below).
+>      *(Amendment 143, DRAFT, not signed)* The same holds for every reserved name (one
+>      in this command's `reserved_roots` or one the agent holds), because an alias of the root
+>      arrives there and is not marked as one; one that fails is reported with the first drive's
+>      `id` and with `path`, that name as sent ("The failure", below).
 >   3. *The session's complete mount set.* `container_path` is not equal to, under or containing
 >      the destination of anything the app container will have mounted: every `app.mounts`
 >      entry (the managed home and a shared Steam library among them); the compatibility-tools
@@ -2695,7 +2695,8 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   `app_log_tail` is sent: the path and the cause go to the agent's log only. The control
 >   plane writes what the user reads. *(Amendment 143, DRAFT, not signed)* One exception: when the
 >   `reason` is `overlaps_host_root` or `root_in_use`, `library_drive` also carries `path`, the
->   reserved name that failed, byte for byte as it was sent (the first, when several fail). The
+>   reserved name that failed, byte for byte as it was sent (the first, when several fail); it is
+>   absent when no name failed, as when the sources could not be read. The
 >   agent cannot tell which drive a name belongs to; the control plane can, and tells the admin
 >   (`control-api.md` §Library drives, "At launch"). It names no other path.
 > - **Adoption.** A session that adopts a runtime (`adopt_session_id`, a claim or a park)
@@ -2728,10 +2729,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   trailing `/` removed).
 > - *(Amendment 143, DRAFT, not signed)* **A source under another source.** While the agent has a
 >   reserved name to compare with, it also refuses a command in which the source of one
->   `app.mounts` entry is strictly under the source of another that it would mount read-write. The
->   one exception is a shared Steam data directory (`control-api.md` §A shared Steam library): an
->   entry whose source is under the agent's homes root and whose destination lies inside the
->   managed home's.
+>   `app.mounts` entry is strictly under the source of another that it would mount read-write.
 > - **A drive root is declared by its real path.** The agent resolves nothing for this
 >   comparison of names, and a reserved root that does not exist on the host is compared as
 >   written. A symlink in a reserved root's own path is the operator's responsibility.
@@ -2743,9 +2741,12 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   or not the session carries a drive, whatever its own command carried, and whether or not the
 >   agent held a root when the build began. Once the engine has created the container and before
 >   the agent starts it, the source of each `app.mounts` entry, as the engine reports it, is
->   compared with the roots the agent then holds and those of the container's own command. If one
->   is equal to, under or containing such a root, or the agent cannot read the sources, the
->   container is not started. A session's first
+>   compared with the roots the agent then holds and those of the container's own command, and "A
+>   source under another source" is applied to them again. If one
+>   is equal to, under or containing such a root, or is under another as that rule forbids, or the
+>   agent cannot read the sources, the container is not started and is removed. **An agent that then
+>   holds no reserved name, for a command that carried none, compares nothing, reads nothing for
+>   this and starts the container.** A session's first
 >   container fails the session, with the `failed` the agent reports for an app container it
 >   could not start and the fixed `error` below; a swap's replacement is a failed swap and
 >   rolls back as any other; a rollback that fails it fails the session the same way.

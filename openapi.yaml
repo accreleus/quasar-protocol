@@ -3739,7 +3739,7 @@ paths:
       tags: [admin]
       summary: Rename, enable or disable a library drive, or add aliases (amendments 116 and 143).
       description: >-
-        Amendment 116. name, enabled and aliases (amendment 143) are the only writable fields. A PATCH that only
+        Amendment 116. name, enabled and add_aliases (amendment 143) are the only writable fields. A PATCH that only
         disables is always accepted and takes the drive out of every session scheduled from then on. No
         session is stopped, a parked one included - each keeps the drives it was scheduled with.
         A repeat of the current values is a no-op. A body over 65,536 bytes is
@@ -3760,7 +3760,7 @@ paths:
           description: not_found - no such drive, or a retired one.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
         "409":
-          description: conflict - the name is taken for this app and host, or enabling fails a check (a collision, or 4 enabled drives already). Amendment 143 - or aliases leaves out one the drive has, or one it adds is refused as a host_path is.
+          description: conflict - the name is taken for this app and host, or enabling fails a check (a collision, or 4 enabled drives already). Amendment 143 - or an alias it adds is refused as a host_path is.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } }
     delete:
       tags: [admin]
@@ -5620,7 +5620,8 @@ components:
         Amendment 143. Other absolute paths on the host that lead to the root or to part of what is
         in it, in byte order in an answer. Each is held to the path rules of host_path and reserved
         as it is; none is ever bound or checked on the host. Aliases can be added and never removed.
-        No limit per drive - a host's roots and aliases together are at most 64. Admin-only.
+        No limit per drive - a host's roots and aliases together are at most 64, so more than 63
+        entries, or one entry twice, is 400 validation_failed. Admin-only.
     LibraryDriveContainerPath:
       type: string
       maxLength: 1024
@@ -5716,12 +5717,12 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: "Amendment 116, and 143 for aliases: the only writable fields."
+      description: "Amendment 116, and 143 for add_aliases: the only writable fields."
       properties:
         name: { $ref: "#/components/schemas/LibraryDriveName" }
         enabled: { type: boolean }
-        aliases:
-          description: "Amendment 143: the whole list, every alias the drive has and the ones to add. One left out is 409 conflict, reason alias_missing."
+        add_aliases:
+          description: "Amendment 143: names to add. One the drive already has is no change; no route removes one."
           allOf: [ { $ref: "#/components/schemas/LibraryDriveAliases" } ]
     LibraryDriveAssignments:
       type: object
@@ -6125,7 +6126,7 @@ components:
             runtime on that host may still be bound to the path; it clears when that runtime's
             cleanup is proven),
             too_many_roots, too_many_enabled, and on the release also not_retired (amendment 143:
-            also alias_missing, mount_under_mount and mount_overlaps_homes, the last two also from a
+            also mount_under_mount and mount_overlaps_homes, both also from a
             write of an app's or a runtime preset's mounts); and on 503
             no_host_available: library_drives_unsupported (the launch is pinned to a host that
             placement skips because it has a reserved library-drive root and its agent does not
