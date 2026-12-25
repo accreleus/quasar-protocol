@@ -1313,6 +1313,9 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   lines by the time anyone looks otherwise — this is the only surviving copy of the decisive
 >   output (e.g. "Steam needs to be online to update").
 >
+> *(Amendment 116, DRAFT, not signed)* With `library_drive` there are three, and it is
+> omitted on every other report in the same way.
+>
 > Both are omitted (not `null`) on every other report and on every pre-amendment agent — an older
 > control plane simply never sees the keys. See `schema.md` `sessions.failure_code` /
 > `sessions.app_log_tail` for the stored form (the wire spells the classification `reason_code`;
@@ -2552,9 +2555,10 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   - *The folder, `created: false`.* The helper creates `<root>/<folder>`, mode `0700`, with
 >     one exclusive create that follows no symlink and fails if the name exists in any form. A
 >     name that already exists is `folder_exists`: **a freshly minted folder that is already on
->     disk is refused, never adopted.** Nothing else is created. A repeat of the same
->     `session_assign` (an identical payload may be sent again, `schema.md`) that arrives after
->     the helper already made the folder fails `folder_exists` too, by design.
+>     disk is refused, never adopted.** Nothing else is created. A session the agent prepares a
+>     second time (it no longer holds it) after the helper already made the folder fails
+>     `folder_exists` too, by design; a repeat for a session the agent still holds starts no
+>     second preparation.
 >   - *The folder, `created: true`.* The helper creates nothing. `<root>/<folder>`, opened
 >     without following a symlink, must exist (`folder_missing`), be a directory and be owned by
 >     the drive identity (`folder_unsafe`).
@@ -2573,7 +2577,9 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   the objects, and not on anything the control plane recorded: a runtime the control plane
 >   believes ended is found here. If one exists, or the agent cannot establish that none does,
 >   the session fails (`root_in_use`) and nothing is created. The agent's own helpers run no app
->   code and are not app containers.
+>   code and are not app containers. It holds again for every container a swap builds
+>   (§`session_swap_app`); the session's own earlier container has only a drive's own bind and so
+>   does not count.
 > - **What must be true of the bind.** For each entry the agent binds `<root>/<folder>` at
 >   `container_path` in the app container. **Before any code of the app container runs, all of
 >   this is true of the mount realized in that container:**
@@ -2630,7 +2636,12 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   compares the `library_drives` it was sent with the set the runtime was built with, by `id`,
 >   `folder` and both paths; `created` is not compared. Equal, both absent included: it keeps
 >   the runtime's binds and its environment as they are and runs no check and no helper.
->   Different: it does not adopt and fails the session with `reason: "changed"`. The control
+>   Different: it does not adopt, tears that runtime down as one it does not adopt, builds
+>   nothing and fails the session. This comparison comes before the stream comparison. If it was
+>   sent `library_drives`, it reports `library_drive_unavailable` with `reason: "changed"` and
+>   the `id` of the first entry sent that the runtime was not built with, or of the first entry
+>   when there is none. If it was sent none, it reports `failed` with `error`
+>   `library drive unavailable` and no `reason_code`. The control
 >   plane only sends an adoption for which they are equal (`control-api.md` §Library drives,
 >   "Hot Loading"). An agent that builds fresh instead of adopting applies what it was sent, in
 >   full.
@@ -2684,7 +2695,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >     container. A check of the source's pathname, before or after the bind, is neither.
 >   - If it is false or cannot be established, no code runs in that container. A session's first
 >     container fails the session, with the `failed` the agent reports for an app container it
->     could not start and no drive classification; a swap's replacement is a failed swap and
+>     could not start and the fixed `error` below; a swap's replacement is a failed swap and
 >     rolls back as any other; a rollback that fails it fails the session the same way.
 > - The agent refuses the command when `reserved_roots` holds more than 64 entries, or an entry
 >   that is not an absolute path in the form path rule 1 of `control-api.md` §Library drives
@@ -2693,8 +2704,10 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   outside this rule. This is safe because the helper reads only folders the scanned home's
 >   vdf maps, and a folder name is served to no user; a scan that enumerates a mount would need
 >   this rule.
-> - The refusal of a command for a name is the one the agent gives a mount its mount policy
->   does not allow, with no drive classification: the session may carry no drive.
+> - The refusal of a command for a name, and the failure of a container by "The realized mount
+>   decides", carry the fixed `error` `a mount of this app is not allowed on this host`, with no
+>   drive classification (the session may carry no drive), `detail` or `app_log_tail`. The path,
+>   the root and the cause go to the agent's log only.
 > - A drive's own bind of a folder is not an `app.mounts` entry and is not subject to this.
 > - The agent holds every root in the list of the latest `session_assign` or
 >   `session_swap_app` it received on this connection (none when that command carried no list),
@@ -3225,7 +3238,7 @@ name their swap; the hold rules above are unchanged and stay keyed on `terminal_
 >     keeps running.
 >   - *For every container the swap builds*, the replacement and a rollback alike, the folder
 >     is never created: it must pass the helper's root, marker and `created: true` checks
->     again, and the five outcomes of "What must be true of the bind" are established for that
+>     again, "No other bind of the root" must hold again, and the five outcomes of "What must be true of the bind" are established for that
 >     container as they were for the first, before any of its code runs. Nothing learned about
 >     an earlier container is carried over as proof. A replacement that fails is a failed swap
 >     and rolls back as any other. A rollback that fails cannot bring the previous app back, and

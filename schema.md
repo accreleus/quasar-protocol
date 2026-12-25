@@ -2389,7 +2389,7 @@ as long as its row exists.** The two partial indexes hold the equal-path and equ
 the API's rules among live drives whatever `enabled` says, so enabling a drive can never collide.
 The rest is enforced by the API under the **drive lock**, one transaction-scoped advisory lock
 taken by every drive route's write, by every write of `mounts` on an app or a runtime preset
-through any door, and by the delete of an app, after any provider-app lock and before any row
+through any door, and by the delete of an app, a host or a user, after any provider-app lock and before any row
 lock (`control-api.md` §Library drives, "Reserved roots"): no root equal to, containing or under
 another root of the host, a declared mount source, a managed home's host path on that host or a
 source a runtime on that host may still be bound to (`sessions.mount_sources`, read for every
@@ -3071,6 +3071,9 @@ by the checks. It raises when any of these holds:
 - a managed-home cleanup hold is unresolved (a released runtime whose terminal proof has not
   arrived, or a hold awaiting repair) and the session it came from cannot be shown to have
   carried no drive: its row is missing, or its `library_drives` is not empty.
+
+After a refusal, end those sessions, let the cleanup holds resolve or repair them, run
+`migrate … force 132`, then the down again.
 
 The last test is conservative on purpose: a hold whose origin cannot be read counts as
 drive-bearing, so the down can refuse on an instance where no drive is in fact held, and never

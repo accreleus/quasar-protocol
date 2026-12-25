@@ -1076,7 +1076,7 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
   `host_not_ready` (503, *amendment 11, #260* — a host/GPU that could otherwise serve the request
   is online, and the **only** reason none qualified is a failing evidence-based readiness check;
   the remedy is the host's admin, not the caller),
-  `internal` (500). **Retryable:** `no_host_available` *(not one with `reason: home_host_unavailable`, amendment 40, and not one a swap answers, amendment 71)*, `capacity_exhausted`, `host_not_ready`, `rate_limited`
+  `internal` (500). **Retryable:** `no_host_available` *(not one with `reason: home_host_unavailable`, amendment 40, and not one a swap answers, amendment 71)* *(Amendment 116, DRAFT, not signed: not one with `reason: library_drives_unsupported`)*, `capacity_exhausted`, `host_not_ready`, `rate_limited`
   (and `session_quota_exceeded` / `home_in_use` once one of the caller's sessions ends).
   **`home_not_provisioned` is NOT retryable** — retrying reproduces it forever. It is resolved by
   a user *action* (launch the parent app once, so its home exists), which is why the message names
@@ -3675,8 +3675,9 @@ absent falls through to the server default and is never written as a zero value*
 `{ "runtime_preset": … }`. *(Amendment 116, DRAFT, not signed)* A preset
 or app write whose `mounts` hold a source that overlaps a reserved root of a library drive is
 `409 conflict` (§Library drives, "Reserved roots"); such a write takes the drive lock defined
-there, and so does the materialization of a managed preset from an image manifest, whose install
-fails on such an overlap.
+there, and so does the materialization of a managed preset from an image manifest: an install, an
+image update, and a catalog sync that rewrites an installed image's preset at the same version.
+Each fails on such an overlap, the sync as a whole.
 
 **`network`** *(first-run-experience §S2, additive)* is one of the **closed** set
 `"" | "none" | "bridge"`; any other value is `400 validation_failed`. `"host"` is refused the same
@@ -4571,7 +4572,8 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `host.settings.update` · `console.config.update` · `storage.home.tombstone` · `storage.gc.confirm` ·
 `session.{stop,capture,launched,failed}` · `job.{run,update}` · `instance.secret.{set,cleared}` ·
 `instance.settings.updated` · `home_layout.{set,cleared}` *(amendment 101)* · `user.{role_changed,disabled,enabled,quota_changed,deleted}` ·
-`invite.{minted,revoked}` · `device_sign_in.{approved,denied,issued}` *(amendment 102)* · `device_pairing.{approved,denied,contested,issued}` *(amendment 103)* · `image.{installed,uninstalled,pinned,unpinned,updated,synced}`.
+`invite.{minted,revoked}` · `device_sign_in.{approved,denied,issued}` *(amendment 102)* · `device_pairing.{approved,denied,contested,issued}` *(amendment 103)* · `image.{installed,uninstalled,pinned,unpinned,updated,synced}` ·
+`library_drive.{create,update,assign,delete,release}` *(Amendment 116, DRAFT, not signed)*.
 That list is **documentation, not an enum** — `action` is a free string in both `schema.md`
 and this contract, and a consumer must render an unrecognized value rather than reject it.
 Filter semantics, the severity derivation table, and the `details` shape of each newly-recorded
@@ -5057,6 +5059,12 @@ says to launch the game on its own, and a retry changes nothing.
 `503 capacity_exhausted` a launch gets while the caller's parked session is stopping (a claim that
 fails stops it) or the caller's released runtime holds the home (§Warm Steam, "Claim" and "Park on
 exit"). The client keeps its automatic retry for it.
+
+*(Amendment 116, DRAFT, not signed)* `reason` is also `library_drives_unsupported` on
+`503 no_host_available` when placement skipped a host because it has a reserved root and its
+connection does not support drives, and the launch is pinned to that host or no other host could
+serve it even with every slot free (§Library drives, "Which sessions carry a drive"). Only that
+host's agent or an admin clears it, so a client SHOULD NOT spend its automatic retry on it.
 
 ### `GET /v1/sessions/{id}` — poll lifecycle
 ```json
@@ -10998,7 +11006,8 @@ under":
    door (create, update, catalog import, and the materialization of a managed preset from an
    image manifest), and by `DELETE /v1/apps/{id}`, `DELETE /v1/hosts/{id}` and `DELETE /v1/users/{id}`. It is taken after any provider-app lock and
    before any row lock. A scheduling transaction never takes it. A manifest whose mounts overlap
-   a reserved root fails its install, as a manifest with a denied mount does. So two concurrent
+   a reserved root fails its install or update, as a manifest with a denied mount does, and fails a
+   catalog sync that would write it at the installed version. So two concurrent
    writes cannot each pass against the other's absence.
 2. **Sessions already scheduled.** The scheduling transaction, and the transaction that admits a
    swap, record on the session the cleaned source of every mount the command will carry
@@ -11044,7 +11053,9 @@ under":
    §`session_assign`, `library_drives`, "No other bind of the root").
 3. **The agent.** Every `session_assign` and `session_swap_app` sent on a connection that
    supports drives carries the host's reserved roots (`agent-api.md`, `reserved_roots`), read
-   when the command is enqueued: the list is live, unlike a scheduled set. The agent refuses
+   when the command is enqueued: the list is live, unlike a scheduled set. **A command whose list
+   cannot be read is not sent, on any connection:** nothing is queued, the session waiting for it
+   ends `failed` as for any start it cannot send, and an admitted swap is resolved `rejected`. The agent refuses
    any ordinary mount whose source overlaps one, for every session, whether or not it carries
    a drive. It compares both paths as written, after lexical cleaning only, and that is not
    the whole rule, because a name is not what gets bound. **For every app container it builds, before any code of that container runs, the agent
@@ -11144,12 +11155,19 @@ does not know as absent:
 | `overlaps_root` | *H* overlaps another reserved root of the host, a retired one included | `host_path` |
 | `overlaps_mount` | *H* overlaps the source of a mount declared on an app or a runtime preset | `host_path` |
 | `overlaps_home` | *H* overlaps the host path of a managed home recorded for that host | `host_path` |
-| `in_use` | a runtime on that host may still be bound to a source that overlaps *H* (§Reserved roots, rule 2); it clears by itself once that runtime's cleanup is proven | `host_path` |
+| `in_use` | a runtime on that host may still be bound to a source that overlaps *H* (§Reserved roots, rule 2); it clears once that runtime's cleanup is proven, below | `host_path` |
 | `too_many_roots` | the host already has 64 reserved roots | none |
 | `too_many_enabled` | the pair already has 4 enabled drives | `enabled` |
 
 A `PATCH` refusal uses `name_taken`, `container_path_collides` and `too_many_enabled`. The
 release's `409` uses `in_use` (a runtime may still hold the drive) and `not_retired`.
+
+**`in_use` clears once that runtime's cleanup is proven.** For a live, stopping or released
+runtime that happens by itself. For a hold awaiting repair, or one whose session row is missing,
+only the agent's proof does it while the host has a record: the audited repair
+(`POST /v1/admin/storage/home-claims/release`) takes only a claim with no owner host. Forgetting
+the host (`DELETE /v1/hosts/{id}`) removes its drives and its retired roots, and this refusal
+with them. The `message` says whether waiting clears it.
 
 **`PATCH /v1/admin/library-drives/{id}`** — `{ "name"?: string, "enabled"?: bool }`, the only
 writable fields; at least one. `200` with the `LibraryDrive`. A repeat of the current values is a `200`
@@ -11189,7 +11207,7 @@ it (§Which sessions carry a drive).
 **`GET /v1/admin/library-drives/{id}/folders`** → `200 { "items": [ { "folder": "<uuid>",
 "user_id": "<uuid>" | null, "username": "alice" | null, "created_at": "…",
 "detached_at": "…" | null } … ] }`: the folders minted on this drive, retired or not, and whose
-each is, by `username`, then the folders of no user (`user_id` and `username` `null`, only after
+each is, by `username`, then `created_at`, and last the folders of no user (`user_id` and `username` `null`, only after
 the account was deleted) by `created_at`. `detached_at` is `null` unless the record is detached
 (§At launch, "`created`"); a detached folder is still listed under its user. Not paginated. `404 not_found`. This is
 the only place a folder name is paired with a user, and it is admin-only.
@@ -11323,7 +11341,9 @@ bound.
   (`detached_at`). A bound dispatch that was never handed over costs one detached record. The record keeps its user. A detached record is never scheduled again, and
   the user's next launch mints a new folder. A directory that was made stays on the host.
 - The number of detached folders a user can leave is not bounded in this amendment, at most one
-  per drive per launch; each is attributed to its user in `GET …/{id}/folders`.
+  per drive per launch; each is attributed to its user in `GET …/{id}/folders`. Nor is the number
+  of folders ephemeral users leave on a drive with the `all` subject: each who carries it gets
+  one, and it stays on the host as a folder of no user once the account is reaped.
 - `created` is the one field of a descriptor that is not fixed for a folder: a launch takes it
   as it stands in its own scheduling transaction, and a claim or a park copies a set with
   `created` `true` (§Hot Loading). Two sets are compared without it.
@@ -11378,7 +11398,7 @@ launch succeeds once that container is gone.
 
 **A root declared over where a host keeps its homes** before any home is recorded there passes
 rule 1 of §Reserved roots. From then on the agent refuses every managed-home launch on that host
-with its ordinary mount refusal (rule 3), not with a drive failure. The remedy is to retire the
+with the fixed `a mount of this app is not allowed on this host` (rule 3), not with a drive failure. The remedy is to retire the
 drive and release its root.
 
 **A drive write stops nothing.** A live session keeps its scheduled set and its binds until it
@@ -11504,7 +11524,8 @@ released, exactly this differs from an instance without the amendment:
   command, never sent empty or `null`.
 - **An app or runtime preset write of `mounts`, through any door, and `DELETE /v1/apps/{id}`,
   `DELETE /v1/hosts/{id}` and `DELETE /v1/users/{id}` take the drive lock** for their transaction (§Reserved roots, rule 1). Such a write can answer
-  `409 conflict` for an overlap, and a manifest install can fail for one, only when a drive or a
+  `409 conflict` for an overlap, and a manifest install, an image update and a same-version
+  catalog sync can fail for one, only when a drive or a
   retired root exists; with none, their answers are today's.
 - **Every session records its mount sources** (`schema.md` `sessions.mount_sources`), written
   when it is scheduled and extended by an admitted swap. The column is on no read shape and
@@ -11517,10 +11538,10 @@ released, exactly this differs from an instance without the amendment:
   /v1/me/steam-warm` still creates nothing for a caller whose parked session ended `failed`
   with a drive `failure_code` in the last 5 minutes (§Hot Loading), even when every root has
   been released since. It reads the session's code, not whether a drive exists.
-- **Placement skips no host and no command is withheld.** Only a host with a reserved root can
-  be skipped, or refused a command, for lacking drive support (§Which sessions carry a drive);
-  with no root, every host is placed and commanded as today, and no launch carries the drive
-  `notice`.
+- **Placement skips no host, and no command is withheld for lack of drive support.** Only a host
+  with a reserved root can be skipped, or refused a command, for that (§Which sessions carry a
+  drive), and no launch carries the drive `notice`. One difference remains: a command is not sent
+  while the host's reserved roots cannot be read (§Reserved roots, rule 3).
 - `GET /v1/admin/library-drives` answers `{ "items": [], "retired": [] }`.
 
 ### What a non-admin can read
@@ -11530,11 +11551,16 @@ Nothing here reaches a non-admin except:
   drive id and a reason word (§At launch);
 - the fixed `error_message` "This host's agent does not support library drives." on a session
   that failed because a command was withheld from its host (§Which sessions carry a drive). A
-  session that carries no drive gets it with no `failure_code`. When the command was withheld
-  because the host's reserved roots could not be read and its connection does not support
-  drives, such a session gets the fixed text "The host's state could not be read. Try again."
-  instead, also with no `failure_code`; this can happen on an instance with no drive. Neither
-  text names a drive, a host or a path;
+  session that carries no drive gets it with no `failure_code`;
+- when a command was withheld because the host's reserved roots could not be read, whatever its
+  connection supports, the fixed text "The host's state could not be read. Try again.", with no
+  `failure_code`. This can happen on an instance with no drive. A session that carries a
+  drive on a connection without support keeps `library_drive_unsupported`;
+- the agent's fixed texts `a mount of this app is not allowed on this host` (§Reserved roots,
+  rule 3), on any session, and `library drive unavailable`, on a session that was sent no drive
+  and could not adopt a runtime built with one (`agent-api.md`, "Adoption"). Neither has a
+  `failure_code`, and the control plane may put its own fixed words before the first (such as
+  `agent rejected assign: `). None of these texts names a drive, a host or a path;
 - the launch `201`'s `notice` with `code` `library_drive_not_used` and its fixed message, which
   names no drive and no path (§Which sessions carry a drive);
 - `reason` `library_drives_unsupported` on a `503 no_host_available`, which names no host,
