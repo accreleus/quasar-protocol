@@ -7355,6 +7355,8 @@ the Steam parent app itself (or a parked start) names no game and has no tool co
 stops being usable on the chosen host after placement and before the assign (§Usable, "Where it is
 evaluated"), the launch was already accepted, so it is not a `503`: the session ends `failed` with
 an `error_message` that starts `compat_tool_missing: `, and the agent is sent no `session_assign`.
+*(Amendment 134, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1886)* It ends the same way when the control
+plane cannot read the mapping at that point ("What the session receives", below).
 
 *(Amendment 71, accreleus/quasar#1178.)* **A swap** into a derived Steam game whose per-game
 mapping names a GE tool is admitted only if that tool's `steam_name` is in the session's
@@ -7394,10 +7396,26 @@ host whose connection advertised `compat_tools_v1`, the control plane sends
 
 All of it is computed under the share locks of §Usable, *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation,
 accreleus/quasar-protocol#29 item 24)* just before the assign is sent (§Usable, "Where it is
-evaluated"), not in the scheduling transaction. Shipped behaviour, not a requirement
-(accreleus/quasar#1886): if that read fails or takes more than 2 s, the control plane today sends no
-`compat_tools`, records nothing, and the session starts with Steam's own default. The
-control plane records `mount` on the session (`schema.md` `sessions.compat_tool_names`). Template
+evaluated"), not in the scheduling transaction.
+*(Amendment 134, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1886: a behaviour change; every such launch used to start without its tools.)*
+For a launch that adopts nothing, if that read fails or takes more than 2 s, the control plane sends
+no `compat_tools` and records nothing, and what follows depends on the game's per-game mapping as placement read it:
+- The mapping named a **GE** tool: the session ends `failed`, as when the tool stops being usable
+  after placement (§Effective mapping, "Placement"): `error_message` starts `compat_tool_missing: `
+  and says the setting could not be read, and the agent is sent no `session_assign`. A new launch
+  may be tried at once (a repeat with the same idempotency key returns the failed session).
+- Any other launch (no per-game mapping, a mapping to a Valve tool, the Steam parent app itself, a
+  parked start) starts with Steam's own default.
+
+For a launch that adopts nothing, the same split holds when the connection the assign would go out on does not advertise
+`compat_tools_v1` (the host's agent was replaced by an older one after placement): a launch whose
+mapping named a GE tool ends `failed` as above, and `error_message` says the host's agent is too old.
+Any other launch starts with no `compat_tools`.
+
+An adoption does not take this read: it keeps the parked session's tools (§Hot Loading). Its
+`compat_tools` comes from an earlier read without the locks, and the agent uses it only if it builds
+the session fresh; the block is omitted when that read fails or the connection does not advertise
+`compat_tools_v1`. The control plane records `mount` on the session (`schema.md` `sessions.compat_tool_names`). Template
 preparation runs never receive
 `compat_tools`, so no mapping is baked into a template.
 
