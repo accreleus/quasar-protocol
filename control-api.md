@@ -5152,10 +5152,10 @@ for the idle reap of a session no client's media transport ever connected to:
     `session.failed` audit row. Unchanged from before this amendment;
   - a `DELETE` after the `failed`: `200` with the ended session, and nothing is written.
 - **`Retry-After` on the launch's `409`.** `POST /v1/sessions` sends `Retry-After: 2` with a `409
-  home_in_use` whose holder is `stopping`: this reap's teardown and any other stop alike, whatever the host
-  advertised. It is
-  the interval at which to ask again, not a bound on the teardown, and it is absent when the
-  holder is not `stopping` (that `409` does not clear by waiting). `POST /v1/sessions/{id}/swap`
+  home_in_use` whose holder is `stopping`: this reap's teardown and any other stop alike,
+  whatever the host advertised. It is the interval at which to ask again, not a bound on the
+  teardown, and it is absent when the holder is not `stopping` (that `409` does not clear by
+  waiting). `POST /v1/sessions/{id}/swap`
   sends none, as before. A client that already retries this `409` on its own back-off may keep
   doing so. **This amendment sets no bound on the teardown**, and the agent keeps none on the
   whole of it: a client bounds its own wait.
