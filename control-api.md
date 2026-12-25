@@ -4530,6 +4530,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `app.library.rule.{set,delete}` · `library.scan.force` · `runtime_preset.{create,update,delete}` ·
 `stream_profile.*` · `launch_profile.*` · `host.{drain,uncordon,delete,restart}` ·
 `host.recovery.release` *(amendment 51)* ·
+`host.policy.{update,retry}` · `host.idle_apply.{approve,cancel}` *(Amendment 135, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* ·
 `host.webtransport.update` *(amendment 54)* ·
 `host.settings.update` · `console.config.update` · `storage.home.tombstone` · `storage.gc.confirm` ·
 `session.{stop,capture,launched,failed}` · `job.{run,update}` · `instance.secret.{set,cleared}` ·
@@ -12725,7 +12726,8 @@ publishes no signature, `signature_invalid` when a signature does not verify or 
 fetched. A client meeting an unrecognized value still renders it verbatim.
 *(Amendment 14, #353, appends `recipe_unsupported`, `owner_conflict`, `backup_failed`,
 `backup_unconfirmed` and `interrupted` after them, produced only by an owned machine —
-§"RH06 — Quasar-owned installation", "Failure reasons".)*
+§"RH06 — Quasar-owned installation", "Failure reasons".)* *(Amendment 136, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1870:
+appends `rolled_back` after those, a control-plane update an operator's `restore` undid.)*
 
 **`EligibilityReason` gains two values, appended to amendment 1's fixed precedence.** They are
 appended rather than inserted, so no existing evaluation changes:
@@ -13970,6 +13972,16 @@ view and changed keys. Success commits choices, monotone revision and durable
 reconcile obligation in one transaction, returns `200` with the new typed view,
 and reports offline work pending. Independent groups succeed/fail separately
 at application time; a multi-group PATCH is atomic at persistence time.
+*(Amendment 135, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1869:)* that transaction also writes one
+`admin_activity` row, `host.policy.update` (severity `info`, target the host, actor the
+admin). Its details are `{"groups":[...],"keys":[...],"revision":"13"}`: the setting groups
+and keys the edit carried, sorted, and the new policy revision. **Names only, never a value.**
+An edit that ended a waiting or offered approval also carries `revoked_attempt_id`.
+Every revision this route makes has a row, also one that saves the values already stored,
+because it re-arms verification and can revoke a waiting approval. If the row cannot be
+written, nothing is saved. A refused edit writes none. A legacy settings PATCH also makes a
+revision, but never writes this action; it keeps its own `host.settings.update`, recorded
+after the commit.
 Only an authenticated current connection observation matching group, revision
 **and** content digest can advance applied status. Older agents retain supported
 legacy settings but RH05-only choices show `upgrade_required`.
@@ -14199,6 +14211,21 @@ reload. An unswept expiry can still read as `waiting` with its hold; approval
 replay and dispatch check expiry synchronously and refuse it. A sweep settles
 the durable state without ever treating time expiry as agent nonacceptance for
 an offered or restored approval.
+
+*(Amendment 135, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1869.)* **Audit.** A new grant and a cancel
+that moves an attempt each write one `admin_activity` row in the transaction that makes the
+change (severity `info`, target the host, actor the admin). If the row cannot be written,
+nothing changes.
+
+| Action | Written when | `details` |
+|---|---|---|
+| `host.idle_apply.approve` | a new grant is created | `{"group","attempt_id","revision","content_sha256"}` |
+| `host.idle_apply.cancel` | a cancel moves the attempt out of `waiting` or `offered` | `{"group","attempt_id","phase"}`: `phase` is `revoked_unstarted`, or `cancel_pending` while the agent has not proven nonacceptance (such an attempt can still turn out `accepted`) |
+
+An identical approval replay, a repeated cancel and every refused request write no row. An
+approval that ends without an admin's cancel (for example expiry, a later edit, changed hardware
+evidence, a control-plane boot or a reconnect) writes no `host.idle_apply.cancel`; an edit
+through the policy route names it in its own `host.policy.update` row.
 
 ### Releasing a recovery hold (amendment 51, #656)
 
@@ -14906,6 +14933,7 @@ moves. Full meanings are `agent-api.md` §`release_state`; in one line each:
 | `backup_failed` | control plane | a migrating release on a Quasar-owned database, and the pre-update dump could not be taken; refused before the old control plane stopped — nothing changed |
 | `backup_unconfirmed` | control plane | a migrating release on an operator-supplied database, applied without `external_backup_confirmed: true`; refused at admission — nothing changed |
 | `interrupted` | both | the actor, the engine or the machine restarted before the old container was taken out of service; settled as nothing changed, never retried on its own |
+| `rolled_back` | control plane | *(Amendment 136, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1870: appended, a sixth)* the update succeeded and the operator's `restore` then undid it ("A restore undoes the update it goes back below", below) |
 
 Only an owned machine produces them. `interrupted` is a `failed` attempt with this reason; the
 state vocabulary is unchanged. *(Clarification, #362.)* In a request naming several components, `interrupted` describes the component being replaced when the restart came: that component was not changed and later ones were never touched, while components earlier in the list that were already replaced and verified stay on their new digests (ADR 0004 amendment, "one service per failure"), and `output` names them. For the recovery actor's own component, its old container counts as taken out of service once the running actor has released the machine's lease to its successor. **`signature_missing` and `signature_invalid`** are confirmed as
@@ -14971,6 +14999,27 @@ the operator runs on that machine: it loads the dump into a stopped database and
 control plane — the version the dump was taken from. Quasar never runs an older control plane against
 a newer schema (ADR 0002). The command's syntax belongs to the recovery actor and is not frozen here;
 a client shows `output` as it arrives.
+
+*(Amendment 136, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1870. Additive: one reason value.)* **A restore undoes the update it
+goes back below.** The pre-update dump is taken while its own attempt is open, so a restored database
+holds that attempt open again, and the restored control plane reads its outcome from the recovery
+actor. When that update had succeeded:
+
+- The attempt ends `failed` with reason **`rolled_back`**, never `succeeded`. `output` names the
+  restore and, on a Quasar-owned database, the dump. An operator-supplied database reads the same
+  when its backup holds the attempt. `pre_update_dump` still names the dump the restore loaded. This
+  `output` does not end with a `restore` command, the one exception to the paragraph above: that
+  restore has already run, and a client offers no restore for this reason.
+- The fleet run that holds the attempt ends `failed`, as after any failed control-plane target: the
+  adopted run moves no host and releases its cordons. A host the original run had already updated
+  before the restore stays on that release.
+- An update that had failed before the restore keeps its own reason.
+- A recovery actor that no longer holds the update's record gives no verdict, and the attempt ends
+  `failed` / `timeout`.
+- The recovery actor decides this, and a restore does not move it. So the outcome is right when the
+  **recovery actor** implements this amendment, whatever the restored control plane does; an older
+  recovery actor still answers `succeeded`. A control plane that predates the value stores it
+  verbatim.
 
 ### Automatic restore on an owned machine
 
