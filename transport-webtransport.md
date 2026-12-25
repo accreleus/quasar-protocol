@@ -241,7 +241,7 @@ The agent replies `hello_ack`, or `error` then closes:
 | `error.code` | meaning | client |
 |---|---|---|
 | `auth_failed` | token unknown, expired, consumed, or not this session's (close `4401`). An assigned session with a token it does not know is `auth_failed`: its first token arrives with `session_assign`, and a reconnect token reaches the client only after the agent acked it | mint a fresh token once; then fall back |
-| `session_not_ready` | the agent does not hold this session's assignment yet (a `hello` raced `session_assign`). *(Amendment 106, accreleus/quasar#1214.)* Or an otherwise valid `hello` arrived while the live session's adoption, the fresh build after a declined adoption, or a rebuild of its media tail was pending (`agent-api.md` §`session_assign`, `adopt_session_id`, step (d), "Timing") | retry the same token after 250 ms, inside its TTL |
+| `session_not_ready` | the agent does not hold this session's assignment yet (a `hello` raced `session_assign`). *(Amendment 106, accreleus/quasar#1214.)* Or an otherwise valid `hello` arrived while the live session's adoption, the fresh build after a declined adoption, or a rebuild of its media tail was pending (`agent-api.md` §`session_assign`, `adopt_session_id`, step (d), "Timing"), *(amendment 117, DRAFT, not signed, a clarification)* or its media is not built yet | retry the same token after 250 ms, inside its TTL |
 | `session_ended` | the session is stopping or ended (close `4404`) | end; do not reconnect |
 | `unsupported_version` | the agent speaks no `wt_proto` the client offered | fall back to WebRTC |
 | `takeover_rate_limited` | §Takeover | fall back or retry later |

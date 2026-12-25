@@ -2500,7 +2500,11 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >        `offer` for that `pc`, as amendment 27 describes (`signaling.md` §Mid-session
 >        reconnection).
 >
->     The idle window and the app-boot watchdog start at the adoption.
+>     The app-boot watchdog starts at the adoption. *(Amendment 117, DRAFT, not signed, a
+>     clarification: this said the idle window starts there too.)* The idle window starts when
+>     the game the adoption launches first presents, as at a launch (`control-api.md` §Session
+>     lifecycle fields, "`idle_timeout` on a session no client attached to"); until then the
+>     app-boot watchdog is the bound.
 >   - **A parked session on an adopted held runtime.** The game is not relaunched, the helper
 >     returns to watch-only, and the session runs as any parked session.
 >   - `resources` is the budget the runtime already had. An adopting session reports no
