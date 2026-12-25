@@ -62,6 +62,14 @@ The host translates each message to a compositor input call (`gst-wayland-displa
   controller can report `1`. A lone controller is therefore always `0`. Before freeing a number,
   the client SHOULD send one `gp` for it with every button and axis at rest, so nothing stays
   held on the host.
+  *(Erratum, accreleus/quasar#1528, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under
+  the owner's delegation; it states what "numbers its controllers densely" already requires and
+  what the web client does, with no wire change.)* When a controller disconnects, every
+  controller numbered above it moves down one number. Before renumbering, the client SHOULD
+  send one all-rest `gp` for the number the disconnected controller held and for each higher
+  number in use, unless the host already holds that number at rest. It then sends the full
+  current state of each controller that moved, under its new number, even if that state has
+  not changed.
 - **The host keeps one virtual pad and one last state per number it presents**, diffs a `gp` only
   against the last state of the same number, and never feeds two numbers into one pad. It
   presents pads `0` to `n − 1`, all created with the session's app container, because the
