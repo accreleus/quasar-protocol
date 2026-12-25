@@ -1187,7 +1187,7 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `GET` / `PATCH /v1/me/region-input` | user (self only) | *(Amendment 49, #845)* the caller's own Region and Input settings, with the install defaults read-only. No admin variant. §Region and Input settings |
 | `GET /v1/admin/storage/homes` | **admin** | *(P5-01)* list managed homes (storage oversight) |
 | `DELETE /v1/admin/storage/homes/{id}` | **admin** | *(P5-01)* tombstone a home for GC |
-| `POST /v1/admin/storage/home-claims/release` | **admin** | *(amendment 15, #379/#347)* release a conflicting managed-home claim whose owner host is gone and which records no location on a host that still exists. Bookkeeping only: no file is moved or deleted. *(Amendment TBD, DRAFT, not signed, accreleus/quasar#347)* With `expected_pending_home_operation: true` it also ends the hold that host left on the claim. `204`; `400 validation_failed`; `404 not_found`; `409 conflict` (the claim changed since it was read); `409 home_in_use`; `409 claim_not_releasable`. Audited as `storage.home_claim.release` |
+| `POST /v1/admin/storage/home-claims/release` | **admin** | *(amendment 15, #379/#347)* release a conflicting managed-home claim whose owner host is gone and which records no location on a host that still exists. Bookkeeping only: no file is moved or deleted. *(Amendment 139, DRAFT, not signed, accreleus/quasar#347)* With `expected_pending_home_operation: true` it also ends the hold that host left on the claim. `204`; `400 validation_failed`; `404 not_found`; `409 conflict` (the claim changed since it was read); `409 home_in_use`; `409 claim_not_releasable`. Audited as `storage.home_claim.release` |
 | `GET /v1/me/storage` | user (self) | *(P5-01)* the caller's own per-app storage usage |
 | `PUT /v1/me/favourites/{app_id}` | user (self) | *(UI-P1)* favourite an app; owner is the bearer identity — no endpoint takes a `user_id`. Idempotent `204`; `404` under the same visibility rule as `GET /v1/apps/{id}`. **(Phase 2: `403 forbidden` when the caller is not entitled — checked *after* the `404`, and applied to every role including admin, because `/v1/me/*` is the user surface by definition)** |
 | `DELETE /v1/me/favourites/{app_id}` | user (self) | *(UI-P1)* unfavourite; idempotent **and unconditional** `204` for a well-formed UUID — deliberately never `404` |
@@ -7769,7 +7769,7 @@ parks or releases the runtime:
   - If the proof never arrives (the agent died holding the runtime), the hold is recovered as any
     unproven cleanup is: by the agent's proof after it reconnects, or by audited repair
     (`POST /v1/admin/storage/home-claims/release`).
-    *(Amendment TBD, DRAFT, not signed, accreleus/quasar#347.)* That repair works only once the
+    *(Amendment 139, DRAFT, not signed, accreleus/quasar#347.)* That repair works only once the
     host was forgotten (`DELETE /v1/hosts/{id}`), and only when the request names the hold with
     `expected_pending_home_operation: true` (§App placement, homes and explicit image cleanup).
 
@@ -14676,7 +14676,7 @@ verified. The API field remains authoritative even if that UI work is deferred.
 > - it has no owner host (`host_id` is NULL);
 > - no `user_homes` row for it names a host that still exists;
 > - no session of that user still uses the home, and it holds no pending home operation
->   (otherwise `409 home_in_use`). *(Amendment TBD, DRAFT, not signed, accreleus/quasar#347: or
+>   (otherwise `409 home_in_use`). *(Amendment 139, DRAFT, not signed, accreleus/quasar#347: or
 >   the request names that hold, below.)*
 >
 > Any other claim is `409 claim_not_releasable`: a claim with a live location keeps
@@ -14690,7 +14690,7 @@ verified. The API field remains authoritative even if that UI work is deferred.
 > reason, the number of rows removed and the attestation text. The attestation is the
 > admin's statement of what they checked; the server stores it and does not interpret it.
 >
-> *(Amendment TBD, DRAFT, not signed, accreleus/quasar#347.)* **Ending a hold its host can no
+> *(Amendment 139, DRAFT, not signed, accreleus/quasar#347.)* **Ending a hold its host can no
 > longer prove.** A behaviour change, additive and admin-gated. Before it, a hold refused every
 > release, so a home whose host was forgotten while it was held could not be launched, released
 > or deleted with its user or app, for good. The body takes one more, optional field,
@@ -14823,7 +14823,7 @@ terminal report on the claim-owner host's authenticated connection with
 after a synthetic reap; a late such report changes no public session state,
 event, reservation or materialization. Timeout, lost ack, heartbeat omission,
 reconnect reaper or host deletion leaves an existing hold for #347 audited
-repair. *(Amendment TBD, DRAFT, not signed, accreleus/quasar#347.)* That repair is the claim
+repair. *(Amendment 139, DRAFT, not signed, accreleus/quasar#347.)* That repair is the claim
 release of a forgotten host's claim with `expected_pending_home_operation: true` (amendment
 15's block above), the one claim release a hold does not block. An older agent does not create a new RH05 hold; its signed behavior
 and known synthetic-reap risk continue with `legacy_unprotected_dispatch=true`.
