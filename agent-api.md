@@ -363,6 +363,20 @@ source of truth) and with `signaling.md` (this channel relays signaling — see 
 > ack changes shape. **Compatibility:** an agent without the capability adopts exactly as before,
 > and the control plane never claims across transports on its host.
 
+> **Amendment 116 — library drives (accreleus/quasar#1831; ADR 0016), additive, DRAFT, not
+> signed.** The model, the admin routes and the rules for which session carries a drive are
+> `control-api.md` §Library drives. This wire gains two optional things, and no existing message,
+> field or ack changes shape. **(1)** `register` may advertise `library_drives_v1` (§`register`).
+> **(2)** `session_assign` gains `library_drives`, the drives to bind into the app container; the
+> agent checks each one itself, prepares the folder through an unprivileged helper, binds it
+> read-write and sets one environment key (§`session_assign`). `session_swap_app` gains nothing:
+> the swap target keeps the session's drives (§`session_swap_app`). One `reason_code` is defined,
+> `library_drive_unavailable` (§`session_state`). The library scan is untouched: a scan job's
+> `scan_mounts` may hold drive folders, which the agent reads as any scan mount.
+> **Compatibility:** an older agent never advertises the capability, so it is sent no
+> `library_drives`; a session that needed one is failed by the control plane, not sent without
+> it. An older control plane sends no `library_drives`, and the agent binds nothing.
+
 ## Transport: one persistent, node-initiated WebSocket
 The node agent **dials** the control plane and holds open a single WebSocket; all agent-API
 traffic flows over it, in both directions. JSON, one message object per WS frame, discriminated
@@ -674,6 +688,15 @@ WebTransport play on exit and warms a parked session for a user whose launches p
 only on a host whose current connection advertised it (`control-api.md` §Warm Steam). It sends
 nothing new: the play session's `transport` and first token already ride `session_assign`
 (amendment 54).
+
+**Library-drives capability.** *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* An
+agent that applies `session_assign.library_drives` as §`session_assign` defines it (the checks,
+the helper, the bind, the environment key and the failure) includes `"library_drives_v1": true`
+in `register`. Absent or false means unsupported. Like `compat_tools_v1` it is bound to the
+connection epoch and every reconnect replaces it. The control plane sends `library_drives` only
+on a connection that advertised it, and fails a session that carries a drive on any other
+(`control-api.md` §Library drives, `library_drive_unsupported`). An agent advertises it whatever
+its mount policy holds: a drive its policy does not allow fails per session, with its reason.
 
 ### `capacity` — full capacity report
 Sent immediately after `registered`, and again whenever hardware/topology changes. Replaces
@@ -1217,7 +1240,9 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   (`control-api.md` §Session lifecycle fields). *(Amendment 108 erratum, review 2.)* An agent sends `"answer_rejected"` on the
 >   `failed` report of a session it fails because it rejected the client's SDP answer or transport
 >   parameters (an incompatible codec is one cause); the control plane copies `reason_code` to
->   `sessions.failure_code` in the transaction that writes the `failed`. **Never load-bearing for lifecycle**: state transitions key on `state` alone,
+>   `sessions.failure_code` in the transaction that writes the `failed`. *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)*
+>   `"library_drive_unavailable"`: the agent could not mount a library drive it was sent
+>   (§`session_assign`, `library_drives`, "The failure"). **Never load-bearing for lifecycle**: state transitions key on `state` alone,
 >   never on `reason_code`.
 > - **`app_log_tail`: string** — the app container's own captured log tail, newline-joined,
 >   oldest first, bounded to roughly the last 100 lines. Captured continuously while the
@@ -2234,6 +2259,88 @@ capability but does not by itself put ordinary browser sessions on a physical di
 > - Absent ⇒ no mount and neither key is touched: byte-identical to an agent without the
 >   amendment.
 
+> *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* `session_assign` may carry
+> **`library_drives`**, the library drives this session carries (`control-api.md` §Library
+> drives, "Which sessions carry a drive"):
+> ```json
+> "library_drives": [
+>   { "id": "<drive uuid>", "host_path": "/mnt/disks/games",
+>     "folder": "4b0c2f3e-9a51-4e0b-8c1d-2f6f0a7d9e11", "container_path": "/mnt/games" } ]
+> ```
+> - **Sent only to a connection that advertised `library_drives_v1`**, only when the session
+>   carries at least one drive, never for a template preparation run. At most 4 entries, in
+>   `container_path` order. `id` is the drive's id, for the agent's reports and log. `host_path`
+>   is the drive's directory on this host. `folder` is present for a `per_user` drive and absent
+>   for a `single_user` one: the one directory name under `host_path` that this session gets. It
+>   is a UUID in canonical lowercase form
+>   (`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`) and the agent does not
+>   interpret it. Absent or empty ⇒ no bind and `QUASAR_LIBRARY_DRIVES` is not touched:
+>   byte-identical to an agent without the amendment.
+> - **It is not an `app.mounts` entry**, because the agent has to know it is a drive: it prepares
+>   the folder and tells the image. It takes no part in finding the managed-home mount.
+> - **The agent's checks, in this order, for every entry before anything is created.** It trusts
+>   the control plane for the folder name and nothing else.
+>   1. *Shape.* At most 4 entries; `id` is a UUID; `folder`, when present, matches the grammar
+>      above; `host_path` and `container_path` pass path rules 1–6 of `control-api.md` §Library
+>      drives, "Path rules", rule 6 applied across the entries of this assignment. The agent
+>      applies them to the bytes as sent and rewrites nothing.
+>   2. *Its own roots.* `host_path` is not equal to, under or containing its homes root, its
+>      template root or its compatibility-tools directory. That holds for the path as written
+>      and for what it resolves to; resolution only ever refuses, and never admits a path the
+>      literal check refused.
+>   3. *The session's other mounts.* `container_path` is not equal to, under or containing the
+>      destination of any `app.mounts` entry (the managed home and a shared Steam library among
+>      them) nor `/opt/quasar/compatibilitytools`.
+>   4. *Its mount policy.* `host_path` gets the verdict a session's read-write mount of it would
+>      get: it must lie under a `:rw` entry of `QUASAR_APP_MOUNT_ALLOW`. The host decides which
+>      of its paths a session sees; an admin token alone cannot expose a host directory.
+> - **The helper.** The agent then prepares every entry through an isolated helper, the library
+>   scan helper's pattern (`control-api.md` §Library folders and scan mounts): a container that
+>   binds the `host_path` values of this assignment and nothing else of the host, with no network
+>   and no capabilities, running as the session's app user, the owner (uid:gid) of the session's
+>   managed home, **never as root**. When that uid or gid is 0 the drive fails. For each entry
+>   the helper:
+>   - requires the **marker file** `.quasar-library-drive` directly in `host_path`: a regular
+>     file, checked without following a symlink (`symlink_metadata`). The host's operator creates
+>     it once. An unmounted disk leaves an empty mount point with no marker, so nothing is ever
+>     created on the disk underneath;
+>   - for an entry with `folder`: if `host_path/<folder>` is absent, creates it as a directory
+>     with mode `0700`; if it exists, requires a directory that is not a symlink. No step
+>     follows a symlink, and nothing but that one name is created;
+>   - for an entry without `folder`: does nothing more. `host_path` is used as it is.
+>
+>   The helper has 30 s for the assignment. It never changes ownership or mode of anything that
+>   exists: the folder is created by the user that will write it, and the operator makes
+>   `host_path` writable by that user.
+> - **The bind.** For each entry the agent binds `host_path/<folder>`, or `host_path` when there
+>   is no `folder`, at `container_path` in the app container: **read-write, `nosuid,nodev`**,
+>   with a typed bind that fails when its source is missing and never creates it. A session gets
+>   its own folder and never the directory above it; that bind, not the folder's mode, is what
+>   separates users, since sessions share one uid. The session keeps these binds for its whole
+>   life.
+> - **The environment.** The agent sets `QUASAR_LIBRARY_DRIVES` to the `container_path` values,
+>   in the order sent, joined by `:` (`/mnt/games:/mnt/games2`), replacing any value in
+>   `app.env`. The Steam image's launch wrapper consumes it: before Steam starts it adds each
+>   path to the user's `libraryfolders.vdf` if no entry names it. The agent never opens a file
+>   in a home or on a drive for this.
+> - **The failure.** If any check, the helper or a bind fails for any entry, the agent starts no
+>   app container and fails the session: `session_state{state:"failed",
+>   reason_code:"library_drive_unavailable", error}` (§`session_state`). It never drops an entry
+>   and never starts the session with fewer drives than it was sent. It does not answer the
+>   assign or the start with `ack{ok:false}` for a drive, which carries no `reason_code`.
+>   `error` is `library drive <id>: <reason>`, `<reason>` one of `invalid` (check 1),
+>   `overlaps_host_root` (2), `overlaps_mount` (3), `not_allowed` (4), `marker_missing`,
+>   `folder_failed`, `helper_failed` (the helper could not run, ran as root, or timed out) and
+>   `bind_failed`. **`error` never holds a host path**: the session's owner reads it. The agent's
+>   log line carries the path. A folder the helper created before another entry failed stays,
+>   empty.
+> - **Adoption.** A `play` session that adopts a parked runtime (`adopt_session_id`) keeps the
+>   binds and the environment key the parked session started with, and runs no check or helper;
+>   the control plane only lets a claim adopt when that is still correct (`control-api.md`
+>   §Library drives, "Hot Loading"). The same holds for a parked session that adopts a held
+>   runtime. An agent that builds fresh instead applies the `library_drives` it was sent, in
+>   full.
+
 > *(first-run-experience §S2, additive, 2026-08-09)* The `app` object may also carry an optional
 > **`network`: `"none" | "bridge"`** — the docker network mode for the app container.
 > This is a **per-app requirement, not a host setting**: app containers default to `--network
@@ -2686,6 +2793,16 @@ name their swap; the hold rules above are unchanged and stay keyed on `terminal_
 > - Ack semantics are unchanged: `ack{ok:false}` leaves A running and the session `running`.
 > - No container starts or stops, so the swap stays within the held reservation and the managed
 >   home it already holds.
+
+> **Amendment 116 — a swap keeps the session's library drives (accreleus/quasar#1831).**
+> *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* `session_swap_app` carries no
+> `library_drives`, as it carries no `compat_tools`. The agent gives the swap target the binds
+> and the `QUASAR_LIBRARY_DRIVES` value of the running session, unchanged, replacing any value in
+> the target's `app.env`, and runs no check and no helper for a swap; a session with no drive
+> hands the target none and removes the key. The control plane accepts only a swap for which that
+> is right (`control-api.md` §Library drives, "Swaps"). A carried bind whose source has gone
+> fails the target's start, which is a failed swap as any other. An in-place swap changes no
+> container, so nothing moves.
 
 ### `session_display_update` — live render resolution / UI scale / external resolution (session-display-update; session-display-stream, approved 2026-08-16)
 > *Additive amendment. New downstream message; no existing message, field, or ack contract
