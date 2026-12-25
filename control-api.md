@@ -1367,9 +1367,10 @@ distinction, to avoid user enumeration).
 > below the floor, or is not empty and not a valid version. An absent or empty `client_version` is
 > not gated, and with no floor nothing is. The check comes after the transport rule (`403`), the
 > rate limit (`429`) and reading the body (`400`), and before the credentials: a gated client gets
-> the `426` whether or not its password is right. Here and in the header, a valid version is
-> `MAJOR.MINOR.PATCH`, digits only; one leading `v` is accepted, a pre-release or build suffix is
-> not. A control plane whose configured floor or latest version is not a valid version does not
+> the `426` whether or not its password is right. So the floor is not secret: login discloses it to
+> any caller. "Never probe" in the bearer section is about bearer routes only. Here and in the header, a valid version is
+> `MAJOR.MINOR.PATCH`, digits only, each part within integer range; one leading `v` is accepted
+> (not at device sign-in), a pre-release or build suffix is not. A control plane whose configured floor or latest version is not a valid version does not
 > start.
 
 > *(LP-SEC-01, additive) `device_key` is an **optional** request field. When present, the server

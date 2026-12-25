@@ -438,7 +438,8 @@ Two bounded recovery paths are defined:
   *(Amendment 131, DRAFT, not signed, accreleus/quasar-protocol#17. Rows R1, R4, R8, G0–G2 and
   G11 of `signaling-transport-failed.md`; no behaviour change.)* **An attach while the session is
   still starting.** A transport sends its first `offer` unasked. If no signaling socket is attached at that
-  moment, the control plane keeps the offer and delivers it to the next one that attaches. An attach
+  moment, the control plane keeps the offer and delivers it to the next one that attaches
+  (`control-api.md` §`POST /v1/sessions`, "Holding the first attach", has the bounds). An attach
   by itself never makes the host offer: an offer that an earlier socket received is not sent to a
   later one until that client asks. A client with new peer connections that cannot tell which case
   it is in sends `restart_ice` for each `pc` as it attaches. During startup the first offer answers

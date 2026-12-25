@@ -52,7 +52,8 @@ Every field the web client sends keeps the same name, type, and meaning. Therefo
 3. **The flat `codecs` bool map stays the eligibility surface.** `codecs: {h264,hevc,av1,vp9}`
    is *both* the web subset *and* the input the eligibility evaluator reads
    (`profile.Probe.Codecs`). The richer per-codec `decode{}` object (below) is
-   **forward-data only** — it is NOT a new eligibility hard gate.
+   **forward-data only**, except `decode.h264.profiles` (below) — it is NOT a new eligibility hard
+   gate.
    *(Amendment 131, DRAFT, not signed:)* H.264, HEVC and AV1 are all launchable (§Decode
    capability).
 
@@ -190,7 +191,8 @@ Two coexisting representations, by design:
   This map is a **closed set by design**: the four keys (`h264`/`hevc`/`av1`/`vp9`) are the
   complete set reflected in the TypeScript `CodecCapabilities` interface; future codecs require
   a contract amendment, not an open-map addition.
-- **`decode`** — a richer per-codec object, **forward-data only** (NOT an eligibility gate):
+- **`decode`** — a richer per-codec object, **forward-data only**, except
+  `decode.h264.profiles` (NOT an eligibility gate):
 
   ```
   decode.<codec> = { hw: bool, profiles: [string], levels: [string], max_height: int }
@@ -202,18 +204,21 @@ Two coexisting representations, by design:
     within the sanitizer's `maxArrayLen`).
   - `max_height` — per-codec max decode height.
 
-  The `hevc` and `av1` entries of `decode` are stored and not consumed.
-  *(Amendment 131, DRAFT, not signed:)* `decode.h264.profiles` is read, for a native client's H.264
-  profile lift (`control-api.md` §`client_type`): without the list `main` is assumed and `high` is
-  not.
+  *(Amendment 131, DRAFT, not signed:)* Of `decode`, only `decode.h264.profiles` is read, for a
+  native client's H.264 profile lift (`control-api.md` §`client_type`); everything else in it, the
+  whole `hevc` and `av1` entries included, is stored and not consumed. Without the list `main` is
+  assumed and `high` is not. A list that is present decides alone, by exact name (`main`, `high`):
+  a profile it does not name is not lifted to, `main` included.
 
   *(Amendment 131, DRAFT, not signed, accreleus/quasar-protocol#16. This said HEVC and AV1 were
   placeholders and only H.264 was launchable.)* **H.264, HEVC and AV1 are all launchable.** The
   server picks one per session at launch: the launch profile's first rung whose codec the placed GPU
-  can encode, the flat `codecs` map allows and this device has not recently failed to decode, with
-  H.264 as the floor (`control-api.md` §Rung resolution has the whole rule). A deployment may offer fewer, by its
+  can encode, the flat `codecs` map allows, and that this device has not failed to decode in the
+  last 14 days (per rung, not per codec), with H.264 as the floor (`control-api.md` §Rung
+  resolution has the whole rule). A deployment may offer fewer, by its
   profiles or its GPUs. In the flat map `hevc` and `av1` count only as an explicit `true` in a fresh
-  report; `h264` is refused only on an explicit `false`. This map and the rungs spell HEVC `hevc`;
+  report; `h264` is refused only on an explicit `false` in a fresh report, and the floor still
+  dispatches it. This map and the rungs spell HEVC `hevc`;
   a session's `stream.codec` spells it `h265`. PyroWave is neither a key of this map nor a rung
   (`codec-pyrowave.md`).
 
