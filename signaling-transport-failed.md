@@ -333,7 +333,7 @@ Where this file says that R1 runs within a bound or that `S` is closed `4401` or
 | R8 | `S` current; `awaiting[pc]` | A client `restart_ice` for `pc`. | — | `awaiting[pc] := false`. | The request, once. |
 | R9 | `S` current; `awaiting[pc]` false | A client `restart_ice` for `pc`. | It. | — | — |
 | R10 | `S` current | Any other client frame. | It. | — | — |
-| R11 | `S` displaced | Any client frame. | — | — | The frame (as today). *(Erratum to amendment 111, accreleus/quasar#1909, DRAFT, not signed)* Whether or not a frame arrives, the relay MUST send the `4410` close frame first, unless it has already sent another close frame on `S`, and MUST NOT close `S`, or its sending side, until the client answers the close, its connection fails or breaks the WebSocket protocol, it sends a frame over the size limit (`signaling.md`), or a documented bound passes (informative: 2 s in the current control plane); a connection the relay aborts because a write on it is stalled gets no close frame. The same holds when the relay closes `S` with `4410` after relaying `taken_over`. The size limit ends R1c's wait too. |
+| R11 | `S` displaced | Any client frame. | — | — | The frame (as today). *(Erratum to amendment 111, accreleus/quasar#1909, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* Whether or not a frame arrives, the relay MUST send the `4410` close frame first, unless it has already sent another close frame on `S`, and MUST NOT close `S`, or its sending side, until the client answers the close, its connection fails or breaks the WebSocket protocol, it sends a frame over the size limit (`signaling.md`), or a documented bound passes (informative: 2 s in the current control plane); a connection the relay aborts because a write on it is stalled gets no close frame. The same holds when the relay closes `S` with `4410` after relaying `taken_over`. The size limit ends R1c's wait too. |
 | R12 | `S` current | `S` closes. | — | Its registration and `awaiting` are cleared. | — |
 | R13 | any | The host's connection ends. | `4500` only when a later client frame needs forwarding and the host is still away (as today). | — | — |
 
@@ -1341,7 +1341,7 @@ and whether H5 sends `transport_failed`.
 - **Erratum: a displaced socket's close** (R11; accreleus/quasar#1909). R11 did not say how long a
   displaced socket stays open. It now has R1c's rule, because a proxy that ends the connection when
   the relay's side ends can cost the client its `4410`. No wire shape changes.
-  *(Erratum to amendment 111, accreleus/quasar#1909, DRAFT, not signed)*
+  *(Erratum to amendment 111, accreleus/quasar#1909, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*
 
 **Unchanged:** every existing message shape, the close codes, the token lifecycle, amendment 27's
 transport replacement and bounds, amendment 42, amendment 92's grace, and amendment 110's client
