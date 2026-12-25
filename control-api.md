@@ -14269,10 +14269,11 @@ way an entry is accounted for; it is exact, final and recorded.
 restart-scope entries of the last complete inventory that are well formed and have neither an
 attempt row nor an approval row on this host, sorted bytewise by `attempt_id`; `revision` and
 `journal_sequence` are decimal strings. The list is empty when the quarantine has any other
-cause (a known entry that does not match its row, a malformed or duplicate entry, a started
-attempt missing from the journal), or when more than 256 entries are unknown: accepting could
-not end such a quarantine, and that host is repaired by removing and re-adding it. `review` is
-an opaque token that names exactly the listed set. It is `null` unless the gate is
+cause (a known entry that does not match its row, a malformed entry, conflicting duplicates, a
+started attempt or an accepted restored-history record missing from the journal), or when more than 256 entries are unknown: accepting could
+not end such a quarantine, and this route offers no repair for it. `review` is
+an opaque token that names exactly the listed set, each entry's grant boot and connection
+included although the list does not serve them. It is `null` unless the gate is
 `quarantined`, the list is not empty, and **every** listed entry is in phase `applied`,
 `recovered` or `released`: the phases that hold nothing on the agent and that no later journal
 entry replaces. An unknown entry that is unfinished, or `uncertain`, is listed and makes the
@@ -14288,7 +14289,7 @@ characters, an unknown field, trailing data or a malformed host ID is `400 valid
 An unknown host is `404 not_found`. On a host whose gate is not `quarantined` and that has no
 accepted history the answer is `409 journal_not_quarantined`; on a quarantined host whose
 review is `null`, `409 journal_not_repairable`; when `review` does not name the current list
-(a newer inventory changed it, or another administrator accepted it), `409
+(a newer inventory changed it), `409
 journal_review_changed`. Every 4xx writes nothing.
 
 On success, in one transaction that first locks the host row, the control plane:
@@ -14300,7 +14301,8 @@ On success, in one transaction that first locks the host row, the control plane:
    hold's reason to `journal_reconciliation`, which is the state a control-plane boot leaves;
 3. writes one `admin_activity` row, `host.journal.accept_restored` (severity `info`, target the
    host, actor the admin, details `{"acknowledge":"database_restored","review":"<token>",
-   "attempt_ids":[...]}`). If the row cannot be written, nothing is accepted.
+   "attempt_ids":[...]}`). If the row cannot be written, nothing is accepted. A list too long
+   for the audit row is cut and marked `details_truncated`; the table keeps every ID.
 
 It answers `200` with the review as it now reads (gate `pending`, no entries, `review: null`).
 **Accepting opens nothing.** The host stays `draining` and restricted until the agent's next
@@ -14316,7 +14318,10 @@ same set the agent hashes. An accepted entry that comes back changed (another ph
 digest, revision, group or grant) is unknown again: the host is quarantined, the entry is
 listed and its acceptance is void until an administrator accepts the new list. An unknown entry
 that was never accepted quarantines exactly as before, on a restored and on a never-restored
-database alike. Accepted history is deleted only with its host.
+database alike. A later journal that omits an accepted record quarantines too, as it does for
+a started attempt (`agent-api.md`): the omission check and the `accepted_attempts` fact read
+one set, started attempts plus accepted history. Accepted history is deleted only with its
+host.
 
 A repeated request on a host that is no longer quarantined and has accepted history answers
 `200` with the current review and writes nothing: no second audit row. Two administrators

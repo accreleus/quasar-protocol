@@ -4423,12 +4423,23 @@ revision above that high-water mark and recomputes `content_sha256`, because
 revision is part of the digested candidate. Historical accepted attempts keep
 their original revision and digest; reseeding never reactivates them.
 *(Amendment TBD, DRAFT, not signed, accreleus/quasar#1875: bounds of that rule.)* The control
-plane does this when it accepts a complete inventory, before any offer on that connection. A
-group is reseeded only when its desired revision is below its own mark; the fresh revision is
-one above the larger of the host's policy revision and the largest mark, and the host's
-policy revision becomes it. A group in status `uncertain` is not reseeded. A reseeded restart
+plane does this when it has read a complete inventory that nothing else blocks, before any
+offer on that connection and before it reconciles restart entries, so also when those then
+quarantine the host. A group is reseeded when its desired revision is below its own mark
+("precede"). A group whose desired revision equals its mark, the mark being above 0, reuses a
+journaled revision; it is reseeded when the host's policy revision is below the largest mark,
+or when every key of the group has an explicit choice and no journal entry of that group and
+revision carries the group's content digest. An ordinary reconnect has that entry and reseeds
+nothing. A group at its mark with an automatic or deployment choice is not reseeded while the
+host's policy revision is not behind: its digest also covers resolved values, so the inventory
+cannot show whether the journaled choices differ. If they do, the agent answers
+`revision_conflict` and the group is `failed` until it is saved again, which takes a revision
+above the mark. The fresh revision is one above the larger of the host's policy revision and
+the largest mark, and the host's policy revision becomes it. A group in status `uncertain` is
+not reseeded. A reseeded restart
 group needs a fresh review and approval; an unstarted approval of its old revision is ended.
-No setting value changes. A mark that is not a decimal BIGINT, that leaves no revision above
+No setting value changes. A mark that is not a canonical unsigned 64-bit decimal makes the page invalid and closes the
+connection. A mark above BIGINT, that leaves no revision above
 it, or that is more than 2^32 above the host's policy revision is not adopted: nothing is
 written and the journal gate stays pending on that connection. An honest agent's mark never
 exceeds a revision the control plane issued, so only a broken or hostile agent meets this.
