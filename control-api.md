@@ -4147,7 +4147,10 @@ the session goes terminal and this endpoint answers `409` instead, which IS fata
 - `404 not_found`: the session does not exist or belongs to another user.
 - `409 session_not_reconnectable`: the session is terminal or stopping. *(Amendment 23: that
   includes a session stopped because its owner lost access, and `/v1/signal` refuses a token
-  minted before the stop.)*
+  minted before the stop.)* A control plane from before 0.6.9 answers this `409` with the code
+  `conflict`. This route has no other `409`, so a client treats any `409` from it as
+  `session_not_reconnectable`, whatever its code (`signaling-transport-failed.md` C14b).
+  *(Erratum to amendment 111, accreleus/quasar#1837, DRAFT, not signed)*
 - Each successful call inserts a new `session_tokens` row. Concurrent calls are allowed and
   produce independent tokens; consuming one does not invalidate another.
 - Normal authenticated API rate limits apply. Plaintext is returned once and never logged.
