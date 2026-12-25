@@ -10690,7 +10690,7 @@ Returns the resolved (effective) knob values and the sparse override map for one
   process. `null` when the agent has never reported one (pre-amendment agent). A mismatch
   between `resolved` and `effective` on a restart-class knob means a restart is pending, or the
   agent's env differs from the catalog default the display view assumes.
-  *(Amendment 128, DRAFT, not signed, accreleus/quasar#1784.)* For `encoder` it can also mean the host runs
+  *(Amendment 128, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1784.)* For `encoder` it can also mean the host runs
   on an encoder fallback, which the `encoder_fallback_gpu<N>` readiness check marks (`agent-api.md`
   `effective_settings`).
 - **`overrides`** — the sparse map of only the knobs that differ from their catalog defaults.
@@ -13796,7 +13796,7 @@ Codec-probe IDs with a suffix do not qualify; missing or renamed media-floor
 checks leave Automatic unresolved. Missing driver identity
 leaves Automatic unresolved. Multiple eligible GPUs are ambiguous unless an
 explicit render node selects exactly one of them. Existing encoder preference maps NVIDIA
-and AMD to `vulkan`, Intel to `va`; an unrecognized vendor is unresolved. *(Amendment 128, DRAFT, not signed, accreleus/quasar#1784.)* When the GPU's
+and AMD to `vulkan`, Intel to `va`; an unrecognized vendor is unresolved. *(Amendment 128, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1784.)* When the GPU's
 `media_probe_gpu<N>` pass was earned on an encoder fallback (`encoder_fallback_gpu<N>` in the same
 report, `agent-api.md` `effective_settings`), this mapping does not change: Automatic still resolves
 to `vulkan`, the approved candidate, its evidence and its digest carry `vulkan`, and the applied

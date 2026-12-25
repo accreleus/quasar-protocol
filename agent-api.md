@@ -825,7 +825,7 @@ the agent's env): the control plane stores the latest map and returns it as `eff
 **latched** (the values the process is actually using), so a pending-restart discrepancy is
 visible by comparing `effective` against `resolved`. Absent ⇒ `effective` is null.
 *(Amendment 113, accreleus/quasar#1694, #1446, #1755, additive, signed off 2026-12-14 (delegated sign-off, reported to the owner))* The map also carries **`wt_audio_pacing`** (`on`, `keyed` or `off`) and **`wt_capacity`** (`legacy` or `v2`): the WebTransport sender settings the process latched at start from `QUASAR_WT_AUDIO_PACING` and `QUASAR_WT_CAPACITY`. These two are not catalog knobs: no override sets them and `resolved` has no value for them. So, unlike the rest of the map, they are reported as the agent resolved them, not as configured: an unset, synonymous (`1`, `true`, `0`, `false`) or unrecognised value is reported as the value the agent uses. They are not in `deployment_settings`. They name the settings, not each session's sender: whether a session uses the keyed or paced sender also depends on its encoder, codec, ABR mode and client. An older agent omits them.
-*(Amendment 128, DRAFT, not signed, accreleus/quasar#1784.)* **Exception to "as configured": an encoder
+*(Amendment 128, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1784.)* **Exception to "as configured": an encoder
 fallback.** When the auto-selected `vulkan` encoder (an unset `QUASAR_ENCODER` with no override, an RH05
 `automatic` choice, or a `deployment` choice over an unset env) crashed its media probe and every
 usable GPU runs on the same fallback encoder (`nvenc` on NVIDIA, `va` on AMD and Intel), `encoder`
@@ -962,7 +962,7 @@ probe on this GPU for that codec — so an unknown result is not advertised, and
 restart a GPU reports `["h264"]` until its codec probes have run. The agent derives the set under
 the host's one encoder choice, from what the registry can build on this GPU's render node, minus
 any driver-compatibility exclusion that applies to this GPU, minus every codec without a passing
-probe. *(Amendment 128, DRAFT, not signed, accreleus/quasar#1784.)* A GPU on an encoder fallback
+probe. *(Amendment 128, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1784.)* A GPU on an encoder fallback
 (`effective_settings`, above) is the one exception to the host's one encoder choice: its set is
 derived under the encoder it runs on, and a codec probe passed on the crashed encoder no longer
 counts. **Absent ⇒ the control plane reads this GPU's set as the host's `codecs`** (the
