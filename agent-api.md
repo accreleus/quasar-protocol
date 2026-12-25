@@ -1533,8 +1533,9 @@ no snapshot for it; that session's reveal then follows the control plane's backs
 
 **When it is sent:**
 1. `detached` with no `token_hash`, once for each WebTransport session the agent is assigned
-   (`session_assign`), before any `attached` for it: the agent holds the session and no client
-   has attached.
+   (`session_assign`), one it cannot serve included, after the `ack` and before any `attached`
+   for it: no client has attached. No latency is promised: the session reads `null` until it
+   arrives.
 2. `attached`, once, when the agent accepts a `hello` (`transport-webtransport.md` §Hello), in the
    step that spends the token. A `hello` that takes the session over from another connection
    (§Takeover there) is an `attached` like any other.
@@ -1542,10 +1543,12 @@ no snapshot for it; that session's reveal then follows the control plane's backs
    accepted ends, whatever ended it: the client closed it, it went quiet, a takeover displaced
    it, a rebuild sent it away.
 4. after every registration: exactly one message for each live WebTransport session the agent
-   holds. `attached` with the `token_hash` of the session's client (of the last `hello`
-   accepted, where a displaced connection has not ended yet), or `detached` with no
-   `token_hash` for a session with no client. The control plane knows nothing of a session on a
-   new connection until this message (below).
+   holds, one it cannot serve included. `attached` with the `token_hash` of the session's
+   client, or `detached` with no `token_hash` for a session with no client. The session's client
+   is the connection of the last `hello` accepted, until that connection ends. A connection it
+   displaced is never the client again: when the newest has ended and a displaced one is still
+   closing, the session has no client. The control plane knows nothing of a session on a new
+   connection until this message (below), and a message this one covers is not sent after it.
 
 For one session the agent sends these in the order the events happened, so a takeover reads
 `attached` (the new connection) then `detached` (the displaced one). It sends each promptly. A
@@ -1562,14 +1565,18 @@ connection of the session's assigned host, by the check §Signaling relay applie
 For each WebTransport session the control plane keeps what the host's reports on its **current**
 agent connection last said: nothing yet, no client, or one client (its `token_hash`).
 - `attached` — that client is the session's client.
-- `detached` with a `token_hash` — no client, but only when that `token_hash` is the kept
-  client's. Any other changes nothing, so a displaced connection's `detached` that arrives after
-  the new connection's `attached` never clears the new one.
+- `detached` with a `token_hash` — no client, only when that `token_hash` is the kept client's.
+  Any other changes nothing: a session with nothing kept stays "nothing yet", and a displaced
+  connection's `detached` that arrives after the new connection's `attached` never clears the new
+  one.
 - `detached` with no `token_hash` — no client.
 
-A repeat of what is kept changes nothing. Until the control plane has accepted a `media_client`
-for a session on the host's current connection it knows nothing of that session's client, and the
-session read says so (`attached: null`); from then on the read says what the last one said.
+A repeat of what is kept changes nothing. While nothing is kept for a session on the host's
+current connection the control plane knows nothing of its client, and the session read says so
+(`attached: null`). A session leaves "nothing yet" only by an `attached` or a `detached` with no
+`token_hash`; from then on the read says what is kept. An `attached` whose device the control
+plane fails to look up (its own storage failed) puts the session back to "nothing yet": the client
+kept before it is no longer the session's.
 
 That record is held in memory, with the agent connection that reported it. When a host's agent
 connection ends, every session of that host is back to "nothing yet", and the agent's messages

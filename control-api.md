@@ -4996,7 +4996,7 @@ own rule: an unknown value reads as absent (unknown).
 
 | field | type | meaning |
 |---|---|---|
-| `revision` | integer ≥ 1 | Every distinct serialized envelope of one session has a unique value, and a later one has a larger value. A client applies a session payload (GET or SSE) **only if its `revision` is `>=` the one it already holds**, and drops it otherwise. Equal revisions carry equal envelopes. Not comparable across sessions. |
+| `revision` | integer ≥ 1 | Every distinct serialized envelope of one session has a unique value, and a later one has a larger value. A client applies a session payload (GET or SSE) **only if its `revision` is `>=` the one it already holds**, and drops it otherwise. Equal revisions carry equal envelopes, per caller: `attachment.this_device` is relative to who asks (amendment 121, DRAFT, not signed; §`attachment`, "`revision`"). Not comparable across sessions. |
 | `generation` | integer ≥ 1 | Control-plane owned. `1` at launch; incremented in the write that **commits** a swap (`app_id` moves to the target). A rollback, a rejection or an unresolved swap leaves it unchanged. |
 | `last_swap` | object or `null` | The latest swap accepted for this session, `null` before the first. `{ "swap_id": "<uuid>", "target_app_id": "<uuid>", "outcome": "in_progress" \| "completed" \| "rolled_back" \| "rejected" \| "other", "generation": <int> }`. `swap_id` is minted when `POST /v1/sessions/{id}/swap` accepts the swap; its `202` body already carries it with `outcome: "in_progress"`. `generation` is the generation the swap committed into for `completed`, and the session's generation when the swap was accepted for every other outcome. `rejected` = the agent refused the command (`ack{ok:false}`) or it was never delivered; `rolled_back` = the agent restored the previous app; `other` = the swap ended any other way (the session ended first, or the unresolved-swap sweep stopped it). |
 | `launch_phase` | enum or `null` | `queued` (`pending`), `assigned` (`assigned`), `preparing` (`starting`), `booting` (`running`, not yet `ready_to_reveal`), `ready` (`running` and `ready_to_reveal`), `other`. **`ready` is the last phase**: the server grants permission to show the stream; it does not observe what the client presents. `null` once the session is `stopping` or terminal (read `state` and `end_reason`), and on a parked session. Each generation starts at `booting`: a committed swap moves a `ready` session back to `booting` until the new app may be shown. While a swap is `in_progress` the session keeps the phase of the generation it is still showing. |
@@ -5261,7 +5261,8 @@ new `revision`. A client therefore never sees two different envelopes with one `
 > **Amendment 121, DRAFT, not signed. Additive, read-only:** one new object on every session read
 > shape that carries the lifecycle fields (`GET /v1/sessions/{id}`, the session lists, admin
 > oversight, the `202` bodies that carry a session, and every SSE `session` event). No state,
-> status code, route or existing field changes, and nothing changes on signaling. The agent wire
+> status code or route changes, nothing changes on signaling, and one existing rule narrows:
+> equal `revision`s carry equal envelopes per caller ("`revision`" below). The agent wire
 > gains one upstream message behind a capability (`agent-api.md` §`media_client`). Storage:
 > `schema.md` `session_tokens.device_id`, migration 0127 or the next free number.
 
@@ -5280,28 +5281,32 @@ keys. An older server omits it; a client then knows nothing about attachment and
 **Attached.** A client is attached to a session in one of two ways, and `attached` is `true`
 exactly while either holds:
 - **A signaling attachment:** one client signaling WebSocket the control plane accepted for the
-  session on `/v1/signal` (`signaling-transport-failed.md` §0), from the instant its token is
-  consumed and the socket registered, until that socket closes, whoever closes it and for
-  whatever reason.
-- **A WebTransport client:** the last `media_client` the session's host sent for it on that
-  host's current agent connection says a client is attached (`agent-api.md` §`media_client`).
+  session on `/v1/signal` (`signaling-transport-failed.md` §0), from its registration until that
+  socket closes, whoever closes it and for whatever reason. The control plane records both right
+  after they happen and holds no signaling for it, so a read in between may still show the state
+  before.
+- **A WebTransport client:** the one the control plane keeps for the session from its host's
+  `media_client` reports on that host's current agent connection (`agent-api.md`
+  §`media_client`).
 
 It says that a client holds the session's signaling or its media connection. It does not say that
-media is flowing: the control plane never sees media.
+media is flowing: the control plane never sees media. It is not the "connected" of §Session
+lifecycle fields (erratum to amendment 117): a WebRTC client whose signaling is attached and whose
+ICE never connects reads `attached: true`, and its session can still end `client_never_connected`.
 
 | case | `attached` | `this_device` |
 |---|---|---|
 | `pending` (no host yet; no token can attach) | `false` | `null` |
 | `assigned`, `starting` or `running`, WebRTC session, an attachment is current | `true` | per the device rule |
 | the same, no attachment (no client yet, or its socket closed) | `false` | `null` |
-| a rebuild or an in-place re-attach (`signaling.md`; `signaling-transport-failed.md`) | `true` while the old or the new socket is current; `false` in a gap between the old one closing and the new one attaching | follows the current socket |
-| takeover (a later attach displaces the current one, close `4410`) | `true` throughout: the new socket is current from the instant it registers, and the displaced socket closing changes nothing | moves to the new socket's device in that same instant |
+| a rebuild or an in-place re-attach (`signaling.md`; `signaling-transport-failed.md`), or a fallback (§Transport fallback) | `true` while the old or the new one is current; `false` in a gap between the old one closing and the new one attaching | follows the current socket |
+| takeover (a later attach displaces the current one, close `4410`) | `true` throughout: the new socket is current from its registration, and the displaced socket closing changes nothing | moves to the new socket's device when that registration is recorded |
 | the host agent is disconnected from the control plane, a signaling attachment is current | unchanged: that reads the relay, not the agent connection. An attached socket stays attached until it closes or the session ends | unchanged |
 | `transport: "webtransport"` session, a signaling attachment is current (the client fell back to WebRTC, §Transport fallback) | `true` | per the device rule |
 | `transport: "webtransport"` session in `assigned`, `starting` or `running`, its host reported a WebTransport client | `true` | per the device rule |
 | the same, WebTransport takeover (a second `hello` is accepted) | `true` throughout: the new client is current from its `attached`, and the displaced one's `detached` changes nothing | moves to the new client's device with its `attached` |
-| the same, no signaling attachment, the host's last `media_client` for the session on its current agent connection says no client | `false` | `null` |
-| the same, no signaling attachment, no `media_client` for the session on the host's current agent connection yet (the host is disconnected, has registered and not reported on the session yet, or its agent does not report) | `null` | `null` |
+| the same, no signaling attachment, the control plane keeps "no client" from its host's reports on the current agent connection | `false` | `null` |
+| the same, no signaling attachment, nothing kept for the session on the host's current agent connection (the host is disconnected, has registered and not reported on the session yet, or its agent does not report) | `null` | `null` |
 | a parked session (`kind: "parked"`): it has no viewer by construction | `false` | `null` |
 | `stopping`, `stopped` or `failed` | `false`, whatever sockets are still closing | `null` |
 
@@ -5310,12 +5315,14 @@ token is redeemed by the agent with no control-plane round trip (`transport-webt
 §Authentication and tokens). The control plane learns of it only from the host's `media_client`
 reports, which it holds in memory with the agent connection that made them. For a live
 WebTransport session with no signaling attachment:
-- Until the control plane has received a `media_client` for the session on the host's current
-  agent connection, the session reads `attached: null`, never `false`. A client reads `null` as
-  "unknown", not as "nobody". After that it reads what the last one said: `true` for `attached`,
-  `false` for `detached`.
-- The agent reports a session with no client once it is assigned it, so a new session reads
-  `null` only until that report, then `false` until its client's `hello`.
+- Until the control plane has accepted, on the host's current agent connection, an `attached` for
+  the session or a `detached` with no `token_hash`, the session reads `attached: null`, never
+  `false`. A client reads `null` as "unknown", not as "nobody". After that it reads what the
+  control plane keeps: `true` with a client, `false` with none.
+- The agent reports a session with no client before any client can attach, a session it cannot
+  serve over WebTransport included, so a new session reads `null` only until that report, then
+  `false` until its client's `hello`. From launch on a new WebTransport session therefore reads
+  `false` (`pending`), `null`, `false`, `true`: `null` after `false` is not an error.
 - When a host's agent connection ends, every session of that host is unknown again and reads
   `null`. After its next registration the agent sends one `media_client` for each live
   WebTransport session it holds, with a client or without, and each session reads `true` or
@@ -5324,8 +5331,9 @@ WebTransport session with no signaling attachment:
 - A mint is not an attach: a transport token that no `hello` has redeemed changes nothing here.
 
 When a session has both a signaling attachment and a WebTransport client (a fallback or a
-takeover across transports, until the displaced one closes), the one that attached later is the
-attached client and decides `this_device`. When that one detaches while the other is still
+takeover across transports, until the displaced one closes), the one the control plane recorded
+later (a socket at its registration, a WebTransport client when its `attached` was accepted, a
+re-report after a registration included) is the attached client and decides `this_device`. When that one detaches while the other is still
 attached, the other is the attached client again: `attached` stays `true` and `this_device`
 follows it.
 
@@ -5340,8 +5348,9 @@ transport token whose hash its host reported.
 - the caller is the session's owner (an admin reading another user's session always gets `null`);
 - the caller's bearer token is bound to a device;
 - the attached client's token was minted under a device binding (a token whose device was
-  deleted before the client attached counts as minted under none, and so does a reported hash
-  that matches no transport token of the session).
+  deleted before the attach was recorded, for a WebTransport client before the report that
+  records it, counts as minted under none, and so does a reported hash that matches no transport
+  token of the session).
 
 Then `this_device` is `true` when the two devices are the same `user_devices` row, and `false`
 otherwise. "Device" is the device binding (`§Device management`): two tabs of one browser are one
@@ -5360,14 +5369,19 @@ session reads `attached: false` until its client attaches again (the in-place re
 `signaling.md`), even while its media still flows peer to peer. That is the true state of what
 `attached` names there: no client holds the session's signaling. A WebTransport client is not a
 socket here, and a restart does not end it: its session reads `null` until its host's agent
-reconnects and reports on it, then `true` or `false` as that report says. The device recorded on a token is stored, so a token minted
-before the restart and attached with after it still knows its device.
+reconnects and reports on it, then `true` or `false` as that report says. The device recorded on
+a token is stored, so a token minted before the restart and attached with after it still knows its
+device.
+
+**For display only.** `false` is not proof that nobody is playing: after a control-plane restart,
+and in the gap of a re-attach or a fallback, a streaming client reads `false` for a moment. A
+client uses `attachment` for display only and never stops or reaps a session on it.
 
 **`revision`.** `attachment` is part of the served envelope, with one qualification to amendment
 108's "equal revisions carry equal envelopes": `this_device` is relative to the caller, so that
 rule holds per caller (per bearer token), and `attached` is the same for every caller. A socket
-attaching, a socket closing, a takeover, and each `media_client` that changes the session's
-WebTransport client yield a new `revision`, under the per-session lock of amendment 108, so the
+attaching, a socket closing, a takeover, and each `media_client` that changes what is kept yield a
+new `revision`, under the per-session lock of amendment 108, so the
 SSE `session` event carries the change and a client that applies the `revision` rule never shows
 a stale attachment. A host's agent connection ending or returning already yields one (amendment
 108). The startup bump of amendment 108's erratum covers the restart case above.

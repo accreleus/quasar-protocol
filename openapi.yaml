@@ -6653,14 +6653,16 @@ components:
             true while a client signaling WebSocket is attached to the session, or its host
             reports a WebTransport client attached. false when neither is, and on a pending,
             parked, stopping or ended session. null when the server cannot tell: a live
-            WebTransport session with no signaling attachment that its host has not reported on
-            over its current agent connection.
+            WebTransport session with no signaling attachment whose host has not said, over its
+            current agent connection, whether it has a client. For display only: false is not
+            proof that nobody is playing.
         this_device:
           type: [boolean, "null"]
           description: >-
             true when the attached client is the caller's device, false when it is another one.
-            null when no client is attached, when the caller is not the session's owner, or when
-            the caller's token or the attached client's token has no device binding.
+            null when attached is not true (null included), when the caller is not the session's
+            owner, when the caller's token or the attached client's token has no device binding,
+            or when the attached client's device was deleted before its attach was recorded.
     SessionBudgets:
       type: object
       additionalProperties: false
