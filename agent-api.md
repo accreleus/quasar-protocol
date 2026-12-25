@@ -1219,7 +1219,7 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   parameters (an incompatible codec is one cause); the control plane copies `reason_code` to
 >   `sessions.failure_code` in the transaction that writes the `failed`. **Never load-bearing for lifecycle**: state transitions key on `state` alone,
 >   never on `reason_code`.
->   *(Erratum to amendment 117, accreleus/quasar#1795, DRAFT, not signed)*
+>   *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 >   Also defined: `"client_never_connected"`, on the `failed` report of the idle reap of a session
 >   no client's media transport ever connected to (`control-api.md` §Session lifecycle fields,
 >   "`idle_timeout` on a session no client attached to").
@@ -1335,7 +1335,7 @@ row, stamps `started_at`/`ended_at`, and **releases the GPU reservation** when t
 >   answering a `session_stop` (the control plane already wrote its reason). The control plane
 >   keeps the first reason it recorded; a later one is ignored. Like `reason_code`, never
 >   load-bearing for lifecycle.
->   *(Erratum to amendment 117, accreleus/quasar#1795, DRAFT, not signed)*
+>   *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 >   The idle reap of a session no client's media transport ever connected to sends no `stopping`:
 >   its `failed`, sent once the session is torn down, carries `end_reason: idle_timeout`
 >   (`control-api.md` §Session lifecycle fields, "`idle_timeout` on a session no client attached
@@ -2514,7 +2514,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >     the game the adoption launches first presents, as at a launch (`control-api.md` §Session
 >     lifecycle fields, "`idle_timeout` on a session no client attached to"); until then the
 >     app-boot watchdog is the bound.
->     *(Erratum to amendment 117, accreleus/quasar#1795, DRAFT, not signed)*
+>     *(Erratum to amendment 117, accreleus/quasar#1795, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 >     Whether a client's media transport ever connected is counted for the adopting session
 >     from its adoption: one that connected for the ended session does not count.
 >   - **A parked session on an adopted held runtime.** The game is not relaunched, the helper
