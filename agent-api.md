@@ -2393,7 +2393,9 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   holds at most 1001 entries; each appid appears at most once, and appid `"0"` (the fleet
 >   default) is never `forced`.
 > - **The mounts.** For each name in `mount` that its install record holds, the agent bind-mounts
->   that one tool's directory **read-only, `nosuid,nodev`** at
+>   that one tool's directory **read-only** *(Amendment 132, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation,
+>   accreleus/quasar-protocol#29 item 15: `nosuid,nodev` is not required; extraction already refuses device
+>   nodes and clears setuid and setgid, `control-api.md` §Trust rules T5)* at
 >   `/opt/quasar/compatibilitytools/<name>` in the app container, and nothing else from the tools
 >   directory: a tool not in `mount` (a disabled one still awaiting removal) is invisible to the
 >   session. A name its record does not hold is skipped and logged. The sources are agent-owned and
