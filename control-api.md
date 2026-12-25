@@ -10149,14 +10149,21 @@ under":
    when the command is enqueued: the list is live, unlike a scheduled set. The agent refuses
    any ordinary mount whose source overlaps one, for every session, whether or not it carries
    a drive. It compares both paths as written, after lexical cleaning only, and that is not
-   the whole rule, because a name is not what gets bound. **For every app container it builds,
-   before any code of that container runs, the agent establishes that what the engine actually
+   the whole rule, because a name is not what gets bound. **For every app container it builds
+   while it holds a reserved root, before any code of that container runs, the agent establishes that what the engine actually
    bound for each ordinary mount is not a reserved root's directory, does not contain one and
    is not inside one; otherwise no code runs in the container and the launch fails as any
    launch whose container could not be started, with no drive `failure_code`** (`agent-api.md`,
    `reserved_roots`, "The realized mount decides"). A source swapped for a symlink after it was
    checked, and a source that reaches a root through a host symlink, are judged by where they
-   led. The relation is judged in the host's mount tree, across filesystems, as that bullet
+   led. **The agent holds** every root in the list of the latest `session_assign` or
+   `session_swap_app` it received on the connection (none when that command carried no list),
+   and the root of every drive it was sent, until that session's runtime is gone; it judges a
+   command and a container by what it holds together with the command's own list. So a command
+   enqueued before a root was declared, and one that arrives after a later command, are still
+   judged, and a root stays held while one of its folders is bound. The agent also establishes
+   that the bind and every mount that shows through it have private propagation. The relation
+   is judged in the host's mount tree, across filesystems, as that bullet
    states: a root that is a mount point is inside every directory above that mount point. A
    scan job carries no `reserved_roots`: the library scan helper's read-only binds are outside
    this rule. This is safe because the helper reads only folders the scanned home's vdf maps,
