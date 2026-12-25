@@ -271,7 +271,8 @@ A G5 resend is not new: it keeps its number. G7's lapse alone does not change `a
 description that is still answerable stays so.
 
 *(Erratum to amendment 117, accreleus/quasar#1839, DRAFT, not signed)* The gate's rows name
-offers only. An offer sent under G1, G5, G7, G8 or G9 is followed by `T`'s candidates again
+offers only. An offer sent under G1, G5, G7, G8 or G9, and amendment 39's fresh offer from a
+transport the adoption kept (G10), is followed by `T`'s candidates again
 (`signaling.md` §Mid-session reconnection, "The host's candidates after a later offer").
 
 **The idle deadline (per session)**
@@ -338,7 +339,7 @@ an answer, offer are all still current. If any is not, it writes nothing.
 | C4l | `requested` | 15 s pass since the write with no C5 (its own timer event; does not depend on a retry attempt falling due). | — | The request is treated as lapsed and `restart := idle`; it is no longer outstanding for amendment 110's "at most one unanswered" (matching the host gate's 15 s lapse, G7), so the next request is not a second unanswered one, and it is no longer pending for C15. | — |
 | C4b | `S` not open (signaling lost) | An attempt falls due. | — | The client's own accounting under §Signaling loss: it may hold the attempt until a socket is open (C6, or C14b/C17c), or count it. | — |
 | C5 | `requested` | An `offer` or an `error` for this `pc` arrives on `S` for the current `P`. | C1, or the error's own handling. | `restart` leaves `requested` (an error-answered `restart_ice` is no longer pending for C15). Nothing else ends it but C4l's 15 s timer lapse, C6, or a rebuild's retried attach (C14b, C17c; *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*). | — |
-| C6 | not `replacing` | A new socket replaces `S` for the same peer connections (a signaling re-attach; not a rebuild's retried attach, C14b, C17c; *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*). | — | First `restart := idle`: the old socket's exchanges end. The new socket is current from its `open` (R1 is unordered with `open`; §2.2). Then any `restart_ice` that §Signaling loss permits goes through C3. | Anything queued for the old socket. |
+| C6 | not `replacing` | A new socket replaces `S` for the same peer connections (a signaling re-attach; not a rebuild's retried attach, C14b, C17c; *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*). *(Erratum, accreleus/quasar#1879, DRAFT, not signed)* After a close with `1003` a client SHOULD NOT make this re-attach: `signaling.md` §Mid-session reconnection, "Close code `1003`". | — | First `restart := idle`: the old socket's exchanges end. The new socket is current from its `open` (R1 is unordered with `open`; §2.2). Then any `restart_ice` that §Signaling loss permits goes through C3. | Anything queued for the old socket. |
 | C7 | not `replacing`; `S` current; the current video `P` has `dtls(P)` | `transport_failed` for `"video"` on `S`. | Rebuild: amendment 110's PeerConnection-loss path. Keep the retired video peer connection open until replacement video is received on the current peer connection, or the recovery episode terminates (C13, C14, C14b, C14c, C14d, or C15b), or the rebuild ends under C11b. Keep it open across a retry within the same episode. C11 still applies to its signaling, timers and media. Sending an answer alone does not permit closing it. | `replacing := true`. The old peer connections and `S` are retired. `W` cleared. An episode starts if none runs (C12b). A signaling re-attach under way, and an earlier rebuild's retried attach still in its back-off, mint or handshake (C14b, C17c), is abandoned. If its socket opens, it is a retired socket (C11): a `4410`, `4404`, `4401` or any other close on it is dropped (C11); a `taken_over` on it is handled by C11b or C14d unless stale (§0; a stale one is dropped under C11). | Their pending work. |
 | C8 | not `replacing`; `S` current; the current audio `P` has `dtls(P)`; `W` not set | `transport_failed` for `"audio"` on `S`. | — | `W := now + 10 s`. A repeat, or a socket replacement, does not move it. The host's audio ICE is taken as failed: no further `restart_ice` for audio (amendment 110). An episode starts if none runs (C12b). | — |
 | C9 | `W` set; not `replacing` | No input sent on the video peer connection for a threshold the client documents (at most 10 s), or `W` passes, whichever comes first. | As C7. | As C7. | — |
@@ -1262,6 +1263,11 @@ and whether H5 sends `transport_failed`.
   follow. Left as it is: a retry's socket that receives only `ice` and then closes `4500` is C6, with
   no offer yet.
   *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
+- **Two pointers from other errata**, neither of which changes a row. *(Erratum to amendment
+  117, accreleus/quasar#1839, DRAFT, not signed)* Under the restart gate: an offer sent under
+  G1, G5, G7, G8, G9 or G10 is followed by the transport's candidates again. *(Erratum,
+  accreleus/quasar#1879, DRAFT, not signed)* At C6: a client SHOULD NOT re-attach after a close
+  with `1003`. Both rules are in `signaling.md` §Mid-session reconnection.
 - **Host and relay errata** (accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation): one sentence each at §0
   "DTLS established", §0 "Stale `taken_over`", H10, H12, H13, H14, O1, O2 and R5, each marked
   where it stands. Mixed versions: none of them changes a wire shape, and an older client,

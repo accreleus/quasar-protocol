@@ -346,23 +346,29 @@ Two bounded recovery paths are defined:
   candidates after a later offer.** A transport's first `offer` is followed by its candidates as
   the host gathers them. After each `offer` a transport sends that is not its first, the host
   sends again every `ice` message that transport has sent so far:
-  - **Which offers.** Every offer made for `restart_ice` or for a late answer (amendment 27), and
-    an offer sent again unchanged while it awaits its answer (`signaling-transport-failed.md` G5).
-    Not a transport's first offer, amendment 27's further offer from a new transport included:
-    its candidates are new and are trickled once.
+  - **Which offers.** Every offer made for `restart_ice`, for a late answer (amendment 27) or
+    for a session that adopts the runtime and keeps the transport (amendment 39;
+    `signaling-transport-failed.md` G10), and an offer sent again unchanged while it awaits its
+    answer (`signaling-transport-failed.md` G5). Not a transport's first offer, amendment 27's
+    further offer from a new transport included: its candidates are new and are trickled once.
   - **What is sent.** Each `ice` message as it was first sent, in the same order, once per such
-    offer: candidates of every type (host, server-reflexive, relayed, and one that carries an
-    mDNS name in place of an address), and the end-of-candidates message (an `ice` whose
-    `candidate` string is empty) if the transport has sent it. No field is added and nothing
-    marks a repeat. The host gathers nothing for it (amendment 27). A host may bound what it
-    repeats per transport, no lower than 64 messages, and then repeats the earliest.
+    offer: candidates of every type (host, server-reflexive and relayed), and the
+    end-of-candidates message (an `ice` whose `candidate` string is empty) if the transport has
+    sent it. No field is added and nothing marks a repeat. A host may bound what it repeats per
+    transport; a client MUST NOT count on any repeat.
   - **Order.** They follow the offer they belong to and never precede it. A candidate the
-    transport gathers after that is trickled as before, and repeated after the next such offer.
+    transport gathers after it made that offer is trickled as before and may arrive before,
+    between or after the repeats, the end-of-candidates message included; it is repeated after
+    the next such offer.
   - **The relay** forwards a repeat, and keeps it for a session with no socket attached, as any
     `ice`.
-  - **The client.** It adds each to the peer connection that applied that offer, as it does any
-    `ice`. One that peer connection already holds changes nothing: a repeat is not an error, and
-    a client MUST NOT end or rebuild anything because of one.
+  - **The client.** It adds each `ice` in arrival order to the peer connection for that `pc`,
+    as it does any `ice`: behind the offer it followed and never after a later offer. An `ice`
+    that followed an offer the client superseded (amendment 27) is dropped. After amendment 27's
+    further offer, candidates repeated behind the earlier offer belong to a transport the host
+    has closed; that offer's new credentials retire them, and the end-of-candidates message with
+    them. One the peer connection already holds changes nothing: a repeat is not an error, and a
+    client MUST NOT end or rebuild anything because of one.
   - **An older host** sends no candidate twice. A client cannot tell and need not;
     `control-api.md` §`POST /v1/sessions`, "Holding the first attach", says what a client that
     never received the first copies can then expect.
@@ -392,18 +398,19 @@ Two bounded recovery paths are defined:
   recovery had not yet sent anything MUST NOT, or two ICE-restart offers race. A client that
   takes the host's ICE as failed by then (amendment 110) rebuilds instead.
 
-  *(Erratum, accreleus/quasar#1879, DRAFT, not signed)* **Close code `1003`.** The
-  control plane closes a signaling socket with `1003` when it refuses a frame the client sent on
-  it (for example one that is not JSON text), before it forwards the frame. The fault is in what
-  that client sends, so an attach that behaves the same way is refused the same way. This is an
+  *(Erratum, accreleus/quasar#1879, DRAFT, not signed)* **Close code `1003`.** The control plane
+  closes a signaling socket with `1003` when a frame the client sent on it is not JSON text (a
+  binary frame, invalid UTF-8 or invalid JSON), before it forwards the frame. A frame over the
+  size limit is closed with `1009` and is not covered by this rule. The fault is in what that
+  client sends, so an attach that behaves the same way is refused the same way. This is an
   exception to the re-attach above: on `1003` a client SHOULD NOT re-attach. It SHOULD end its
   recovery and tell the user, with no further mint and no rebuild; a recovery episode that is
   running (`signaling-transport-failed.md` §0) has then failed, as C15b ends one. It is not this
   rule's case in two places, which stay as they are: on a rebuild's own socket before any host
-  frame arrived on it, row C17c governs, as for any other close; on a retired or abandoned
-  socket the close is dropped (C11). Client guidance only, and additive: no message, field or
-  close code is added, the control plane and the host do nothing new, and a client that
-  re-attaches after `1003` as after any other close stays conformant.
+  frame arrived on it, row C17c governs, as for any other close; on a retired or abandoned socket
+  the close is dropped (C11). Client guidance only, and additive: no message, field or close code
+  is added, the control plane and the host do nothing new, and a client that re-attaches after
+  `1003` as after any other close stays conformant.
 
 - **PeerConnection loss.** The authenticated client mints a replacement token for
   the same session, opens a new signaling WebSocket, recreates its peer connections and sends
@@ -684,8 +691,8 @@ Application close codes in the 4000–4999 range so the client can react precise
 | `4500` | relay to node agent unavailable (host offline) |
 A normal end is code `1000`; the Phase 0 `{type:"bye"}`/`{type:"error"}` diagnostic messages
 still apply in-band before close.
-*(Erratum, accreleus/quasar#1879, DRAFT, not signed)* `1003` is the control plane
-refusing a frame this client sent: §Mid-session reconnection, "Close code `1003`".
+*(Erratum, accreleus/quasar#1879, DRAFT, not signed)* `1003`: a frame this client sent was not
+JSON text; see §Mid-session reconnection, "Close code `1003`".
 
 Attach is explicit takeover: signaling tokens are single-use but not single-active, the last
 attach for a session wins, and the displaced connection is closed with `4410` (added 2026-08-25;

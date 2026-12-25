@@ -4228,8 +4228,7 @@ is the single hinge to `signaling.md`.
     kept messages. A host from before this erratum sends none again, in the SDP or after it. With
     such a host the connection completes only through the host's checks towards the client's own
     candidates (the client learns the host as a peer-reflexive candidate); where the host can
-    reach none of them it does not complete, and the session ends by its idle period. A client
-    cannot tell the two hosts apart and does nothing different for either.
+    reach none of them it does not complete, and the session ends by its idle period.
   - **WebTransport.** An otherwise valid `hello` that arrives before the session's media exists is
     answered `session_not_ready` and consumes nothing, so an early `hello` gains nothing. Once the
     agent holds the assignment it checks the token first: a token that has expired by then is
