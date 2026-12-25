@@ -562,7 +562,7 @@ These restate §2 by actor.
 
 ### Control plane
 
-- **One `attachment_id` per accepted socket** (R1, R1b). No other socket of the session has had it.
+- **One `attachment_id` per registered socket** (R1, R1b; none under R1c). No other socket of the session has had it.
   The control plane puts it on the envelope of every `answer` relayed from that socket (R7). It
   never reaches a client. R1 runs only after the control plane has completed the WebSocket
   handshake: it sends the `101`, then consumes the token, then registers `S`. R1 never precedes
@@ -578,8 +578,8 @@ These restate §2 by actor.
 - **The last mint wins** (R1, R1c). *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)*
   - *Why.* The control plane can finish an attach that its client gave up on after that client's
     next attach. By registration order the abandoned socket displaced the live one, and the client
-    read that `4410` as a takeover. A client mints one token at a time, so its live attach always
-    has the later token.
+    read that `4410` as a takeover. A client starts an attach only with a token already
+    answered to it, and mints the next one after that, so its live attach always has the later token.
   - *A takeover still wins.* Another tab or device mints when it takes over, so its token is later
     than that of the socket it displaces.
   - *Only the current socket counts.* With none current, `S` registers whatever its token's age: an
@@ -590,12 +590,14 @@ These restate §2 by actor.
     and the client ends as C11b, C14c or the base rule say. After `4401` or `4404` it would mint
     again and take the session back.
   - *Accepted cost.* A client that minted first and registers second is now refused where it used to
-    displace. Three cases: a launch token held (up to its lifetime) while another device attaches; a
-    second tab whose attach is slow while the first tab re-attaches by itself with a newer token; and
-    either of these when the current socket is dead and the relay has not noticed yet. A token names
-    no client, so the relay cannot tell these from an abandoned handshake. The window is one token's
-    lifetime at most, normally the time of one attach, and opening the session again mints a newer
-    token, which wins.
+    displace. For example: a launch token held (up to its lifetime) while another device attaches; a
+    second tab whose attach is slow while the first tab re-attaches by itself with a newer token; a
+    rebuild whose attach is slow while another device mints and attaches; and any of these when the
+    current socket is dead and the relay has not noticed yet. The relay compares no client identity,
+    so it cannot tell these from an abandoned handshake. The window is one token's lifetime at most,
+    normally the time of one attach, and opening the session again mints a newer token, which wins.
+    Until then the refused client is terminal (it does not mint), so with a dead current socket the
+    session has no live client, and the host's deadlines for a session without one keep running.
 - **A `transport_failed` with no valid id** is dropped before any other row (R2). It is never
   forwarded or buffered as an ordinary frame.
 - **Delivery of a frame that carries an `attachment_id`** (R5, R6).
@@ -773,8 +775,8 @@ These restate §2 by actor.
       next rebuild at any time before `E`, not only within `R`; a client from before this amendment
       did the same for about 120 s.)*
     - *("The gap" above, and the late-accepted abandoned handshake it describes
-      (accreleus/quasar-protocol#100), can last as long. Neither gets a new outcome.)* *(Amendment 133,
-      DRAFT, not signed: R1c now gives both one.)*
+      (accreleus/quasar-protocol#100), can last as long. Neither gets a new outcome.)*
+      *(Amendment 133, DRAFT, not signed: R1c now gives both one.)*
     - *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
   - Ending `replacing` earlier would give a second rebuild. At DTLS or at a socket change, C15
     would fire on silence still measured from the old peer connection.
@@ -1331,7 +1333,7 @@ and whether H5 sends `transport_failed`.
   cures is not a failure of the mint. Nothing else in C17c changes. Also §0 Episode, *Starts*:
   between the first `offer` and the first media no episode runs unless a trigger occurs, and the
   client's own launch or first-frame deadline bounds that wait, not `E`.
-- **Amendment 133** (DRAFT, not signed; accreleus/quasar-protocol#100): the relay registered every
+- (Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100) The relay registered every
   accepted socket, and the last one registered won. R1 now needs that no current socket has a later
   token, and R1c refuses `S` otherwise. §0 "Mint order", §2.2, §3, A21, B16 and B17 follow.
 

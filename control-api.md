@@ -5597,6 +5597,7 @@ ICE never connects reads `attached: true`, and its session can still end `client
 | the same, no attachment (no client yet, or its socket closed) | `false` | `null` |
 | a rebuild or an in-place re-attach (`signaling.md`; `signaling-transport-failed.md`), or a fallback (§Transport fallback) | `true` while the old or the new one is current; `false` in a gap between the old one closing and the new one attaching | follows the current socket |
 | takeover (a later attach displaces the current one, close `4410`) | `true` throughout: the new socket is current from its registration, and the displaced socket closing changes nothing | moves to the new socket's device when that registration is recorded |
+| an attach refused because the current socket's token was minted later (close `4410`) *(Amendment 133, DRAFT, not signed, accreleus/quasar-protocol#100)* | unchanged: the refused socket is never current, and there is no new `revision` | unchanged |
 | the host agent is disconnected from the control plane, a signaling attachment is current | unchanged: that reads the relay, not the agent connection. An attached socket stays attached until it closes or the session ends | unchanged |
 | `transport: "webtransport"` session, a signaling attachment is current (the client fell back to WebRTC, §Transport fallback) | `true` | per the device rule |
 | `transport: "webtransport"` session in `assigned`, `starting` or `running`, its host reported a WebTransport client | `true` | per the device rule |
@@ -5637,7 +5638,7 @@ follows it.
 the `user_devices` row the bearer token that minted it was bound to (the launch for the first
 tokens, `POST /v1/sessions/{id}/signaling-token` and `POST /v1/sessions/{id}/transport-token` for
 every later one), or nothing when that bearer token had no device binding. The attached client's
-device is the device of the token it attached with: the token its socket consumed, or the
+device is the device of the token it attached with: the token its **current** socket consumed, or the
 transport token whose hash its host reported.
 `this_device` is `true` or `false` only when all of these hold, and `null` otherwise:
 - `attached` is `true`;

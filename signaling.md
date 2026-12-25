@@ -698,7 +698,7 @@ Application close codes in the 4000–4999 range so the client can react precise
 | `4401` | token invalid / expired / already used |
 | `4404` | session not found or terminal (`stopped`/`failed`); *(amendment 23, #503)* also a session that is `stopping` |
 | `4409` | session not yet assigned to a host (retry shortly) |
-| `4410` | this attachment was taken over by a later attach, or *(amendment 133, DRAFT, not signed)* lost to one that was minted later (terminal for this client: render "session taken over elsewhere"; do NOT mint a replacement token or reconnect) |
+| `4410` | this attachment was taken over by a later attach, or *(Amendment 133, DRAFT, not signed)* lost to one that was minted later (terminal for this client: render "session taken over elsewhere"; do NOT mint a replacement token or reconnect) |
 | `4500` | relay to node agent unavailable (host offline) |
 A normal end is code `1000`; the Phase 0 `{type:"bye"}`/`{type:"error"}` diagnostic messages
 still apply in-band before close.
@@ -721,7 +721,8 @@ recognise `4410` falls into its unrecognised-code handling, same as before the a
 > - **Why.** The control plane can finish an attach after the client gave up on it and made another.
 >   It then displaced that client's live socket, and the session ended there as taken over.
 > - **What a client does.** Nothing new, for a client that makes one attach at a time (amendment
->   110) and so uses its tokens in the order it minted them. A `4410` on the socket it is attaching
+>   110) and so uses its tokens in the order it minted them. A client SHOULD NOT attach with a token
+>   minted before one it has already attached with: it would be refused. A `4410` on the socket it is attaching
 >   with or using is a takeover, also when it is the first thing to arrive there. On a socket whose
 >   handshake it abandoned it is dropped (`signaling-transport-failed.md` C11).
 > - **WebTransport** is unchanged: the agent takes the last valid `hello`, and transport tokens are
