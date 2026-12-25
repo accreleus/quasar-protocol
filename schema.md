@@ -1565,7 +1565,7 @@ session runs, post-mortem retention once it is terminal, then sweep; FK cascade 
 | column | type | notes |
 |---|---|---|
 | `session_id` | `UUID` PRIMARY KEY → `sessions(id)` ON DELETE CASCADE | the session this clock estimate belongs to. PK so there is exactly one row per session. Cascade-reaps with the session. |
-| `client_offset_ms` | `DOUBLE PRECISION` NOT NULL | estimated host-clock − client-clock offset (ms); add to a browser `ts_unix_ms` to express it on the host clock. From the deep-trace ping/pong sync (ST-05). *(Erratum, accreleus/quasar#1876, DRAFT, not signed: this said client-clock − host-clock, the opposite sign; the stored value is unchanged.)* |
+| `client_offset_ms` | `DOUBLE PRECISION` NOT NULL | estimated host-clock − client-clock offset (ms); add to a browser `ts_unix_ms` to express it on the host clock. From the deep-trace ping/pong sync (ST-05). *(Erratum, accreleus/quasar#1876, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation: this said client-clock − host-clock, the opposite sign; the stored value is unchanged.)* |
 | `uncertainty_ms` | `DOUBLE PRECISION` NOT NULL | the spread of the offset estimate (e.g. min-RTT-derived) — the honest error bar carried on every cross-clock alignment. |
 | `measured_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | when the offset was measured. |
 | `updated_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | last write (a re-measure refinement updates this). |

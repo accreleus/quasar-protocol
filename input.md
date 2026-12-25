@@ -33,14 +33,14 @@ A client MAY attach two optional fields to a relative-mouse-move message for inp
 { "t": "mm", "dx": 4, "dy": -2, "seq": 17, "tc": 123456.7 }
 ```
 - `seq` (number, optional): per-session monotonic message counter, wraps allowed. Used to detect gaps/reordering on the agent side.
-- `tc` (number, optional): client monotonic timestamp in milliseconds (e.g. `performance.now()` in the browser). Used to correlate send/receive timing. *(Erratum, accreleus/quasar#1876, DRAFT, not signed: this no longer says it is the same clock as the `ping`'s `tc`.)*
+- `tc` (number, optional): client monotonic timestamp in milliseconds (e.g. `performance.now()` in the browser). Used to correlate send/receive timing. *(Erratum, accreleus/quasar#1876, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation: this no longer says it is the same clock as the `ping`'s `tc`.)*
 
 Both fields are **optional**. A sender MAY omit them entirely; the host MUST treat absence as "not instrumented" and continue normally. A sender MUST NOT make correctness depend on the host reading them — they are observational only. The host ignores these fields on the live input-injection path; they are consumed only when input-trace logging is enabled (`QUASAR_INPUT_TRACE=1` on the agent). The wire shape of `mm` is otherwise unchanged: `dx` and `dy` are required and keep their Phase-0 meaning.
 
 ## Clock sync + latency (T7)
 Ping/pong over the same channel establishes the client<->host clock offset so glass-to-glass and interactive latency can be estimated.
 
-*(Erratum, accreleus/quasar#1876, DRAFT, not signed; it states the DataChannel `pong` as hosts
+*(Erratum, accreleus/quasar#1876, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation; it states the DataChannel `pong` as hosts
 already send it, with no wire change.)* `tc` = the client's own clock in ms when it sent the
 `ping`; `ts` = the host's wall clock when it answered, in integer Unix-epoch milliseconds.
 ```json
@@ -67,7 +67,7 @@ Offset (host clock minus client clock; add it to a client Unix-epoch time to get
 { "t": "pong", "id": 17, "ts": 1762400000123, "frames": { "captured": 48211, "encoded": 48207 } }
 ```
 
-*(Erratum, accreleus/quasar#1876, DRAFT, not signed: this example showed a `tc` and a monotonic
+*(Erratum, accreleus/quasar#1876, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation: this example showed a `tc` and a monotonic
 `ts`; it now shows the DataChannel `pong` of §Clock sync. `frames` is unchanged.)*
 
 - `frames.captured` (unsigned integer): video frames the session's capture has produced, counted

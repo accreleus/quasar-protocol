@@ -406,7 +406,7 @@ at once.
 agent's wall clock in Unix ms at the instant of `ts`, which maps `capture_us`. A `pong` echoes the
 `ping`'s fields and adds its own clock. The client pings once a second; the round trip is the RTT it
 shows. **`ping` and `pong` never travel on the input channel on this transport** (unlike the WebRTC
-DataChannel), so `pong` has a return path. *(Erratum, accreleus/quasar#1876, DRAFT, not signed, no
+DataChannel), so `pong` has a return path. *(Erratum, accreleus/quasar#1876, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, no
 wire change:)* the DataChannel `pong` differs: its `ts` is the wall clock (`input.md` §Clock sync).
 
 *(Amendment 122, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1868, additive.)* The agent's `pong` MAY
