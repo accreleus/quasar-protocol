@@ -4527,6 +4527,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `severity: info | warn | err`; the feed accepts the optional filters `?action=` (prefix),
 `?actor_user_id=`, `?target_type=`, `?since=` and `?q=`. The **action vocabulary in use** is
 `app.delete` · `app.entitlement.{grant,revoke,set_mode}` · `app.artwork.{set,upload,cleared,reresolve}` ·
+`app.entitlement.sessions_stopped` · `compat_tool.sessions_stopped` *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)* ·
 `app.library.rule.{set,delete}` · `library.scan.force` · `runtime_preset.{create,update,delete}` ·
 `stream_profile.*` · `launch_profile.*` · `host.{drain,uncordon,delete,restart}` ·
 `host.recovery.release` *(amendment 51)* ·
@@ -6774,7 +6775,9 @@ plane re-runs it at startup and every 60 s. It works on an already-disabled tool
 repeat `force-remove` sets the mark again and stops every session that still holds the name.
 `200 { "tool": CompatTool, "mappings_cleared": 3, "default_cleared": false, "sessions_stopped": 2 }`.
 `sessions_stopped` counts the first pass. `404 not_found`; `409 conflict` a Valve build (Quasar
-installs none). Audited as `compat_tool.force_remove` with the counts. Ending users' sessions is the point: use it only when
+installs none). *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856:)* Audited as
+`compat_tool.force_remove` with `mappings_cleared` and `default_cleared`. What the first stop pass
+stopped is in a second row, `compat_tool.sessions_stopped` (§Audit). Ending users' sessions is the point: use it only when
 the tool itself must not run again.
 
 **`PUT /v1/admin/compat-tools/default`** — `{ "tool_id": "<uuid>|null" }`. Sets or clears the
@@ -7380,7 +7383,9 @@ claim fails like any other check and the parked session is superseded.
 ### Audit
 
 Every row names its **actor, the tool's tag and SHA-512, and the target hosts**. Each accepted
-admin write writes one `admin_activity` row, actor the admin:
+admin write writes one `admin_activity` row, actor the admin.
+*(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856:)* A force-remove writes a second row
+once its stop step ran; the tag, SHA-512 and hosts are on the first, which it names:
 
 | action | target | details |
 |---|---|---|
@@ -7389,7 +7394,8 @@ admin write writes one `admin_activity` row, actor the admin:
 | `compat_tool.default.set` | `instance` | `tool_id`, `previous_tool_id`, and `tag`/`sha512` of each GE tool named |
 | `compat_tool.mapping.set`, `compat_tool.mapping.clear` | type `compat_tool_mapping`, id `steam:<appid>` | `tool_id`, `forced`, the previous values, and `tag`/`sha512` of each GE tool named |
 | `compat_tool.delete` | the tool | `tag`, `sha512`, `host_ids: []` (never enabled, so on no host) |
-| `compat_tool.force_remove` | the tool | `tag`, `sha512`, `host_ids` (every host in scope), `mappings_cleared`, `default_cleared`, `sessions_stopped`, and the stopped session ids (at most 100) |
+| `compat_tool.force_remove` | the tool | `tag`, `sha512`, `host_ids` (every host in scope), `mappings_cleared`, `default_cleared`, `sessions_stopped`, and the stopped session ids (at most 40). *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856:)* the cap was written as 100 here, and is 40; the last two are no longer on this row; `compat_tool.sessions_stopped` carries them. A row written before this change keeps them, so a reader accepts both |
+| `compat_tool.sessions_stopped` | the tool | *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856:)* the outcome of a force-remove's first stop pass: `activity_id` (the `id` of its `compat_tool.force_remove` row), `sessions_stopped` (the full count), `stopped_session_ids` (at most 40, with `stopped_session_ids_truncated: true` past that; `[]` when none), and `sessions_stop_failed: true` when the pass did not complete. Written after the pass, also when it stopped nothing. If the row cannot be written, the control plane logs its contents. A missing row therefore means "not recorded", not zero. What a retry pass stops is not recorded |
 
 The control plane's own marks are audited with a `null` actor (the system): `compat_tool.name_conflict`
 (target the tool; details `tag`, `sha512`, the reported `name`, the reporting `host_id`, `run_id`)
@@ -7400,7 +7406,7 @@ Each `succeeded` or `failed` report of `compat_tools.converge` writes `compat_to
 host. The actor is the admin whose Run now queued the run, or else the admin whose latest enable or disable of the tool made the change desired, or `null`
 (the system) when there is neither. Details: `tag`, `sha512`, `host_id`, `name`, `state`, `reason`,
 `run_id`. A Valve tool has no SHA-512 or hosts; its rows carry `steam_name`. `host_ids` holds at
-most 100 ids, with `host_ids_truncated: true` past that, to stay inside the 4096-byte details
+most 40 ids *(corrected from 100 by Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*, with `host_ids_truncated: true` past that, to stay inside the 4096-byte details
 bound. Tags and names are stamped into `details`, so a row stays readable after a tool is gone
 (§Audit-log names).
 
@@ -9740,9 +9746,21 @@ presentation only** and borrows **everything executable** from its parent at lau
 > - **Audit:** the `app.entitlement.revoke` and `app.entitlement.set_mode` activity rows gain
 >   `sessions_stopped` and up to 50 `stopped_session_ids`. A stop made by the sweep has no
 >   acting admin and writes no activity row.
+>   *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856:)* These keys, and
+>   `sessions_stop_failed` below, are no longer on those two rows. After the route's stop, it
+>   writes a second row, `app.entitlement.sessions_stopped`, with the same actor and target:
+>   `activity_id` (the first row's `id`), `sessions_stopped` (the full count of sessions stopped
+>   for lost access; one ended for an unresolved swap is not counted), up to 50
+>   `stopped_session_ids` (absent when none), and `sessions_stop_failed: true` when the stop did
+>   not complete. It is written also when nothing was stopped. If it cannot be written, the
+>   control plane logs its contents. Mode `all`, and a mode stored for an app that does not exist
+>   yet (`202`; `pending: true` in the row), run no stop and write no second row. After any other removal, a
+>   missing second row means "not recorded", not zero. Rows written before this change keep the
+>   keys on the first row, so a reader accepts both.
 > - **If a route's stop fails:** the route still answers its normal `204` / `200`, because the
->   access is removed and a retried request would not sweep again. The activity row carries
->   `sessions_stop_failed: true` and the sweep stops what is left. The flag is also set when a
+>   access is removed and a retried request would not sweep again. The activity row
+>   *(Amendment 130, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1856)* (the second one)
+>   carries `sessions_stop_failed: true` and the sweep stops what is left. The flag is also set when a
 >   session went `stopping` but its `session_stop` could not be queued for the agent; that
 >   session is still counted and listed, and the heartbeat re-send delivers the stop.
 > - **What does not trigger it:** mode `all` stops nothing. Disabling an app (`enabled`,
@@ -13931,6 +13949,39 @@ rejection of an offered grant likewise settles as `revoked_unstarted` only
 after durable nonacceptance proof. Existing media probes run at startup and
 on relevant device, driver, settings or failure triggers; an unchanged
 passing result does not churn waiting approval.
+
+*(Amendment 137, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1801)*
+
+**An applied Automatic group follows the facts.** When the current evidence resolves an
+`applied` restart group with an `automatic` choice to content whose digest differs from
+`applied_digest`, the group is served as `pending` with that candidate in `approval_preview`,
+at the same revision, and `desired_digest` is the candidate's. `applied_revision` and
+`applied_digest` keep naming what was applied, and the host keeps running it until an
+administrator approves the candidate under the rules above.
+
+- The digest decides, and it covers every value of the group, so a changed deployment value
+  beside an Automatic one counts. A changed prerequisite alone (a new driver identity, a new
+  probe result) does not, nor does a fact reported for the first time that leaves the resolved
+  values as they were. Automatic that does not resolve (no passing probe, more than one
+  eligible GPU, a host that is offline) is not a different resolution: the group keeps its
+  stored status. The media probe runs on the applied configuration. Hardware on which that
+  configuration cannot start (its render node is gone, or the new vendor lacks its encoder)
+  gives no passing probe and so no candidate; the readiness check says why. A fallback pass
+  under amendment 128 counts as a pass.
+- This is derived from current evidence on each read. A report creates no approval, attempt or
+  revision, and a fact that goes back before an approval leaves nothing behind.
+- While an approval or attempt is open on the host, no second candidate is available.
+- If an approval for such a candidate ends without starting and the facts go back, so that the
+  resolved digest again equals `applied_digest` and the current connection's **verified** active
+  snapshot, the group is served as `applied` without an approval, as for a deployment baseline
+  above. A seed cannot take this path. A candidate that fails leaves the group `failed` and the
+  host on its last verified configuration; it is offered again, and
+  stays `failed` until a candidate is verified applied or a new revision is saved. Approving a candidate for an
+  `applied` group stores it: the group is `pending` with the candidate's `desired_digest`, and stays so if that
+  approval ends without starting. Until the readback above is available (host offline, Automatic
+  unresolved), such a group is served `pending`.
+- This amendment changes nothing for a group without an `automatic` choice; the
+  deployment-baseline rules above still apply to it.
 
 *(Amendment 114, accreleus/quasar#1808, optional, additive, signed off 2026-12-16 (delegated sign-off, reported to the owner))*
 
