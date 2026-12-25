@@ -6598,6 +6598,7 @@ components:
         swap_ready_timeout_s: { type: integer, minimum: 1, description: "How long an accepted swap may stay unresolved before the control plane ends the session." }
         app_boot_timeout_s: { type: [integer, "null"], minimum: 1, description: "The agent's boot budget for the current generation; null when unknown or off." }
         reveal_cap_s: { type: [integer, "null"], minimum: 1, description: "The agent's reveal cap for the current generation; null when unknown or off." }
+        assign_timeout_s: { type: [integer, "null"], minimum: 1, description: "Amendment 118 (DRAFT, not signed), optional: absent on a control plane from before it. The sum of the control plane's waits on the way out of assigned (the session_assign ack, the session_start ack, the start watchdog), counted from a read that serves it as an integer; null while the control plane runs none of them for the session (control-api.md, budgets)." }
     LaunchProgress:
       type: object
       additionalProperties: false
