@@ -5059,8 +5059,9 @@ transport does not count.
   ran, or had its ICE fail before it connected. Because the session is already
   `stopping`, it is stored `stopped`, with `end_reason: idle_timeout`, `error_message` `null`, and
   that text in `state_detail`. Unchanged.
-- **None ever did.** The launch failed to connect. The agent sends no `stopping`: it tears the
-  session down, then reports `failed` with `end_reason: idle_timeout`, `reason_code:
+- **None ever did.** The launch failed to connect. The agent sends no `stopping`
+  *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: amended, a host with `idle_reap_stopping_v1` sends one, "With
+  `idle_reap_stopping_v1`" below)*: it tears the session down, then reports `failed` with `end_reason: idle_timeout`, `reason_code:
   client_never_connected` and the error text `idle: transport never established`. The row is
   stored `failed`, with `end_reason: idle_timeout`, `failure_code: client_never_connected`, that
   text in `error_message`, and `state_detail` as the session last reported it. The control plane
@@ -5074,12 +5075,114 @@ transport does not count.
     `running`, a launch the server refuses while that session is live (`409 home_in_use`, "is
     already running") is refused in this window too, until the `failed` report
     (accreleus/quasar#1862).
+    *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: amended. This sub-item describes a host or a control plane
+    without `idle_reap_stopping_v1`; with it the row reads `stopping` and the edge is closed,
+    "With `idle_reap_stopping_v1`" below.)*
   - **"Under this session id":** a session that adopted a runtime (§Warm Steam) counts from its
     adoption. A transport that connected for the runtime's earlier session does not count for
     the adopting one, so an adopting session whose own viewer never connects ends `failed`. A
     parked session and a held runtime have no idle reap, as before.
 
 A client reads `end_reason`, not `state`, to recognise either case: both carry `idle_timeout`.
+
+*(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1862. Additive: no route, field, code or enum value
+is new.)*
+**With `idle_reap_stopping_v1`: the never-connected reap reads `stopping` while it tears down.**
+This amends two sentences of the erratum's "None ever did" above: "The agent sends no `stopping`"
+and "The row reads `running` during the teardown". Both now describe only a host or a control
+plane without the capability (`agent-api.md` §`register`, "Idle-reap `stopping` capability"). The
+agent advertises it in `register` and the control plane echoes it in `registered`. Where both did,
+for the idle reap of a session no client's media transport ever connected to:
+- **The reports.** The agent reports `stopping` with `end_reason: idle_timeout` when it decides
+  the reap, tears the session down, then reports the same `failed` as before: `reason_code:
+  client_never_connected`, error text `idle: transport never established`.
+- **What is stored.** The row is `stopping` with `end_reason: idle_timeout` for the teardown,
+  and keeps its reservation. Then it is `failed`, with `end_reason: idle_timeout`,
+  `failure_code: client_never_connected`, that text in `error_message`, and `state_detail` as
+  last written (the agent's, or a later stop's text). The `session.failed` audit row and the
+  play-history rule are as in the erratum.
+- **The one exception.** A `failed` report on a row that is already `stopping` is stored
+  `stopped`, with `error_message` `null`; the first case above relies on it. The exception: a
+  `failed` report that carries `reason_code: client_never_connected`, on a row that is
+  `stopping` **and** whose `end_reason` is `idle_timeout`, is stored `failed`. The control plane
+  does not check what the connection advertised: an agent sends the `stopping` only with the
+  echo, so no other sequence meets the condition. This does not carry the outcome across a
+  reconnect (below). Every other `failed` on a `stopping` row is stored `stopped`, unchanged.
+  That includes one with no `reason_code` or another one, and one with this code on a row whose
+  `end_reason` another stop wrote first (the owner's or an admin's stop, a force drain, a
+  revoked entitlement): `end_reason` is first writer wins, and that stop is why the session
+  ended. A stop that arrives after the agent's `stopping` changes neither `end_reason` nor the
+  outcome.
+- **What a client observes.** A never-connected session reads `stopping` and then `failed`, where
+  it read `running` until `failed`. While it is `stopping` it reads as any stopping session:
+  `end_reason: idle_timeout`, `launch_phase: null`, `ready_to_reveal: false`, both `reconnectable`
+  members `false`. `POST /v1/sessions/{id}/signaling-token` and `…/transport-token` answer `409
+  session_not_reconnectable`, `/v1/signal` closes `4404`, and a WebTransport `hello` is answered
+  `session_ended`. Then it is `failed` exactly as the erratum says. **A client MUST NOT take
+  `stopping` to mean that the session will end `stopped`.** `stopping → failed` was always possible
+  (`schema.md` §Session state machine) and this is one more case of it. No client rule in these
+  contracts keys on a `stopping` session ending `stopped`: `signaling.md` (`4404`),
+  `transport-webtransport.md` (`session_ended`: "end; do not reconnect"),
+  `signaling-transport-failed.md` and §Launch idempotency key all treat `stopping` as "over, read
+  the record", and the rule above (read `end_reason`, not `state`) holds from the `stopping` on.
+  A client that shows the end of a session waits for the terminal state and reads `state`,
+  `end_reason` and `failure_code` there.
+- **A launch in that time.** A launch the session's home refuses is answered as for any
+  `stopping` holder: `409 home_in_use` with `session_id`, the "still shutting down" message and
+  no `reason` (§Storage, amendment 53). A client that waits out a `stopping` holder and tries
+  again launches once the `failed` is stored. This closes the known edge above. That `409` creates
+  no session record, so it binds no `Idempotency-Key`, and the client keeps one key through the
+  wait (§Launch idempotency key, "When a key is bound").
+- **`failure_code` and `error_message` arrive only with `failed`.** While the row is `stopping`
+  both are `null`, as on every `stopping` session, and a client that ends its wait there has
+  `end_reason: idle_timeout` and no more. They cannot ride on the `stopping`: `schema.md` says of
+  `sessions.failure_code` "NULL for every failure that carries no classification, and for every
+  non-failed session", and `agent-api.md` §`session_state` says "`error` is set (string) only with
+  `failed`". A client that wants to say why the session ended reads the record once more when it
+  is terminal: `failed` with `client_never_connected` is "nobody connected", and `stopped` with
+  `idle_timeout` is the idle end of a session that streamed (or of an older host, "Mixed
+  versions" below).
+- **A `DELETE` during the teardown.** A client that ends its launch wait at `stopping` may then
+  release the session with `DELETE /v1/sessions/{id}`, so one does arrive in this time. It is
+  answered `202` with the session, as for any `stopping` session, and the session still ends
+  `failed` with `failure_code: client_never_connected`: `end_reason` stays `idle_timeout` (first
+  writer wins), `stop_reason` stays `null`, and nothing but the free-text `state_detail` is
+  written. The control plane sends the agent a `session_stop`, which changes nothing there
+  (`agent-api.md` §`session_state`, "Amendment 123"). The order in which the control plane
+  stores the two writes decides (one row lock); the `202` carries the `end_reason` that won. A
+  `DELETE` that meets the `failed` being stored is answered `200` or `202`.
+  - a `DELETE` **after** the agent's `stopping`: `202`; the session ends `failed`, `end_reason:
+    idle_timeout`, `failure_code: client_never_connected`, one `session.failed` audit row;
+  - a `DELETE` **before** the agent's `stopping` (the stop wrote `end_reason` first: `user_stopped`,
+    or `admin_stopped`): `202`; the agent's `stopping` changes nothing, and the session ends
+    `stopped` with that `end_reason`, `failure_code` and `error_message` `null`, and no
+    `session.failed` audit row. Unchanged from before this amendment;
+  - a `DELETE` after the `failed`: `200` with the ended session, and nothing is written.
+- **`Retry-After` on the launch's `409`.** `POST /v1/sessions` sends `Retry-After: 2` with a
+  `409 home_in_use` whose holder is `stopping`: this reap's teardown and any other stop alike,
+  whatever the host advertised. It is the interval at which to ask again, not a bound on the
+  teardown, and it is absent when the holder is not `stopping` (that `409` does not clear by
+  waiting). No stop, from the owner or an admin, shortens it. `POST /v1/sessions/{id}/swap`
+  sends none, as before. A client that already retries this `409` on its own back-off may keep
+  doing so. **This amendment sets no bound on the teardown**, and the agent keeps none on the
+  whole of it: a client bounds its own wait.
+- **The agent's connection ends during the teardown.** A `stopping` row does not outlive its
+  agent's connection (amendment 99): when that connection drops, or when the agent registers again
+  (after a control-plane restart included), the row is ended `stopped`, with `end_reason: idle_timeout` and
+  no `failure_code`, and the agent's later `failed` is dropped. Without the capability the row is
+  `running` there, is kept through the reconnect, and ends `failed` with the code. This amendment
+  gives that case up: such a session reads as an idle end and counts as play time. A client already
+  may not read `stopped` with `idle_timeout` as "it streamed" (below).
+
+| agent | control plane | the never-connected reap |
+|---|---|---|
+| has the capability | has it | `stopping`, then `failed` with the code. A launch in between waits as for any stopping session. |
+| has the capability | does not (no echo) | The agent sends no `stopping`. As the erratum: `running` until `failed` with the code; the known edge remains. |
+| has the erratum, not the capability | has it | The same: no `stopping` is sent, and the exception is never met. |
+| before 0.6.9 | either | `stopping`, then a `failed` with no `reason_code`: stored `stopped` ("Mixed versions" below). |
+
+An agent MUST NOT send that `stopping` without the echo: a control plane without the exception
+would store the session `stopped`, which is accreleus/quasar#1795 again.
 
 **Mixed versions.** An agent from before this erratum (before 0.6.9) reports the never-connected
 case as it reports the other, and it is stored `stopped`. A control plane from amendment 108 on
@@ -5427,7 +5530,9 @@ List, newest first, owner-scoped. Same item shape as `GET /v1/sessions/{id}`. *(
 ### `DELETE /v1/sessions/{id}` — stop
 Requests teardown: control plane sends `session_stop` to the agent (`agent-api.md`), session
 goes `stopping → stopped`, reservation released. `202` with the current session body. Idempotent
-on an already-terminal session (`200`/`202`, no error).
+on an already-terminal session (`200`/`202`, no error). *(Amendment 123, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: a stop
+during the never-connected idle reap's teardown ends `failed` instead, §Session lifecycle fields,
+"With `idle_reap_stopping_v1`".)*
 
 ### `POST /v1/sessions/{id}/swap` — swap the running app (P2-02)
 Swaps the **source app** of a live session (launcher → game, or game → game) **without tearing
