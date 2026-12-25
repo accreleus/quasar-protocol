@@ -392,6 +392,19 @@ Two bounded recovery paths are defined:
   recovery had not yet sent anything MUST NOT, or two ICE-restart offers race. A client that
   takes the host's ICE as failed by then (amendment 110) rebuilds instead.
 
+  *(Erratum, accreleus/quasar#1879, DRAFT, not signed)* **Close code `1003`.** The
+  control plane closes a signaling socket with `1003` when it refuses a frame the client sent on
+  it (for example one that is not JSON text), before it forwards the frame. The fault is in what
+  that client sends, so an attach that behaves the same way is refused the same way. This is an
+  exception to the re-attach above: on `1003` a client SHOULD NOT re-attach. It SHOULD end its
+  recovery and tell the user, with no further mint and no rebuild; a recovery episode that is
+  running (`signaling-transport-failed.md` §0) has then failed, as C15b ends one. It is not this
+  rule's case in two places, which stay as they are: on a rebuild's own socket before any host
+  frame arrived on it, row C17c governs, as for any other close; on a retired or abandoned
+  socket the close is dropped (C11). Client guidance only, and additive: no message, field or
+  close code is added, the control plane and the host do nothing new, and a client that
+  re-attaches after `1003` as after any other close stays conformant.
+
 - **PeerConnection loss.** The authenticated client mints a replacement token for
   the same session, opens a new signaling WebSocket, recreates its peer connections and sends
   `restart_ice` for each. It is then a new peer to the host and is served as amendment 27
@@ -671,6 +684,8 @@ Application close codes in the 4000–4999 range so the client can react precise
 | `4500` | relay to node agent unavailable (host offline) |
 A normal end is code `1000`; the Phase 0 `{type:"bye"}`/`{type:"error"}` diagnostic messages
 still apply in-band before close.
+*(Erratum, accreleus/quasar#1879, DRAFT, not signed)* `1003` is the control plane
+refusing a frame this client sent: §Mid-session reconnection, "Close code `1003`".
 
 Attach is explicit takeover: signaling tokens are single-use but not single-active, the last
 attach for a session wins, and the displaced connection is closed with `4410` (added 2026-08-25;
