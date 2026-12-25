@@ -8578,7 +8578,7 @@ route. Owner-or-admin (same ownership rule as the trace-events POST; unknown id 
 ```json
 // request — one chunk
 { "client": "browser",                  // optional: "browser" (default) | "native"
-  "view": "5f0c…",                      // uuid, one per recording
+  "view": "5f0c…",                      // uuid, one per recording (a WebRTC fallback starts another)
   "v": 1,                               // record format; 1 is the only value
   "transport": "webtransport",          // "webtransport" | "webrtc"
   "base_unix_ms": 1735689600000.0,      // client clock; the records' arrival times count from it
@@ -8613,13 +8613,15 @@ all set was **not measured**; it is never sent as 0.
 - **Saturation.** The largest measured value is one below "not measured": a `u16` time of `0xFFFE`
   reads as **6553.4 ms or more**, and a `u8` count of `0xFE` as **254 or more**.
 - A frame none of whose fragments arrived has no record: it is a gap in `seq`.
+- A WebRTC client whose browser does not report when a frame arrived records nothing.
 - A frame that was decoded or completed but never shown has no `present`.
 
 **Limits.** All are checked by the server; the client is untrusted.
 - The body is at most **384 KiB**, refused before it is decoded, and `data` decodes to at most
   **256 KiB** (9362 records), a non-zero whole number of `record_bytes`.
 - `v` is `1`, `record_bytes` is `28`, `view` is a uuid, `0 <= chunk < chunks <= 16`, and
-  `overwritten` is not negative. Anything else is `400 validation_failed`.
+  `overwritten` is not negative, and `base_capture_us`, when sent, is `0` to `2^53`. Anything else
+  is `400 validation_failed`.
 - A session holds at most **16 chunks, all its views together** (4 MiB of records). The next is
   `409 conflict`. The cap holds under concurrent uploads.
 - A chunk whose `view` and `chunk` the session already holds is `202` and is not stored again, so a
