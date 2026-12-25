@@ -84,6 +84,8 @@ Posted as the `capabilities` object of `POST /v1/me/devices`:
     "client_type": "native",
     "client_name": "quasar-native-macos",
     "client_version": "0.1.0",
+    "media_engine": "gstreamer",
+    "media_engine_version": "1.28.8",
 
     "platform": "macOS",
     "os": { "name": "macOS", "version": "15.5", "arch": "arm64" },
@@ -151,6 +153,8 @@ Posted as the `capabilities` object of `POST /v1/me/devices`:
 | `client_type` | string | `"native"` for native clients (`"web"` for the SPA). Validated against the known set; anything else normalises to `"web"` server-side. |
 | `client_name` | string | implementation id, e.g. `"quasar-native-macos"`. Best-effort. |
 | `client_version` | string | the native client's own version. Best-effort. |
+| `media_engine` | string | *(Amendment 125, DRAFT, not signed.)* The media stack that plays the stream: `"gstreamer"` for a GStreamer-based client, `"browser"` for one that plays in a browser. 1 to 32 of `a-z 0-9 . _ -`, the first a letter or digit; an open set. Dropped when it does not fit; absent on a `client_type: "native"` report reads as `"gstreamer"`. `control-api.md` §Media engine. |
+| `media_engine_version` | string | *(Amendment 125, DRAFT, not signed.)* That runtime's own version as it reports it at run time, strict `MAJOR.MINOR.PATCH` (the first three components of a longer one). Dropped when it does not fit. Not sent for `"browser"`. |
 
 ### Platform / OS
 
@@ -273,6 +277,10 @@ per-session profile negotiation (`P1-11`) and this contract exist.
   within the sanitizer's depth(8) / width(64) / string(512) bounds.
 - **`report_version`** is additively validated: a non-integer value is dropped (the rest of
   the blob still stores). It is append-only; never repurpose a version number.
+- *(Amendment 125, DRAFT, not signed.)* **`media_engine`** and **`media_engine_version`** are modelled:
+  each is kept when it fits its grammar and dropped when it does not, and the rest of the blob
+  still stores. They are a record. The request header `X-Quasar-Media-Engine` is what a floor
+  reads (`control-api.md` §Media engine), and a native client sends both.
 - The new sub-objects (`os`, `decode`, `audio`, `input`, `metrics`, `health`) are passed
   through within the existing generic bounds — `levels` / `controllers` / `profiles` are all
   well under `maxArrayLen` / `maxObjectKeys = 64`.
@@ -320,7 +328,9 @@ storage path:
    not model (they round-trip opaquely); a newer server treats an absent field as "not
    reported".
 2. **Bump `report_version`** when you add fields, so a consumer can branch on it. Absent ⇒
-   the web-probe baseline (version 0, implicitly).
+   the web-probe baseline (version 0, implicitly). *(Amendment 125, DRAFT, not signed:)* a native report
+   that carries `media_engine` or `media_engine_version` sends `report_version: 2`. Nothing reads
+   the number today; a consumer reads the two fields by their presence.
 3. The flat `codecs` map and `max_decode_height` are the **stable eligibility surface** and
    must remain present and unchanged in meaning across versions.
 

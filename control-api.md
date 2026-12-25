@@ -1067,6 +1067,9 @@ bodies mirror its rows and **session states**) and `signaling.md` (the launch re
   `rate_limited` (429), `client_too_old` (426, *P9-08 / #380* — the presented client version is
   below the operator-configured floor; the body carries `min_client_version` (+
   `latest_client_version` when configured) as top-level siblings of the `error` envelope),
+  `media_engine_too_old` (426, *Amendment 125, DRAFT, not signed* — the media runtime the request states is below
+  the operator's floor for it, on `POST /v1/sessions` and the two reconnect token routes only; the
+  body carries `media_engine` and `min_media_engine_version`, §Media engine),
   `no_host_available` (503,
   *P2-01* — no online host/GPU can serve the request), `capacity_exhausted` (503, *P2-01* — a
   matching GPU is online but its free encode slots / VRAM cannot satisfy the request right now),
@@ -1435,13 +1438,158 @@ regardless of which call produced it:
 `min_client_version` is always present on a `426` (the gate only fires when a floor is
 configured); `latest_client_version` appears only when the operator configured one. Both are
 top-level siblings of the `error` envelope, matching the login `426` and the login `200`
-advisory.
+advisory. *(Amendment 125, DRAFT, not signed: "a `426`" here is a `426 client_too_old`. Three routes
+can also answer `426 media_engine_too_old`, whose body carries no `min_client_version`, §Media
+engine.)*
 
 **Client obligation.** A native client SHOULD send the header on every authenticated request
 once it knows its own version, and SHOULD treat a `426` from any endpoint the way it treats a
 `426` from login: stop, surface the update prompt, and do not retry — the refusal is not
 retryable and no other endpoint will answer differently. The web client sends nothing and is
 unaffected.
+
+### Media engine
+
+*(Amendment 125, DRAFT, not signed, accreleus/quasar#1878. Additive: one optional request header, two
+optional fields in the capability report, and one new error code on three routes. No request
+body, response body or existing status changes, and with no floor configured no response changes
+at all. `agent-api.md`, `signaling.md`, `input.md` and `schema.md` are unchanged: nothing is
+stored outside the existing device record.)*
+
+**Why.** `client_type` decides one thing, the H.264 profile lift (§`client_type`). It does not
+say what plays the stream: the native client and the `/play` client both launch with
+`client_type: "native"`, and both send `X-Quasar-Client-Version`. The media engine names the media
+stack, so that an operator's compatibility rule for one media runtime does not reach another.
+
+**The statement.** A client MAY send, on any endpoint that requires
+`Authorization: Bearer <access_token>`:
+
+```
+X-Quasar-Media-Engine: gstreamer/1.28.8
+```
+
+The value is `<name>` or `<name>/<version>`.
+
+- **`name`**: 1 to 32 characters of `a-z`, `0-9`, `.`, `_` and `-`, the first a letter or a
+  digit. A client sends lower case; the server reads the name without regard to case. Two names
+  are in use: `gstreamer` (GStreamer decodes and presents the stream) and `browser` (a browser's
+  own media stack does: WebRTC, WebCodecs, a media element, whatever the page's code is compiled
+  from). The set is open: a server accepts a name it does not know and applies no rule to it.
+- **`version`**: the media runtime's own version, not the client's: strict `MAJOR.MINOR.PATCH`,
+  at most 32 characters. It is the version the runtime reports while the client runs, not one
+  fixed when the client was built. A GStreamer build that reports a fourth component sends the
+  first three. `browser` carries no version (the capability report's `browser` object names the
+  browser).
+- **Never a `400`.** A value whose name does not fit the grammar is read as absent. A version
+  that does not fit is read as no version, and the name stands.
+
+**Why a header and not a launch field.** Every control plane released before this amendment
+decodes the `POST /v1/sessions` body strictly and answers `400 validation_failed` to a key it does
+not know, so a new body field would stop a new client from launching on any older server. Every
+server ignores a header it does not know, and the two reconnect routes take no body.
+
+**How a request is read.** The server reads this only where a floor applies (below).
+
+| the request carries | read as |
+|---|---|
+| a readable `X-Quasar-Media-Engine` | what it says |
+| no readable `X-Quasar-Media-Engine`, and `X-Quasar-Client-Version` | `gstreamer`, version unknown |
+| neither header | `browser` |
+
+The second row is true of every native build released before this amendment: each sends the
+version header on every bearer request and plays with GStreamer. It is not true of a `/play`
+bundle from before this amendment, which sends the version header and plays in a browser. Such a
+bundle is read as GStreamer with no version until the operator serves a bundle that states
+`browser`; the bundle ships in the control-plane image, so that is an update of the server. The
+web client sends neither header and is read as `browser`.
+
+So a client that sends `X-Quasar-Client-Version` and does not play with GStreamer MUST send
+`X-Quasar-Media-Engine`.
+
+**The capability report.** `capabilities` on `POST /v1/me/devices` MAY carry `media_engine` (the
+name) and `media_engine_version` (the version), in the grammar above. They are the record on the
+device, returned with it by `GET /v1/me/devices`. Each is stored when it fits the grammar and
+dropped when it does not; the rest of the report stores either way. A record with no
+`media_engine` reads as `gstreamer` where its `client_type` is `native`, and as `browser`
+otherwise.
+
+**The record never decides a request.** When the device record and a request's header disagree,
+the request wins. Two clients on one origin can share a device record, and a stored report must
+not speak for a later request from another client; `client_type` on the launch follows the same
+rule (§`client_type`).
+
+**The floor.** An operator MAY configure a minimum version for GStreamer. There is none by
+default, and none can be set for `browser`, which states no version. With no floor the header is
+not read, and nothing in this section changes any response.
+
+With a floor, three routes apply it and no other route does: `POST /v1/sessions`,
+`POST /v1/sessions/{id}/signaling-token` and `POST /v1/sessions/{id}/transport-token`, the routes
+that hand out a way to a stream. Login states no media engine and is not gated. Reading a session,
+stopping it, its events and its telemetry are not gated either, so a refused client can still see
+and stop its session.
+
+On those three routes the order is `401`, then `426 client_too_old`, then
+`426 media_engine_too_old`, then the route's own answers. The refusal therefore comes before the
+launch body is read and before the session is looked up: it creates no session, binds no
+`Idempotency-Key`, writes nothing, and says nothing about the session named. A session the request
+would have reached runs on until it is stopped or reaped, as any session with no client. A floor
+set while a stream is running does not cut it; it applies at that client's next launch or
+reconnect. `reconnectable` on a session read (amendment 108) is not computed per media engine:
+this refusal is one more case of a route refusing what `true` predicted.
+
+| the request is read as | outcome |
+|---|---|
+| `browser`, or any name other than `gstreamer` | proceed |
+| `gstreamer`, version ≥ floor | proceed |
+| `gstreamer`, version < floor | **`426 media_engine_too_old`** |
+| `gstreamer`, no version, or a version that is not `MAJOR.MINOR.PATCH` | **`426 media_engine_too_old`**: it cannot be shown to meet the floor. Every native build from before this amendment is in this row. |
+
+> *An unreadable version is refused here, where a malformed `X-Quasar-Client-Version` is read as
+> absent and passes. That header rides every request, so refusing it would stop a signed-in
+> client from doing anything, updating itself included. This check sits on three routes a client
+> does not need in order to update, and "absent" is already a refusal on them, so reading a bad
+> version as absent gives the same answer.*
+
+**`426` body:**
+
+```json
+{
+  "error": { "code": "media_engine_too_old",
+             "message": "this server requires GStreamer 1.28.8 or later for compatibility; this client reported 1.26.2. Update the client or its media runtime." },
+  "media_engine": "gstreamer",
+  "min_media_engine_version": "1.28.8",
+  "latest_client_version": "0.7.2"
+}
+```
+
+- `media_engine` and `min_media_engine_version` are always present. `latest_client_version`
+  appears only when the operator configured one. `min_client_version` is never present: the
+  client met that floor to get this far, and naming it would point the user at the wrong update.
+- `message` is written for the person at the client, and a client shows it. It names the floor,
+  and either the version the client reported or that it reported none the server could read.
+- Not retryable: the same request gets the same answer. A client treats it as it treats any
+  `426` (§Client version gate, "Client obligation"): stop, show the update prompt, do not retry.
+  A build from before this amendment does that already, and it is the right outcome for it: only
+  a newer build can state a version.
+
+**What it is not.** The statement is the client's own. It is not authentication or
+authorization and grants nothing; a client that omits or misstates it is not stopped by this
+check. The floor is a compatibility aid between cooperating clients and their operator, as the
+client version gate is. No scheduling, profile, codec or transport decision reads the media
+engine, and `client_type` keeps its one meaning.
+
+**What each client sends.**
+
+- **The native client** sends `X-Quasar-Media-Engine: gstreamer/<version>` on every bearer
+  request, beside `X-Quasar-Client-Version`, and both fields in its capability report
+  (`native-client.md` §Identity).
+- **The `/play` client** sends `X-Quasar-Media-Engine: browser` on every bearer request, and
+  `media_engine: "browser"` in its capability report.
+- **The web client** sends `media_engine: "browser"` in its capability report and needs no
+  header: it sends no version header either, so it is read as `browser`.
+
+**Storage.** The device record only (`schema.md` `user_devices.capabilities`, unchanged). No
+column and no migration; the session record does not carry the media engine.
 
 ### `POST /v1/auth/logout`
 Revokes the presented bearer token (`auth_tokens.revoked_at = now()`). `204`. Idempotent.
@@ -4037,6 +4185,10 @@ is the single hinge to `signaling.md`.
   that session and launches nothing (§Launch idempotency key, below). A client repeats freely
   only where `GET /v1/me` advertises `launch_idempotency_v1`. Without the header nothing
   changes.
+- *(Amendment 125, DRAFT, not signed, accreleus/quasar#1878:)* the request may carry an
+  `X-Quasar-Media-Engine` header, and where the operator set a floor for that media runtime the
+  launch may answer `426 media_engine_too_old` before its body is read (§Media engine). The
+  request body takes no new field.
 - The scheduler reserves transactionally against `gpus` availability (`schema.md`), and first
   enforces the caller's per-user session quota. Rejections (see §Admission control for the exact
   rule) — in all of which **no session row persists** (quota/availability is checked before the
@@ -4285,6 +4437,9 @@ the session goes terminal and this endpoint answers `409` instead, which IS fata
 - Each successful call inserts a new `session_tokens` row. Concurrent calls are allowed and
   produce independent tokens; consuming one does not invalidate another.
 - Normal authenticated API rate limits apply. Plaintext is returned once and never logged.
+- *(Amendment 125, DRAFT, not signed:)* `426 media_engine_too_old`, before the session is looked up,
+  where the operator set a floor for the media runtime the request states (§Media engine). The
+  session is not changed.
 
 > **Amendment (#509, 2026-08-26) — operator-configured ICE servers on the signaling coordinates.
 > Additive, requires sign-off.** `SignalingCoords` gains **`ice_servers`**, an array that carries
@@ -4521,6 +4676,10 @@ what probe is stored — this binds the lift to the **launching client's own dec
 than the account's last-seen probe, so a native session can never poison a subsequent browser
 launch on the same account with a profile Chrome cannot decode. The web SPA does not send this
 field; a native client (Phase 9) must send `client_type:"native"` to receive the lift.
+
+*(Amendment 125, DRAFT, not signed:)* `client_type` does not name the media stack: a client that plays
+in a browser may send `"native"` here for the lift it can decode. What plays the stream is stated
+separately (§Media engine).
 
 #### `mic` — microphone capture request (2026-08-02)
 > *Additive amendment — one optional top-level boolean request field on `POST /v1/sessions`, one
@@ -5743,6 +5902,8 @@ answers only after the agent's `ack{ok:true}`.
   again once the session is `starting` or `running` before it gives up on WebTransport.
 - `503 agent_not_connected`: retryable, exactly as for the signaling token; also when the agent
   has not acked within 5 s.
+- *(Amendment 125, DRAFT, not signed:)* `426 media_engine_too_old`, exactly as for the signaling token
+  (§Media engine).
 
 ### WebTransport endpoint *(admin)*
 
@@ -8062,6 +8223,9 @@ idempotent on `(user_id, device_key)`, so a login-frequency call is ample). `mea
   non-blocking** at login (`P4-08`); failure to post is silent and never blocks sign-in.
 - **No consumer.** Nothing in this phase reads `user_devices` to alter a session/codec/fps
   decision — the optimizer is a later phase; Phase 7 surfaces/manages the device list.
+- *(Amendment 125, DRAFT, not signed, accreleus/quasar#1878:)* `capabilities` may carry `media_engine`
+  and `media_engine_version`, kept only when they fit the grammar of §Media engine. They are a
+  record; no request is decided by them.
 
 > **Amendment — AS10-12 (native-client capability/metrics/cert contract), additive, requires sign-off.**
 > A **future native client** reports its capabilities, playback metrics, and per-profile
