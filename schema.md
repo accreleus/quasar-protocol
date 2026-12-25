@@ -3609,7 +3609,13 @@ terminal only after all original and swapped source containers are removed
 and retains home refs until cleanup completes. A current agent without that
 capability, an old agent, a NULL-host claim, a report from another host, or a
 terminal report with uncertain cleanup leaves the hold for audited repair
-(#347). A late qualified terminal on an already-terminal or deleted session
+(#347). *(Amendment TBD, DRAFT, not signed, accreleus/quasar#347; no DDL change, no
+migration.)* That repair is `POST /v1/admin/storage/home-claims/release` with
+`expected_pending_home_operation: true` (`control-api.md`), and it takes only a `conflict`
+claim whose `host_id` is NULL. In one transaction it sets the three hold columns of that one
+claim to NULL without a proof, deletes the claim's host-less `user_homes` rows and the claim,
+and writes the audit record. The columns come first: the delete trigger below still refuses a
+held claim. A late qualified terminal on an already-terminal or deleted session
 changes **only** matching claim hold columns; it never rewrites the session,
 emits a session event, changes a reservation or materializes a claim. The
 session ID is never reused, so a pre-swap terminal means that agent could not
