@@ -14719,11 +14719,13 @@ verified. The API field remains authoritative even if that UI work is deferred.
 > **What it does not do.** No file is touched and no agent is told. The hold says that a
 > container may still run on the forgotten machine, which the control plane cannot see; the
 > release records that an admin checked, it does not stop that container. Another host normally
-> has its own disk, so such a container cannot reach the user's new home. **Shared storage is
-> the one exception:** with a storage root on a network share used by several hosts, another
-> host reaches the same files, so a container left running on the forgotten machine could still
-> write to this home. A client therefore asks the admin to confirm that nothing on that machine
-> still uses the home before it sends `true`, and names the shared-storage case.
+> has its own disk, so such a container cannot reach the user's new home. **There are two
+> exceptions**, in which a container left running on the forgotten machine could still write to
+> the home the user starts next. **Shared storage:** with a storage root on a network share used
+> by several hosts, another host reaches the same files. **The same machine enrolled again:** it
+> picks the old home up, and no stop is sent for the old container. A client therefore asks the
+> admin to confirm that nothing on that machine still uses the home before it sends `true`, and
+> names both cases.
 >
 > A forgotten machine that enrolls again is a new host. Its cleanup proof names the old session,
 > so it never ends the hold of a newer one. The audit record gains
