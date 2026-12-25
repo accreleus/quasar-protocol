@@ -4544,7 +4544,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `app.library.rule.{set,delete}` · `library.scan.force` · `runtime_preset.{create,update,delete}` ·
 `stream_profile.*` · `launch_profile.*` · `host.{drain,uncordon,delete,restart}` ·
 `host.recovery.release` *(amendment 51)* ·
-`host.journal.accept_restored` *(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865)* ·
+`host.journal.accept_restored` *(Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1865)* ·
 `host.policy.{update,retry}` · `host.idle_apply.{approve,cancel}` *(Amendment 135, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* ·
 `host.webtransport.update` *(amendment 54)* ·
 `host.settings.update` · `console.config.update` · `storage.home.tombstone` · `storage.gc.confirm` ·
@@ -14015,13 +14015,14 @@ administrator approves the candidate under the rules above.
 - This amendment changes nothing for a group without an `automatic` choice; the
   deployment-baseline rules above still apply to it.
 
-*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865.)* **A recorded application does not
+*(Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1865.)* **A recorded application does not
 outrank the host's verified snapshot.** A restored database can record as applied a
 configuration the host has since left at the same revision. When the current connection's
 **verified** active snapshot of an `applied` restart group has another digest than
 `applied_digest`, the record suppresses nothing: the current candidate is served for approval
 as above, also when its digest equals `applied_digest`, and also for a group without an
-`automatic` choice. A seeded snapshot proves neither, and nothing is offered on it.
+`automatic` choice. A seeded snapshot proves neither: this rule offers nothing on it, and amendment 137 applies
+unchanged.
 
 *(Amendment 114, accreleus/quasar#1808, optional, additive, signed off 2026-12-16 (delegated sign-off, reported to the owner))*
 
@@ -14414,9 +14415,9 @@ same and writes nothing. An `applied` attempt with neither a `recovery` restrict
 recorded release is still `409 attempt_not_uncertain`. Nothing is sent to the agent, so this
 works with an agent of any version.
 
-### Accepting restored journal history (Amendment TBD, DRAFT, not signed, accreleus/quasar#1865)
+### Accepting restored journal history (Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1865)
 
-*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865.)* A database restored from a backup can be older than a host's agent journal. The
+*(Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1865.)* A database restored from a backup can be older than a host's agent journal. The
 journal then holds restart attempts the database has no attempt row and no approval row for.
 The database cannot tell a restore from lost rows, another control plane or a forged journal,
 so the control plane never accepts such an entry by itself: the host stays quarantined
@@ -14526,7 +14527,7 @@ forwards free-form database reason text. No owner IDs, host addresses or user
 data appear. Manual, legacy, platform, idle and recovery owners map to their
 same-named reason; reconciliation uses `journal_reconciliation` while pending
 and `journal_quarantine` if inventory cannot be matched.
-*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865.)* The way out of a `journal_quarantine` whose only cause is history a restored database
+*(Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1865.)* The way out of a `journal_quarantine` whose only cause is history a restored database
 lacks is "Accepting restored journal history" above.
 
 The array sorts by owner kind alphabetically, then `created_at` ascending,

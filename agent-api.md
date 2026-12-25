@@ -4080,9 +4080,9 @@ deployment baseline is valid only if all current prerequisites pass **and**
 `group`, `scope` and `settings` are byte-identical to the journaled candidate
 at that revision. *(Amendment 137, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1801)* Only
 deployment-resolved and automatic-resolved values in `resolved_settings` and their
-prerequisite facts may differ. *(Amendment TBD, DRAFT, not signed, accreleus/quasar#1875: the
+prerequisite facts may differ. *(Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1875: the
 codes as the agent answers them; this replaces "any other equal-revision difference is
-`attempt_conflict`".)* Changed choices on a fresh attempt return `revision_conflict`. Reusing
+`attempt_conflict`".)* Changed choices on a fresh attempt return `revision_conflict` when no earlier check refuses the offer. Reusing
 an attempt ID with different content returns `attempt_conflict`.
 A changed device or driver fact may give the same `settings` another resolution at the same
 revision, and the agent checks that resolution against its own as for any offer.
@@ -4106,9 +4106,9 @@ group's complete durable set of accepted attempt records, sorted bytewise by
 lowercase 36-character hyphenated attempt UUID. Encode each record as that
 UTF-8 UUID, one NUL byte, its current journal phase, one LF byte; concatenate
 and SHA-256 the bytes. The empty set hashes the empty
-byte sequence. *(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865:)* on the control-plane side the
+byte sequence. *(Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1865:)* on the control-plane side the
 set also holds each journal entry an administrator accepted as restored history
-(`control-api.md` "Accepting restored journal history"), with the phase it was accepted in;
+(`control-api.md` "Accepting restored journal history"), with the phase its record holds;
 the agent's computation is unchanged. An attempt once accepted stays in that set while a
 changed entry of it awaits review; no approval is built then, because the journal gate is not
 complete. Current phases are `accepted`, `activating`, `awaiting_startup`,
@@ -4459,7 +4459,7 @@ control plane reconstructs an inventory-only attempt only if its durable identit
 and content match surviving policy; otherwise it quarantines the orphan and
 keeps the host restricted for operator repair. It never replays an old approval
 row or assumes an absent database row means execution did not start.
-*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1865.)* That repair exists for one case: an
+*(Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1865.)* That repair exists for one case: an
 administrator may accept, as restored history, final (`applied`, `recovered`, `released`)
 restart entries the database has no attempt or approval row for (`control-api.md`
 "Accepting restored journal history"). Nothing is sent to the agent and its journal is not
@@ -4470,7 +4470,7 @@ revision would reuse or precede a journaled revision, it assigns a fresh
 revision above that high-water mark and recomputes `content_sha256`, because
 revision is part of the digested candidate. Historical accepted attempts keep
 their original revision and digest; reseeding never reactivates them.
-*(Amendment TBD, DRAFT, not signed, accreleus/quasar#1875: bounds of that rule.)* The control
+*(Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1875: bounds of that rule.)* The control
 plane does this when it has read a complete inventory that nothing else blocks, before any
 offer on that connection and before it reconciles restart entries, so also when those then
 quarantine the host. A group is reseeded when its desired revision is below its own mark
