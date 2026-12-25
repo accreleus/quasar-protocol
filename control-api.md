@@ -4530,7 +4530,7 @@ null when the actor row is gone or the event had no actor) and a server-derived
 `app.library.rule.{set,delete}` · `library.scan.force` · `runtime_preset.{create,update,delete}` ·
 `stream_profile.*` · `launch_profile.*` · `host.{drain,uncordon,delete,restart}` ·
 `host.recovery.release` *(amendment 51)* ·
-`host.policy.{update,retry}` · `host.idle_apply.{approve,cancel}` *(Amendment 135, DRAFT, not signed)* ·
+`host.policy.{update,retry}` · `host.idle_apply.{approve,cancel}` *(Amendment 135, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation)* ·
 `host.webtransport.update` *(amendment 54)* ·
 `host.settings.update` · `console.config.update` · `storage.home.tombstone` · `storage.gc.confirm` ·
 `session.{stop,capture,launched,failed}` · `job.{run,update}` · `instance.secret.{set,cleared}` ·
@@ -13893,7 +13893,7 @@ view and changed keys. Success commits choices, monotone revision and durable
 reconcile obligation in one transaction, returns `200` with the new typed view,
 and reports offline work pending. Independent groups succeed/fail separately
 at application time; a multi-group PATCH is atomic at persistence time.
-*(Amendment 135, DRAFT, not signed, accreleus/quasar#1869:)* that transaction also writes one
+*(Amendment 135, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1869:)* that transaction also writes one
 `admin_activity` row, `host.policy.update` (severity `info`, target the host, actor the
 admin). Its details are `{"groups":[...],"keys":[...],"revision":"13"}`: the setting groups
 and keys the edit carried, sorted, and the new policy revision. **Names only, never a value.**
@@ -14133,7 +14133,7 @@ replay and dispatch check expiry synchronously and refuse it. A sweep settles
 the durable state without ever treating time expiry as agent nonacceptance for
 an offered or restored approval.
 
-*(Amendment 135, DRAFT, not signed, accreleus/quasar#1869.)* **Audit.** A new grant and a cancel
+*(Amendment 135, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1869.)* **Audit.** A new grant and a cancel
 that moves an attempt each write one `admin_activity` row in the transaction that makes the
 change (severity `info`, target the host, actor the admin). If the row cannot be written,
 nothing changes.
