@@ -4147,7 +4147,10 @@ the session goes terminal and this endpoint answers `409` instead, which IS fata
 - `404 not_found`: the session does not exist or belongs to another user.
 - `409 session_not_reconnectable`: the session is terminal or stopping. *(Amendment 23: that
   includes a session stopped because its owner lost access, and `/v1/signal` refuses a token
-  minted before the stop.)*
+  minted before the stop.)* A control plane from before 0.6.9 answers this `409` with the code
+  `conflict`. This route has no other `409`, so a client treats any `409` from it as
+  `session_not_reconnectable`, whatever its code (`signaling-transport-failed.md` C14b).
+  *(Erratum to amendment 111, accreleus/quasar#1837, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation)*
 - Each successful call inserts a new `session_tokens` row. Concurrent calls are allowed and
   produce independent tokens; consuming one does not invalidate another.
 - Normal authenticated API rate limits apply. Plaintext is returned once and never logged.
@@ -5516,8 +5519,8 @@ It reports the fallback as a trace event (§Session trace) of the new type **`tr
 
 `reason` is an open string, `^[a-z0-9_]{1,64}$`; the client's vocabulary is `connect_timeout`,
 `connect_failed`, `auth_failed`, `unsupported_version`, `takeover_rate_limited`,
-`decoder_unsupported`, `decode_error`, `stream_lost` and `internal`. *(Amendment 117, DRAFT, not
-signed, a clarification:)* a client whose connect deadline passes reports `connect_timeout`
+`decoder_unsupported`, `decode_error`, `stream_lost` and `internal`. *(Amendment 117, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation,
+a clarification:)* a client whose connect deadline passes reports `connect_timeout`
 whatever it was waiting on: no `hello_ack`, a `session_not_ready` retry budget that ran out
 (`transport-webtransport.md` §Hello), or a `hello` it was still holding. The WebRTC attach does
 not need an earlier `hello`: a client that never sent one attaches to a `webtransport` session's
