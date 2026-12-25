@@ -1276,7 +1276,7 @@ signaling (P1-D).
 | `pyrowave_slot` | `BOOLEAN` NOT NULL DEFAULT `false` | *(Amendment 58, accreleus/quasar#1059, pre-approved 2026-11-07; PyroWave's migration, 0114 or above.)* Whether the session holds one of its GPU's PyroWave slots (`control-api.md` §The PyroWave ceiling). **A reservation, read by scheduling**, unlike `pyrowave` above: set true by the scheduling transaction, in the same insert, while it holds the picked GPU's row `FOR UPDATE` (host row first) and has counted the GPU's sessions with it true in the **active set**, `state IN ('assigned','starting','running','stopping')` (the encode-slot reservation's set, `gpus` above), below `instance_settings.pyrowave_max_per_gpu`; cleared by the stream plan's write when the session ends up not allowed or not wanted. A launch inserts its row in `assigned`, so it counts at once. A claim of a parked session (Hot Loading) takes the slot in its own transaction, locking session row → host row → GPU row. A session outside the active set never counts, so the slot needs no clearing at stop. **No new index**: the count reads one GPU's active rows through the existing partial index `sessions_active_gpu_idx (gpu_id) WHERE state IN ('assigned','starting','running','stopping')` and filters `pyrowave_slot` on them; there are at most that GPU's `encode_slots_total` such rows, the same rows the encode-slot sum in the same transaction already reads, so a narrower `(gpu_id) WHERE pyrowave_slot AND state IN (…)` index would save nothing measurable. Every existing row reads `false`. |
 | `compat_tool_names` | `TEXT[]` NULL | *(Amendment 56, accreleus/quasar#1066, migration 0113, pre-approved 2026-11-06.)* The GE Steam names in `session_assign.compat_tools.mount`: the enabled tools installed on its host at assign, which the agent mounted. NULL when no `compat_tools` was sent. Read by the parked-session claim check and by `force-remove`'s stop step to find the sessions that mount a tool, through `sessions_compat_tool_names_live_idx` (`CREATE INDEX … ON sessions USING GIN (compat_tool_names) WHERE state NOT IN ('stopped','failed')`) (`control-api.md` §Compatibility tools). |
 | `compat_mapping_revision` | `BIGINT` NULL | *(Amendment 90, accreleus/quasar#1555, migration 0118, 2026-11-18, erratum.)* The highest `compat_tool_mappings.revision` the launch's compat-tool assign read, written with `compat_tool_names` in the same transaction; a Hot Loading adoption copies it with them. The swap guard admits a mapped GE tool only when the mapping's `revision` is ≤ this (`control-api.md` §Compatibility tools, "Placement"). NULL for every session from before 0118 and for one that was sent no `compat_tools`: such a session carries no mapping, so a swap into a game with a GE mapping is refused. |
-| `library_drive_ids` | `UUID[]` NULL | *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* The ids of the drives in `session_assign.library_drives`, in the order sent: the library drives the session carries on its host (`control-api.md` §Library drives). NULL when none was sent; NULL and empty read the same. Written by the launch's scheduling transaction. A Hot Loading claim and a park on exit copy it from the row whose runtime they take; a swap never changes it. No foreign key: a drive may be deleted while a session that started with it runs or is kept as history. Read by the seventh claim check, the swap guard and `409 library_drive_in_use`, through `sessions_library_drive_ids_live_idx` (`CREATE INDEX … ON sessions USING GIN (library_drive_ids) WHERE state NOT IN ('stopped','failed')`). **Served on no session read shape.** |
+| `library_drives` | `JSONB` NULL | *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)* The session's **scheduled set** of library drives (`control-api.md` §Library drives, "At launch"): an array, in `container_path` order, of complete descriptors `{ "id", "host_path", "folder", "container_path" }`, at most 4. NULL when the session carries none; NULL and `[]` read the same. Written once, by the transaction that schedules the row (a launch, a claim, a park), whether or not the session is then dispatched; **no later write changes it**, and a swap never does. Every `session_assign` of the row sends exactly it. A descriptor, not an id: the drive row may be deleted while the session runs or is kept as history, and dispatch must not depend on it. No foreign key and no index: it is read only with its own row (dispatch, the seventh claim check, the park-on-exit condition, the swap guard). It holds a host path, so it is **served on no session read shape and in no diagnostic export.** |
 | **launch params** | | drive the P1-5 pipeline; default from `apps` then overridable per launch. |
 | `width` | `INT` NOT NULL | |
 | `height` | `INT` NOT NULL | |
@@ -2335,11 +2335,10 @@ check. At most 1000 rows, enforced by the API.
 |---|---|---|
 | `id` | `UUID` PRIMARY KEY DEFAULT `gen_random_uuid()` | |
 | `name` | `TEXT` NOT NULL | `CHECK (char_length(name) BETWEEN 1 AND 64)`. The admin's label; the only column besides `enabled` a route changes. |
-| `app_id` | `UUID` NOT NULL → `apps(id)` **ON DELETE CASCADE** | the library provider app the drive serves; fixed at creation. A root, managed-home app with `library_provider = 'steam'` at write time, enforced by the API. `CASCADE`: the app's delete is already refused while a session of its family is live, and no file is involved. |
+| `app_id` | `UUID` NOT NULL → `apps(id)` **ON DELETE CASCADE** | the library provider app the drive serves; fixed at creation. A root app with `library_provider = 'steam'` and an effective managed home (amendment 82) at write time, enforced by the API. `CASCADE`: the app's delete is already refused while a session of its family is live, and no file is involved. |
 | `host_id` | `UUID` NOT NULL → `hosts(id)` **ON DELETE CASCADE** | the host that holds the directory; fixed at creation. A home lives on one host, so a drive does too. |
-| `host_path` | `TEXT` NOT NULL | `CHECK (octet_length(host_path) <= 1024 AND host_path ~ '^/' AND host_path <> '/')`. The directory on the host; fixed at creation. The full path rules are the API's and the agent's (`control-api.md` §Library drives, "Path rules"); the CHECK is the floor. **Admin-only**: no non-admin read serves it. |
-| `container_path` | `TEXT` NOT NULL | `CHECK (octet_length(container_path) <= 1024 AND container_path ~ '^(/[A-Za-z0-9._-]+)+$')`. Where a session sees the drive; fixed at creation. **This grammar is injection containment**: the value is written into `QUASAR_LIBRARY_DRIVES` and into `libraryfolders.vdf`, so it is checked here, at the API, at the agent and in the Steam image's wrapper. |
-| `mode` | `TEXT` NOT NULL | `CHECK (mode IN ('per_user','single_user'))`; fixed at creation. `per_user`: each user gets `<host_path>/<user id>`. `single_user`: `host_path` itself, for one user. |
+| `host_path` | `TEXT` NOT NULL | `CHECK (octet_length(host_path) <= 1024 AND host_path ~ '^/' AND host_path <> '/')`. The drive's root on the host; fixed at creation. It is never bound into a session: only a user's folder in it is. The full path rules are the API's and the agent's (`control-api.md` §Library drives, "Path rules"); the CHECK is the floor. **Admin-only**: no non-admin read serves it. |
+| `container_path` | `TEXT` NOT NULL | `CHECK (octet_length(container_path) <= 1024 AND container_path ~ '^(/[A-Za-z0-9._-]+)+$')`. Where a session sees its folder; fixed at creation. **This grammar is injection containment**: the value is written into `QUASAR_LIBRARY_DRIVES` and into `libraryfolders.vdf`, so it is checked here, at the API, at the agent and in the Steam image's wrapper. |
 | `enabled` | `BOOLEAN` NOT NULL DEFAULT `true` | a disabled drive is carried by no new session; a live session keeps what it started with. |
 | `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
 | `updated_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | shared `set_updated_at()` trigger. |
@@ -2351,9 +2350,11 @@ CREATE UNIQUE INDEX library_drives_name_uk           ON library_drives (app_id, 
 ```
 
 The three indexes hold the equal-path and equal-name halves of the API's rules whatever
-`enabled` says, so enabling a drive can never collide. The rest is enforced by the API under the
-host's row lock: no path under another, no collision with the home container path or a declared
-mount, and at most 4 enabled drives per (`app_id`, `host_id`).
+`enabled` says, so enabling a drive can never collide. The rest is enforced by the API under one
+instance-wide lock that every drive write and every app or runtime preset write that sets
+`mounts` takes: no path under another, no collision with the home container path or a declared
+destination, no overlap between a root and a declared mount source in either direction, and at
+most 4 enabled drives per (`app_id`, `host_id`). The limit counts enabled rows only.
 
 ## `library_drive_assignments` *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)*
 > *New table, same migration. Who a drive is assigned to, in the entitlement's subject shape
@@ -2364,7 +2365,7 @@ mount, and at most 4 enabled drives per (`app_id`, `host_id`).
 |---|---|---|
 | `drive_id` | `UUID` NOT NULL → `library_drives(id)` **ON DELETE CASCADE** | |
 | `subject_type` | `TEXT` NOT NULL | `CHECK (subject_type IN ('user','all'))`, as `entitlements.subject_type`; widening to `'group'` is additive the same way. |
-| `subject_id` | `UUID` NULL → `users(id)` **ON DELETE CASCADE** | the user, `NULL` for `'all'`. Deleting a user removes the row and **nothing on any host**: the user's folder on a `per_user` drive stays where it is. |
+| `subject_id` | `UUID` NULL → `users(id)` **ON DELETE CASCADE** | the user, `NULL` for `'all'`. Deleting a user removes the row and **nothing on any host**. |
 | `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
 
 ```sql
@@ -2375,9 +2376,30 @@ CREATE UNIQUE INDEX library_drive_assignments_user_uk ON library_drive_assignmen
 CREATE INDEX        library_drive_assignments_subject_idx ON library_drive_assignments (subject_id);
 ```
 
-Two partial unique indexes, for the reason `entitlements` has two. A `single_user` drive holds
-at most one `'user'` row and never an `'all'` row; that is enforced by the API, which writes the
-set in one transaction.
+Two partial unique indexes, for the reason `entitlements` has two. The API writes a drive's set
+in one transaction.
+
+## `library_drive_folders` *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)*
+> *New table, same migration. The folder each user has on each drive: a random name the control
+> plane mints, so that nothing sent to a host says whose folder it is (`control-api.md` §Library
+> drives). Read by `GET /v1/admin/library-drives/{id}/folders`, admin-only.*
+
+| column | type | notes |
+|---|---|---|
+| `folder` | `UUID` PRIMARY KEY DEFAULT `gen_random_uuid()` | the directory name in the drive's root. Random: derived from nothing about the user or the drive. Sent to the agent in canonical lowercase form. |
+| `drive_id` | `UUID` NOT NULL → `library_drives(id)` **ON DELETE CASCADE** | a folder belongs to one drive. Deleting the drive drops its records; the directories stay on the host. |
+| `user_id` | `UUID` NULL → `users(id)` **ON DELETE SET NULL** | whose folder it is. `NULL` once the account is deleted: the record stays, so an admin can still see that the directory was Quasar's, and **no row with a `NULL` user is ever handed to anyone**. |
+| `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
+
+```sql
+CREATE UNIQUE INDEX library_drive_folders_user_uk ON library_drive_folders (drive_id, user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX        library_drive_folders_user_idx ON library_drive_folders (user_id);
+```
+
+A row is inserted by the transaction that schedules the user's first session carrying the drive
+(`INSERT … ON CONFLICT DO NOTHING`, then read), and by nothing else: no scan and no admin write
+mints one. No route updates or deletes a row. Unassigning a user keeps it, so the same folder
+comes back with the drive. A folder is bound only when a row pairs it with the session's owner.
 
 ## `jobs` (background-jobs framework, 2026-08-12)
 > *Migration 0066. New table; changes nothing existing. The registry row for one piece of
@@ -2824,7 +2846,7 @@ control-plane/migrations/
   0116_default_transport.up.sql -- (instance default transport, amendment 61, accreleus/quasar#1217, signed off 2026-11-08. One data change, the UPDATE; no session changes. Number provisional, taken at landing.) ALTER TABLE instance_settings ADD COLUMN default_transport TEXT NOT NULL DEFAULT 'webrtc' CHECK (default_transport IN ('webrtc','webtransport')); ALTER TABLE launch_profiles: replace the transport CHECK with transport IN ('default','webrtc','webtransport_opt_in','webtransport'), ALTER COLUMN transport SET DEFAULT 'default'; UPDATE launch_profiles SET transport = 'default' WHERE transport = 'webrtc'. DOWN: sets each 'default' row to the instance's current default_transport, so no profile's effective transport changes, restores the 0111 CHECK and DEFAULT 'webrtc', and drops default_transport. It never refuses. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
   0118_swap_mapping_commit_order.up.sql -- (swap mapping commit order, amendment 90, accreleus/quasar#1555, 2026-11-18, erratum, ADDITIVE -- one sequence, one defaulted and one nullable column; no other data change.) CREATE SEQUENCE compat_tool_mappings_revision_seq; ALTER TABLE compat_tool_mappings ADD COLUMN revision BIGINT NOT NULL DEFAULT nextval('compat_tool_mappings_revision_seq') (every existing mapping takes a revision); ALTER TABLE sessions ADD COLUMN compat_mapping_revision BIGINT NULL. DOWN: drops both columns and the sequence; it never refuses. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
   0122_session_lifecycle.up.sql -- (session lifecycle, amendment 108, accreleus/quasar-protocol#87, ADDITIVE -- defaulted or nullable columns, one CHECK, one trigger, one UPDATE. Number: 0122 or the next free one at landing; amendment 105 also names 0122 provisionally, and whichever lands first takes it.) ALTER TABLE sessions ADD COLUMN end_reason TEXT NULL CHECK (...), generation INT NOT NULL DEFAULT 1 CHECK (generation >= 1), swap_id UUID NULL, last_swap JSONB NULL, agent_lifecycle JSONB NULL, reveal_reason TEXT NULL, reveal_deadline_at TIMESTAMPTZ NULL, revision BIGINT NOT NULL DEFAULT 1; UPDATE sessions SET reveal_reason = 'legacy' WHERE state = 'running' AND kind = 'play' (before the trigger, so every existing row stays at revision 1; erratum, review 2); then CREATE TRIGGER sessions_revision BEFORE UPDATE ON sessions (NEW.revision := OLD.revision + 1). DOWN: drops the trigger and the columns; it never refuses. The loss is the recorded end reasons, swap history and snapshots; `stop_reason` still holds what it held. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
-  01NN_library_drives.up.sql -- (library drives, amendment 116, accreleus/quasar#1831, DRAFT, not signed. ADDITIVE -- two new tables, one nullable column, one partial index; no data change, no backfill. Number: the next free one at landing.) CREATE TABLE library_drives (id, name, app_id, host_id, host_path, container_path, mode, enabled, created_at, updated_at, three unique indexes); CREATE TABLE library_drive_assignments (drive_id, subject_type, subject_id, created_at, the shape CHECK, two partial unique indexes, one index); ALTER TABLE sessions ADD COLUMN library_drive_ids UUID[] NULL; CREATE INDEX sessions_library_drive_ids_live_idx
+  01NN_library_drives.up.sql -- (library drives, amendment 116, accreleus/quasar#1831, DRAFT, not signed. ADDITIVE -- three new tables, one nullable column; no data change, no backfill. Number: the next free one at landing.) CREATE TABLE library_drives (id, name, app_id, host_id, host_path, container_path, enabled, created_at, updated_at, three unique indexes); CREATE TABLE library_drive_assignments (drive_id, subject_type, subject_id, created_at, the shape CHECK, two partial unique indexes, one index); CREATE TABLE library_drive_folders (folder, drive_id, user_id, created_at, one partial unique index, one index); ALTER TABLE sessions ADD COLUMN library_drives JSONB NULL. The down REFUSES while a runtime still holds a drive
 ```
 The golang-migrate CLI can target this path directly:
 `migrate -path control-plane/migrations -database "$DATABASE_URL" up`
@@ -2939,14 +2961,18 @@ stream on upgrade. The down drops the trigger and the columns and never refuses.
 
 ### 01NN — library drives *(Amendment 116, accreleus/quasar#1831, additive, DRAFT, not signed)*
 
-Number: the next free one at landing. Adds `library_drives` and `library_drive_assignments`,
-`sessions.library_drive_ids` and its partial index. No data change and no seeding: there is no
-drive until an admin declares one, and every existing session reads `library_drive_ids` NULL, so
-no session changes. The down drops the column, the index and both tables. It loses the
-declarations and assignments and nothing else: the directories, the games in them and the marker
-files stay on each host, and an older control plane simply mounts none of them. The down never
-refuses: a session that is live keeps the binds it started with until it ends, and no later
-session is given a drive.
+Number: the next free one at landing. Adds `library_drives`, `library_drive_assignments`,
+`library_drive_folders` and `sessions.library_drives`. No data change and no seeding: there is no
+drive until an admin declares one, and every existing session reads `library_drives` NULL, so no
+session changes.
+
+**The down refuses while a runtime still holds a drive**: it raises when any session with a
+non-empty `library_drives` is not terminal, or is terminal and still keeps its managed-home
+claim (a released runtime whose terminal proof has not arrived). An older control plane has no
+record of those binds and would park, adopt and swap such a runtime as if it had none. Once no
+such row is left the down drops the column and the three tables. It loses the declarations,
+the assignments and the record of whose folder is whose, and nothing else: the directories, the
+games in them and the marker files stay on each host.
 
 ## Steam preparation persistence (2026-09-06, Quasar #145)
 
