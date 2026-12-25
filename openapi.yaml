@@ -8564,7 +8564,8 @@ components:
             NEVER a credential or an environment value. Amendment 14 (#353): a failed
             MIGRATING control-plane attempt on an owned machine is never restored
             automatically, and its output ends with the one-line restore command naming
-            pre_update_dump and the version it returns to.
+            pre_update_dump and the version it returns to. Except reason rolled_back: its
+            restore has already run, so its output names that restore and ends with no command.
         pre_update_dump:
           type: [string, "null"]
           maxLength: 255
