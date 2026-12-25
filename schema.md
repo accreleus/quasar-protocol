@@ -3775,7 +3775,7 @@ lock (namespace 4), shared → image fences for required `(host,image)` pairs
 and parent → session reservation. Locking both parent and tile before entitlement matches
 parent/tile deletion's app-before-entitlement order. App deletion takes that
 app's namespace 5 lock exclusively before any row.
-*(Erratum, accreleus/quasar#1871, DRAFT, not signed, 2026-12-25: this put the
+*(Erratum, accreleus/quasar#1871, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation: this put the
 entitlement lock before the GPU lock and the host row, did not name namespace 5,
 had a host delete lock only nonterminal sessions, above, and did not say that a
 placement edit and a cleanup lock host rows first, below. A library scan
