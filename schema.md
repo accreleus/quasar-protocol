@@ -2908,6 +2908,7 @@ control-plane/migrations/
   0126_launch_idempotency_key.up.sql -- (launch idempotency key, amendment 120, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1866, ADDITIVE -- two nullable columns and one partial unique index; no data change, no backfill. Number: 0126 or the next free one at landing.) ALTER TABLE sessions ADD COLUMN idempotency_key TEXT, ADD COLUMN idempotency_request_hash BYTEA; CREATE UNIQUE INDEX sessions_user_idempotency_key_uniq ON sessions (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL. Down: drops the index and both columns; the keys are lost and a repeat of an earlier launch then launches again.
   0127_session_token_device.up.sql -- (session attachment, Amendment 121, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1867, ADDITIVE -- one nullable column; no data change, no backfill. Number: 0127 or the next free one at landing.) ALTER TABLE session_tokens ADD COLUMN device_id UUID REFERENCES user_devices(id) ON DELETE SET NULL. Down: drops the column; `attachment.this_device` then reads null for tokens minted before the next up.
   0129_session_teardown_held.up.sql -- (teardown bound, Amendment 124, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1880, ADDITIVE -- one column with a default and one partial index; no data change, no backfill.) ALTER TABLE sessions ADD COLUMN teardown_held BOOLEAN NOT NULL DEFAULT false; CREATE INDEX sessions_teardown_held_idx ON sessions (host_id) WHERE teardown_held. Down: drops the index and the column; a hold in force at that moment is forgotten, so let any session listed under `teardown_holds` clear its host first.
+  0130_journal_restored_history.up.sql -- (accepted restored journal history, Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1865, ADDITIVE -- one new table; no data change, no backfill. Number: 0130 or the next free one at landing. Every migration with a lower number must be in the same build or an earlier one: a database already at this number skips lower ones.) CREATE TABLE host_journal_restored_history (host_id UUID NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, attempt_id UUID NOT NULL, group_key TEXT NOT NULL, approved_digest TEXT NOT NULL, approved_revision BIGINT NOT NULL CHECK (approved_revision >= 0), grant_boot TEXT NOT NULL, grant_connection TEXT NOT NULL, phase TEXT NOT NULL, journal_sequence BIGINT NOT NULL CHECK (journal_sequence >= 0), reported_at TIMESTAMPTZ NOT NULL DEFAULT now(), accepted_at TIMESTAMPTZ, accepted_by UUID REFERENCES users(id) ON DELETE SET NULL, review TEXT NOT NULL DEFAULT 'listed' CHECK (review IN ('listed','accepted','unlisted')), PRIMARY KEY (host_id, attempt_id), CHECK (review = 'listed' OR accepted_at IS NOT NULL), CHECK (review <> 'accepted' OR phase IN ('applied','recovered','released'))); the down drops the table.
   0131_adopter_stop_pending.up.sql -- (adopter stop pending, amendment 127, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1654, ADDITIVE -- one defaulted column; no data change, no backfill. Number: 0131 or the next free one at landing. Every migration with a lower number must be in the same build or an earlier one: a database already at this number skips lower ones.) ALTER TABLE sessions ADD COLUMN adopter_stop_pending BOOLEAN NOT NULL DEFAULT false. DOWN: drops the column; it never refuses. The loss is the marks: the cleanup proof of the runtime an ended adopter was to adopt can then release the home before that adopter has stopped. ROLLBACK, standing repo rule: once applied, never deploy a control-plane binary embedding only migrations below it without running this down migration first.
   0132_library_drives.up.sql -- (library drives, accreleus/quasar#1831. Amendment 116, DRAFT, not signed. ADDITIVE -- three new tables, two nullable columns; no data change, no backfill. Number: 0132, above every migration of 0.6.9 and 0.6.10.) CREATE TABLE library_drives (id, name, app_id, host_id, host_path, container_path, enabled, retired_at, created_at, updated_at, the retired CHECK, one unique index and two partial unique indexes); CREATE TABLE library_drive_assignments (drive_id, subject_type, subject_id, created_at, the shape CHECK, two partial unique indexes, one index); CREATE TABLE library_drive_folders (folder, drive_id, user_id, bound_at, detached_at, created_at, one partial unique index, one index); ALTER TABLE sessions ADD COLUMN library_drives JSONB NULL, ADD COLUMN mount_sources TEXT[] NULL. The down REFUSES while a runtime may still hold a drive (below).
 ```
@@ -3021,6 +3022,30 @@ plane writes every other column; no JSONB column has two writers. Every existing
 `generation` 1, no swap, `end_reason` NULL (served `other` when terminal) and `revision` 1; play rows
 already `running` are latched open (`reveal_reason = 'legacy'`), so no live client loses its
 stream on upgrade. The down drops the trigger and the columns and never refuses.
+
+### 0130 — accepted restored journal history *(Amendment 138, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation, accreleus/quasar#1865; number taken at landing.)*
+
+Adds `host_journal_restored_history`, one row per restart-scope journal entry of a host that
+the database has neither an attempt nor an approval row for. `review` says where the row's
+current reading stands:
+
+- `listed`: it is in the review list of the host's last complete inventory. Each complete
+  inventory replaces that list, and lists nothing when the quarantine has another cause.
+- `accepted`: an administrator accepted the entry as it reads (`control-api.md` "Accepting
+  restored journal history"). Only a final phase can be accepted, which a table CHECK repeats.
+- `unlisted`: the attempt was accepted once, its entry has since changed or gone missing, and
+  it is not in the current list.
+
+`accepted_at` and `accepted_by` record the last acceptance. `accepted_at` is never cleared, and
+a row that has it is never deleted while its host exists. An attempt ID once accepted remains
+required in every later inventory until host deletion, including while a changed entry awaits
+review. An accepted row whose entry is reported changed takes the new entry and goes back to
+`listed`; a never-accepted row lives only as long as the list it is in. A row is not an
+attempt: it has no approval, no restriction and no lifecycle, and nothing joins it to
+`host_config_attempts`. Writers take the `hosts` row lock before it, like every other child of
+a host; the GET and the approval preview read without it. Rows go only with their host. The
+down drops the table; a host whose journal still holds such an entry is then quarantined again
+at its next inventory.
 
 ### 0132 — library drives *(Amendment 116, DRAFT, not signed)*
 
