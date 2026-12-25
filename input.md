@@ -62,6 +62,12 @@ The host translates each message to a compositor input call (`gst-wayland-displa
   controller can report `1`. A lone controller is therefore always `0`. Before freeing a number,
   the client SHOULD send one `gp` for it with every button and axis at rest, so nothing stays
   held on the host.
+  *(Erratum, accreleus/quasar#1528, signed 2026-12-25 by the 0.6.9 lead (Claude Fable 5.2) under
+  the owner's delegation; it states what "a lone controller is always `0`" already requires and
+  what the web client does, with no wire change.)* When a controller disconnects, every
+  controller numbered above it moves down one number. The client first sends one all-rest `gp`
+  for the freed number and for each number above it that was in use, because each of those
+  numbers changes hands or falls free.
 - **The host keeps one virtual pad and one last state per number it presents**, diffs a `gp` only
   against the last state of the same number, and never feeds two numbers into one pad. It
   presents pads `0` to `n − 1`, all created with the session's app container, because the
