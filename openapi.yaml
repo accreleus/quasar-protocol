@@ -414,6 +414,7 @@ paths:
                 type: object
                 properties:
                   user: { $ref: "#/components/schemas/User" }
+                  launch_idempotency_v1: { type: boolean, description: "Amendment 120, optional. True on a control plane that honours Idempotency-Key on POST /v1/sessions; absent on an older one. A client repeats a launch freely only when it is true." }
         "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/me/password:
     post:
@@ -2079,12 +2080,19 @@ paths:
         to navigate to. A field nobody consumes is contract surface with no purchase. The message
         is human-readable and forwardable ("ask an operator to re-enable it"); it is NOT a
         machine-readable channel and must not be parsed.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKeyHeader" }
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/LaunchRequest" }
       responses:
+        "200":
+          description: >-
+            Amendment 120: an earlier request with this Idempotency-Key made the session. The
+            session as it is now, in any state; no signaling coordinates. Nothing is launched.
+          content: { application/json: { schema: { $ref: "#/components/schemas/SessionEnvelope" } } }
         "201":
           description: Session assigned.
           content: { application/json: { schema: { $ref: "#/components/schemas/LaunchResponse" } } }
@@ -2099,7 +2107,8 @@ paths:
         "409":
           description: >-
             session_quota_exceeded / home_in_use / profile_ineligible /
-            profile_not_launchable_for_app / conflict (pre-existing), or (Phase 3)
+            profile_not_launchable_for_app / conflict (pre-existing), idempotency_key_reused
+            (amendment 120, only for a request with an Idempotency-Key), or (Phase 3)
             home_not_provisioned - a derived tile whose parent has no home on any host - or
             parent_app_disabled. RH05: home_conflict takes precedence over
             home_not_provisioned when a conflicting canonical claim (including
@@ -4919,6 +4928,17 @@ components:
       description: "The opaque access_token from POST /v1/auth/login (Authorization: Bearer <access_token>)."
 
   parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >-
+        Amendment 120, optional. A key the client chose for this launch. A repeat with the same
+        key and the same body answers 200 with the session the first request made; with a
+        different body, 409 idempotency_key_reused. A bare value, not a quoted string. Present
+        and malformed is 400 validation_failed. Absent: no change. Honoured only where GET
+        /v1/me carries launch_idempotency_v1. See control-api.md, Launch idempotency key.
+      schema: { type: string, minLength: 16, maxLength: 64, pattern: "^[A-Za-z0-9_-]{16,64}$" }
     ClientVersionHeader:
       name: X-Quasar-Client-Version
       in: header
@@ -5387,7 +5407,7 @@ components:
       type: object
       required: [code, message]
       properties:
-        code: { type: string, description: "e.g. validation_failed, unauthorized, forbidden, not_found, conflict, session_quota_exceeded, home_in_use, home_not_provisioned, parent_app_disabled, profile_ineligible, profile_not_launchable_for_app, no_host_available, capacity_exhausted, host_not_ready, restart_required, stale_revision, unsupported_source, approval_superseded, approval_expired, attempt_conflict, cancel_too_late, retry_exhausted, home_conflict, placement_ineligible, inherited_placement, recovery_uncertain, rate_limited, authorization_pending, slow_down, access_denied, expired_token, reauthentication_required (amendment 102), match_code_mismatch (amendment 103), internal. Open string, not an enum: new codes are additive and an unknown one falls through to a client's generic per-status branch." }
+        code: { type: string, description: "e.g. validation_failed, unauthorized, forbidden, not_found, conflict, session_quota_exceeded, home_in_use, home_not_provisioned, parent_app_disabled, profile_ineligible, profile_not_launchable_for_app, no_host_available, capacity_exhausted, host_not_ready, restart_required, stale_revision, unsupported_source, approval_superseded, approval_expired, attempt_conflict, cancel_too_late, retry_exhausted, home_conflict, placement_ineligible, inherited_placement, recovery_uncertain, rate_limited, authorization_pending, slow_down, access_denied, expired_token, reauthentication_required (amendment 102), match_code_mismatch (amendment 103), idempotency_key_reused (amendment 120), internal. Open string, not an enum: new codes are additive and an unknown one falls through to a client's generic per-status branch." }
         message: { type: string }
         live_sessions: { type: integer, description: "Present on restart_required." }
         session_id:
@@ -6549,6 +6569,9 @@ components:
         ready_to_reveal:
           type: boolean
           description: "Amendment 108. The client may show the stream; exactly launch_phase == ready. Latched per generation."
+        idempotency_key:
+          type: string
+          description: "Amendment 120, optional. The Idempotency-Key of the launch request that made this session, as sent. Omitted, never null, when the launch carried none or the server is from before the amendment."
         reveal_reason:
           type: [string, "null"]
           enum: [app_drawn, needs_user, reveal_cap, swap_budget, no_launch_helper, deadline, legacy, other, null]
