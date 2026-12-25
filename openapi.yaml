@@ -6572,14 +6572,14 @@ components:
           type: [string, "null"]
           description: >-
             The profile the session was launched from; null for a legacy/tier/override launch.
-            UI-P4: this is now a LAUNCH PROFILE id, i.e. the USER'S PICK. The rung it resolved to
-            is stream_profile_id.
+            UI-P4: this is now a LAUNCH PROFILE id: the user's pick, or the one the server resolved
+            when none was named. The rung it resolved to is stream_profile_id.
         stream_profile_id:
           type: [string, "null"]
           description: >-
             UI-P4: the RUNG this launch resolved to (e.g. "1080p60-h264"). Always serialized; null
             for every pre-UI-P4 session and for any legacy/tier/override/console launch. profile_id
-            answers "what did the user pick", this answers "what did they get" - and because a rung
+            answers "which launch profile was launched", this answers "what did they get" - and because a rung
             carries its own resolution, the two can legitimately disagree about width/height/fps/
             bitrate. The `stream` block below is always the truth for the running session.
         stream: { $ref: "#/components/schemas/Stream" }
@@ -6848,7 +6848,7 @@ components:
       required: [app_id]
       properties:
         app_id: { type: string, format: uuid }
-        profile_id: { type: string, description: "User-facing selector (AS10-03)." }
+        profile_id: { type: string, description: "User-facing selector (AS10-03). Absent: the server resolves one, skipping a default this device cannot run (control-api.md §Launch by profile)." }
         client_type: { type: string, enum: [browser, native], description: "Absent ⇒ browser." }
         mic: { type: boolean, description: "Microphone capture request (2026-08-02). Absent ⇒ false. Granted only when instance setting mic_capture_enabled is on; an ungranted request is not an error — the session stream body reports the granted state." }
         transport: { $ref: "#/components/schemas/TransportPreference" }

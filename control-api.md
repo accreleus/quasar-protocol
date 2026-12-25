@@ -3866,7 +3866,8 @@ every `inherit` app for every user in one invisible step.
 ```
 `default_profile_id` names a **launch profile**, owner is the bearer identity, and it is honoured
 only while `user_overrides_allowed` is true. The two policy fields are echoed read-only so a client
-can render "your admin has pinned everyone to the default" without a second call. *(Amendment 39,
+can render "your admin has turned off profile choice" without a second call *(wording changed by
+Amendment 129, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*. *(Amendment 39,
 #759:)* both verbs also carry `steam_dialogs` (§Warm Steam, "`steam_dialogs`").
 
 ### `GET` / `PATCH /v1/me/ui-preferences`
@@ -4591,6 +4592,22 @@ is empty and therefore inert for every app an operator has not restricted.
   **skipped**, falling through to the next source; the recommendation is computed over the
   **filtered** catalogue. Without this, the implicit path would silently grant what the explicit
   path is rejected for. The app's own pin is never skipped — it is implicitly always included.
+- *(Amendment 129, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation, accreleus/quasar#1849:)* **A default this device cannot run
+  is skipped too.** On the same implicit path, a user preference or global default is also
+  **skipped** when it is `ineligible` for the caller's device or no longer user-facing. The verdict
+  is the one `GET /v1/me/profiles?app_id=` gives for the app being launched; the launch reads its
+  inputs once, so the skip and the `409` below cannot disagree. Nothing is written: the stored
+  default applies again once it is launchable. A `risky` default, one due a retry included, is not
+  skipped.
+  - `user_overrides_allowed: false` does not stop the skip: the setting decides who chooses, it is
+    not a ceiling, and the profile reached may be more demanding than the default. `force` and the
+    app's allow-list are the limits.
+  - Not skipped: the app's own pin; anything, for an **admin** caller; and, for eligibility, a
+    default on a launch whose `stream` holds a `codec`, which is judged on that codec's rung as
+    before. A default that is no longer user-facing is skipped on that launch too.
+  - The source finally reached can still be `ineligible` (a pin, or the recommendation's fallback,
+    §`GET /v1/me/profiles`); the launch is then `409 profile_ineligible`. The session's
+    `profile_id` names the profile launched; there is no notice.
 - **An explicit `stream` override does NOT bypass it.** This is the one place the override hatch
   stops. `stream` is available to **every authenticated caller** — it carries no role gate on this
   endpoint — so letting it through would make the allow-list opt-out-able by exactly the party it
@@ -4627,7 +4644,9 @@ is empty and therefore inert for every app an operator has not restricted.
 *(UI-P4)* `profile_id` now names a **launch profile**, which is the object a user picks. The
 **rung** the launch actually resolved to is the separate, additive **`stream_profile_id`** field,
 also persisted and echoed in every session body, and also `null` on a legacy/tier/override launch.
-`profile_id` answers "what did the user pick"; `stream_profile_id` answers "what did they get".
+`profile_id` answers "which launch profile was launched": the user's pick, or the one the server
+resolved when none was named *(wording corrected by Amendment 129, signed 2026-12-25 by the 0.6.10 planning seat (Claude Fable 5.2) under the owner's delegation)*;
+`stream_profile_id` answers "what did they get".
 Because a rung carries its own resolution, those two can legitimately disagree about width, height,
 fps and bitrate, and **`stream` is always the truth** for a live session.
 
