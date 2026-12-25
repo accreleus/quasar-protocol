@@ -4590,6 +4590,15 @@ is empty and therefore inert for every app an operator has not restricted.
   **skipped**, falling through to the next source; the recommendation is computed over the
   **filtered** catalogue. Without this, the implicit path would silently grant what the explicit
   path is rejected for. The app's own pin is never skipped — it is implicitly always included.
+- *(Amendment 129, DRAFT, not signed, accreleus/quasar#1849:)* **An ineligible default is skipped
+  too.** On a launch with no `profile_id` and no `stream` block, a user preference or global default
+  that is `ineligible` for the caller's device (the verdict `GET /v1/me/profiles` returns) is
+  **skipped**, falling through to the next source. The stored value is kept, and applies again once
+  the profile is no longer `ineligible`. A `risky` default, including one due a retry, is not
+  skipped. The app's own pin is never skipped, and for an **admin** caller, whom the eligibility
+  gate does not refuse, nothing is skipped for eligibility. If the source finally reached is itself
+  `ineligible`, the launch is `409 profile_ineligible` as before. A launch that names a
+  `profile_id` is unchanged.
 - **An explicit `stream` override does NOT bypass it.** This is the one place the override hatch
   stops. `stream` is available to **every authenticated caller** — it carries no role gate on this
   endpoint — so letting it through would make the allow-list opt-out-able by exactly the party it
