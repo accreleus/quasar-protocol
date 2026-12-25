@@ -4325,6 +4325,45 @@ the session goes terminal and this endpoint answers `409` instead, which IS fata
 > who launches a session — that is inherent to browser TURN, not a property of this contract.
 > Deployments should issue ephemeral (time-limited) TURN credentials rather than a shared static
 > password. Like `signaling.token`, `ice_servers` is never written to the admin activity log.
+>
+> **Erratum, signed 2026-12-25 by the 0.6.9 lead (Claude Opus 5.6) under the owner's delegation
+> (accreleus/quasar#1877): what a TURN relay URL says, and what it does not.** No shape and no
+> field changes. A URL in `ice_servers` says how a client may reach that server. What protects
+> that connection depends on the client's ICE implementation as well as on the URL. This note is
+> about WebRTC sessions; a WebTransport session connects to one URL and uses no ICE server.
+>
+> - **Transport, by URL.** `turn:…?transport=udp` is UDP. `turn:…?transport=tcp` is TCP.
+>   `turns:…` with no `transport` parameter is TCP, with TLS where the client's implementation
+>   does TLS to a relay. A `turns:` URL with a `transport` parameter is read differently by
+>   different implementations; an operator leaves it off. A `turn:` URL with no `transport`
+>   parameter is also read differently: a browser uses UDP only, and a GStreamer-based client
+>   (`webrtcbin`) tries UDP and TCP. An operator who wants the same behaviour everywhere writes
+>   the parameter on a `turn:` URL.
+> - **Browsers** protect the leg to a `turns:` relay with TLS.
+> - **GStreamer-based clients today do not.** For them the leg to a `turns:` relay is TCP
+>   without TLS, the same as `turn:…?transport=tcp`.
+> - **On a WebRTC session, media and input are protected end to end either way.** Video and audio
+>   are SRTP-protected with keys from a DTLS handshake between the client and the host, and the
+>   input channel is DTLS-protected. A relay, and anyone on the path to it, sees their content
+>   only as ciphertext and holds no key. What a relay leg without TLS leaves readable on that
+>   path is everything DTLS and SRTP do not cover. That is the TURN exchange itself: the
+>   `username`, the realm and nonce, the integrity values computed from the `credential`, and the
+>   addresses TURN carries (the client's address as the relay sees it, the relayed address, and
+>   the host addresses the client asks the relay to reach). It is also what the network path of a
+>   direct session shows: the ICE checks with their username fragments, the DTLS handshake, RTP
+>   headers, and packet sizes and timing. The `credential` is not sent.
+> - **What a client shows.** A client that tells its user how a session is connected labels a
+>   relayed session by the transport its own ICE implementation used to the relay (UDP, TCP or
+>   TLS), and says TLS only when that implementation made a TLS connection to the relay. It
+>   does not take the URL's scheme as the answer. A client that cannot tell which transport its
+>   implementation used shows the least protected one it may have used. A GStreamer-based client
+>   shows a `turns:` or TCP relay as "relay leg: TCP, not TLS-protected (media remains
+>   encrypted)". A client MAY let its user skip relays it would reach over TCP without TLS.
+> - **What the credentials are.** The control plane serves the `username` and `credential` its
+>   operator configured: today one static pair per TURN entry, the same for every client, on
+>   every launch and reconnect, valid until the operator changes it. The advice above to issue
+>   time-limited credentials is advice to a deployment. It is not something a client can rely
+>   on, and the `<ephemeral>` values in the example below are placeholders.
 
 **Response `201` with ICE servers configured** (the same shape on both endpoints):
 ```json
