@@ -335,7 +335,7 @@ it speaks that is not higher. A client that cannot use the answer sends `bye` an
 The agent forces an IDR through the same path PLI uses. It MAY coalesce requests: at least one IDR
 follows one or more requests, as soon as the encoder allows. *(Amendment 132, DRAFT, not signed,
 accreleus/quasar-protocol#29 item 8)* The agent forces at most one IDR every 150 ms. A request
-inside that time is answered by the next IDR the encoder makes, or by one forced at the first frame
+after that time is forced at once. A request inside it is answered by the next IDR the encoder makes, or by one forced at the first frame
 after the 150 ms.
 *(Amendment 96, accreleus/quasar#1348, 2026-11-23.)* `decoded` is §Feedback's. For a
 request with reason `late` that carries `decoded`, the agent MAY send a recovery frame
@@ -480,7 +480,7 @@ strings; `message` is for a person. WebTransport close codes mirror the signalin
 | code | meaning |
 |---|---|
 | `0` | normal close |
-| `4400` | protocol violation: no `hello` in 5 s, a control message over 64 KiB, malformed framing |
+| `4400` | protocol violation: no `hello` in 5 s, a control message over 64 KiB, malformed framing, a first message that is not `hello`, or a connection that cannot carry 1100-byte datagrams (then no `error` is sent) |
 | `4401` | token refused |
 | `4404` | session ended or stopping |
 | `4410` | taken over by another client (terminal for this client: do not reconnect) |
@@ -508,7 +508,7 @@ offset size field
 1      u32  pkt_seq
 5      u8   flags       bit0 keyframe, bit1 discardable, bit2 retransmit, bit3 recovery; others 0
 6      u8   config_id   the hello_ack configuration this frame decodes under, wraps
-7      u16  frame_seq   per-session access-unit counter, +1 per unit sent, in encode order, wraps
+7      u16  frame_seq   per-session access-unit counter, +1 per unit the agent sets out to send, in encode order, wraps
 9      u16  frag_index  0-based
 11     u16  frag_count  ≥ 1
 13     u32  ts_90khz

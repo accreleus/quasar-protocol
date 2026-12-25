@@ -7204,8 +7204,9 @@ adds a tag; the agent applies T1–T8 to every install, whatever the control pla
   `64:ff9b::/96`, multicast, unspecified, or any other IANA special-purpose or reserved range;
   otherwise `redirect_refused`. *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29
   item 17)* The agent refuses all of `64:ff9b::/96`; the control plane judges an address in it by
-  the IPv4 address it embeds, so it can reach GitHub through NAT64. An address the control plane
-  refuses this way answers `503 upstream_unavailable`, not `redirect_refused`. Connections are
+  the IPv4 address it embeds, so it can reach GitHub through NAT64. Any address the control plane's
+  check refuses answers `503 upstream_unavailable`; there, `redirect_refused` is only a refused
+  redirect URL, a sixth redirect, or a redirect of the release metadata. Connections are
   **direct**: proxy environment variables
   (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and the rest) are ignored. The control plane reads
   release metadata only from
@@ -7301,7 +7302,8 @@ adds a tag; the agent applies T1–T8 to every install, whatever the control pla
   download. Tools run only inside a user's session container, from a read-only
   mount of each enabled tool (`agent-api.md` §`session_assign` `compat_tools`), with the session's
   own privileges. *(Amendment 132, DRAFT, not signed, accreleus/quasar-protocol#29 item 15)* The
-  mount is not `nosuid,nodev`; T5 is what keeps setuid files and device nodes out of a tool.
+  mount need not be `nosuid,nodev` (a Docker bind mount cannot carry them); T5 is what keeps setuid
+  files and device nodes out of a tool, and only the agent can write the tools directory.
 
 **The install record.** The agent records each tool it installed (name, tag, SHA-512, bytes) in its
 own state, **outside** the tools directory, never inside a tool's tree, which the archive controls.
@@ -7389,9 +7391,9 @@ host whose connection advertised `compat_tools_v1`, the control plane sends
 
 All of it is computed under the share locks of §Usable, *(Amendment 132, DRAFT, not signed,
 accreleus/quasar-protocol#29 item 24)* just before the assign is sent (§Usable, "Where it is
-evaluated"), not in the scheduling transaction. If that read fails or takes more than 2 s, the
-control plane sends no `compat_tools`, records nothing, and the session starts with Steam's own
-default. The
+evaluated"), not in the scheduling transaction. Shipped behaviour, not a requirement
+(accreleus/quasar#1886): if that read fails or takes more than 2 s, the control plane today sends no
+`compat_tools`, records nothing, and the session starts with Steam's own default. The
 control plane records `mount` on the session (`schema.md` `sessions.compat_tool_names`). Template
 preparation runs never receive
 `compat_tools`, so no mapping is baked into a template.

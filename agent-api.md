@@ -2394,7 +2394,7 @@ capability but does not by itself put ordinary browser sessions on a physical di
 >   default) is never `forced`.
 > - **The mounts.** For each name in `mount` that its install record holds, the agent bind-mounts
 >   that one tool's directory **read-only** *(Amendment 132, DRAFT, not signed,
->   accreleus/quasar-protocol#29 item 15: not `nosuid,nodev`; extraction already refuses device
+>   accreleus/quasar-protocol#29 item 15: `nosuid,nodev` is not required; extraction already refuses device
 >   nodes and clears setuid and setgid, `control-api.md` §Trust rules T5)* at
 >   `/opt/quasar/compatibilitytools/<name>` in the app container, and nothing else from the tools
 >   directory: a tool not in `mount` (a disabled one still awaiting removal) is invisible to the
