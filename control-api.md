@@ -1160,7 +1160,7 @@ caller anything. See §Client version gate on bearer-authenticated endpoints.
 | `GET /v1/admin/stream-profiles` | **admin** | *(AS10-01; prose added UI-P4)* list the encode rungs |
 | `POST /v1/admin/stream-profiles` | **admin** | *(UI-P4)* create an encode rung |
 | `PATCH /v1/admin/stream-profiles/{id}` | **admin** | *(AS10-01; prose added UI-P4)* edit an encode rung |
-| `DELETE /v1/admin/stream-profiles/{id}` | **admin** | *(UI-P4)* delete an encode rung — **refuse-if-listed-by-any-launch-profile (`409`)** |
+| `DELETE /v1/admin/stream-profiles/{id}` | **admin** | *(UI-P4)* retire an encode rung *(Amendment 144)* — **refuse-if-listed-by-any-launch-profile (`409`)** |
 | `GET /v1/admin/launch-profiles`, `GET /v1/admin/launch-profiles/{id}` | **admin** | *(UI-P4)* read the launch profiles, each with its ordered rungs and its `used_by` list |
 | `POST /v1/admin/launch-profiles` | **admin** | *(UI-P4)* create a launch profile — must contain an h264 rung |
 | `PATCH /v1/admin/launch-profiles/{id}` | **admin** | *(UI-P4)* edit a launch profile, including reordering its rungs (order **is** preference) |
@@ -3811,21 +3811,20 @@ unaffected by this feature.
 - **`h264_profile`** stays on the rung and applies to the `h264` codec only. The browser (WebRTC)
   receiver rejects High on both VA and NVENC, so a browser launch still negotiates down to the
   constrained-baseline floor; the rung records the preference for a capable client. Unchanged.
-- `POST` creates, `PATCH /{id}` edits, `DELETE /{id}` removes. **`DELETE` is `409 conflict` while
-  the rung is listed by any launch profile *or* while any session recorded it as the rung it
-  resolved to.** The admin UI's disabled Delete button is a UX affordance, never the enforcement.
+- `POST` creates, `PATCH /{id}` edits, `DELETE /{id}` **retires** *(Amendment 144, signed 2026-12-28 by the owner, accreleus/quasar#1936)*. `DELETE` is
+  `409 conflict` while any launch profile lists the rung, and only then: sessions, running or ended,
+  never block it. The admin UI's disabled Delete button is a UX affordance, never the enforcement.
+- **A retired rung** *(Amendment 144, signed 2026-12-28 by the owner, accreleus/quasar#1936)* is gone from this surface and its row is kept, so a session that
+  resolved to it still names it. It is absent from `GET`; `PATCH` and `DELETE` on it answer
+  `404 not_found`; a launch-profile write that lists it is `400 validation_failed`, the same as an
+  unknown rung. **Its `id` stays taken**: a `POST` that reuses it is `409 conflict`. There is no
+  un-retire. A session or launch already using the rung is not affected.
 - `used_by` lists the launch profiles that list this rung, and is shown **inside the editor** as
   well as the list: editing a shared object changes every consumer, and that is worth seeing
   before you type.
-- **`session_count`** (additive, admin read only, omitted when zero) is the **second** `used_by`
-  dimension: the number of sessions whose `stream_profile_id` is this rung. It exists because
-  `sessions.stream_profile_id` is a plain foreign key with **no `ON DELETE` clause** — deliberately
-  `NO ACTION`, since `ON DELETE SET NULL` would erase which rung a historical session actually got,
-  which is the whole reason the column exists. One historical session therefore refuses the delete
-  at the database, and a rung named by session history is effectively **permanent**. A client must
-  treat a non-zero `session_count` exactly like a non-empty `used_by` when deciding whether to
-  offer Delete; a rung with only session references can be removed from every launch profile but
-  never deleted.
+- **`session_count`** (additive, admin read only, omitted when zero) is the number of sessions whose
+  `stream_profile_id` is this rung. It is information only *(Amendment 144, signed 2026-12-28 by the owner, accreleus/quasar#1936)*: it does
+  not block `DELETE`, and a client must not disable Delete because of it.
 
 ### Launch profiles — `/v1/admin/launch-profiles`
 
