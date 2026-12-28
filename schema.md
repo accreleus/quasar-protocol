@@ -1013,7 +1013,8 @@ rest.
 
 **Referenced by** `launch_profile_rungs.stream_profile_id` (`ON DELETE RESTRICT`) and
 `sessions.stream_profile_id`. Deleting a rung listed by any launch profile is `409 conflict` at the
-application layer; the `RESTRICT` is the backstop.
+application layer, and that check with its locks is the only gate: retiring a row satisfies the
+foreign keys, which guard only a physical delete.
 
 **Retired rungs** *(Amendment 144, signed 2026-12-28 by the owner, accreleus/quasar#1936, migration 0131)*. The admin `DELETE` sets `retired_at` and keeps the row,
 so `sessions.stream_profile_id` never loses its target and an `id` never comes back as a different
